@@ -865,6 +865,21 @@ lv_obj_t* home_dbg_virt_big(int i) {
     return nullptr;
 }
 lv_obj_t* home_dbg_widget(int p, int i) { return (p < HOME_MAX_PAGES && i < HOME_MAX_WIDGETS) ? h.w[p][i].root : nullptr; }
+bool home_model_image(uint16_t r, uint16_t m, char* path, size_t n) {
+    if (!g_img_dir[0] || !r || !m) return false;
+    const HomeLayout* L = nullptr; HomeLayout* tmp = nullptr;
+    if (h.store && h.store->isProfile() && h.store->key() == (((uint32_t)r << 16) | m)) L = h.L;   // a betöltött: az élő elrendezés
+    else if (h.store) { tmp = new HomeLayout(); if (h.store->readFor(r, m, *tmp)) L = tmp; }
+    bool ok = false;
+    if (L) for (int p = 0; p < L->pages && !ok; p++) for (int i = 0; i < HOME_MAX_WIDGETS && !ok; i++) {
+        const char* nm = home_image_of(*L, p, i);
+        if (!nm || !nm[0]) continue;
+        snprintf(path, n, "%s/%s", g_img_dir, nm);
+        FILE* f = fopen(path, "rb"); if (f) { fclose(f); ok = true; }
+    }
+    delete tmp;
+    return ok;
+}
 void home_set_image_dir(const char* dir) { snprintf(g_img_dir, sizeof g_img_dir, "%s", dir ? dir : ""); img_invalidate(nullptr); }
 void home_reload_images() { img_invalidate(nullptr); }
 // Az n-edik (0-tól) kirakott képes widget képe: mérete, ill. a hiba oka.

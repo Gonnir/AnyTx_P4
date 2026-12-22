@@ -1,6 +1,7 @@
 #include "profiles.h"
 #include "fx.h"
 #include "home.h"
+#include "model_image.h"
 #include "theme.h"
 #include "widgets.h"
 #include "textkb.h"
@@ -29,6 +30,9 @@ struct Ctx {
     lv_obj_t *lm = nullptr, *devInfo = nullptr, *devHint = nullptr, *saveBtn = nullptr, *saveHint = nullptr, *newModel = nullptr, *newModelRow = nullptr, *noDev = nullptr;
     lv_obj_t *mRow[LINK_LIB_PAGE] = {}, *mT[LINK_LIB_PAGE] = {}, *mH[LINK_LIB_PAGE] = {}, *mTag[LINK_LIB_PAGE] = {}, *mPage = nullptr, *mPageLbl = nullptr, *mPrev = nullptr, *mNext = nullptr, *mEmpty = nullptr;
     // 2. szint
+    // a modellek sorainak kis képe (a kezdőképernyő képe)
+    lv_obj_t* mImg[LINK_LIB_PAGE] = {}; lv_draw_buf_t* mBuf[LINK_LIB_PAGE] = {}; uint32_t mKey[LINK_LIB_PAGE] = {}, mGen[LINK_LIB_PAGE] = {}; uint32_t gen = 1;
+    char mPath[LINK_LIB_PAGE][160] = {};
     lv_obj_t *l2 = nullptr, *loadM = nullptr, *loadMHint = nullptr, *renM = nullptr, *delM = nullptr;
     int level = 0, mode = PROF_MODELS; bool open = false;
     uint16_t radio = 0, model = 0; char rName[LINK_PROFILE_NAME + 1] = {}, mName[LINK_PROFILE_NAME + 1] = {}; uint8_t mOut = 0;
@@ -158,6 +162,29 @@ void item_rows(lv_obj_t* list, lv_obj_t** row, lv_obj_t** t, lv_obj_t** h, lv_ob
         lv_obj_add_event_cb(row[i], cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }
 }
+constexpr int THUMB = 46;
+// A sor képe: csak ha a modellhez (r, id) más tartozik, mint ami látszik; a cím és az alcím a kép mellé csúszik
+void row_thumb(int i, uint16_t r, uint16_t id) {
+    uint32_t key = ((uint32_t)r << 16) | id;
+    if (key != c.mKey[i] || c.mGen[i] != c.gen) {
+        c.mKey[i] = key; c.mGen[i] = c.gen;
+        char path[160] = "";
+        bool have = home_model_image(r, id, path, sizeof path);
+        if (!have || strcmp(path, c.mPath[i]) || !c.mBuf[i]) {
+            lv_draw_buf_t* old = c.mBuf[i]; c.mBuf[i] = nullptr;
+            char err[48];
+            if (have) c.mBuf[i] = model_image_load(path, THUMB, THUMB, err, sizeof err);
+            snprintf(c.mPath[i], sizeof c.mPath[i], "%s", c.mBuf[i] ? path : "");
+            lv_image_set_src(c.mImg[i], c.mBuf[i]);
+            if (old) { lv_image_cache_drop(old); lv_draw_buf_destroy(old); }
+        }
+    }
+    bool on = c.mBuf[i] != nullptr;
+    if (on) lv_obj_remove_flag(c.mImg[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(c.mImg[i], LV_OBJ_FLAG_HIDDEN);
+    int x = on ? 18 + THUMB + 12 : 18;
+    lv_obj_align(c.mT[i], LV_ALIGN_LEFT_MID, x, -10); lv_obj_align(c.mH[i], LV_ALIGN_LEFT_MID, x, 12);
+    lv_obj_set_width(c.mH[i], on ? 270 - THUMB - 12 : 270);
+}
 void upname(char* d, const char* s) { int k = 0; for (; s[k] && k < LINK_PROFILE_NAME; k++) d[k] = s[k] >= 'a' && s[k] <= 'z' ? (char)(s[k] - 32) : s[k]; d[k] = 0; }
 } // namespace
 
@@ -204,6 +231,12 @@ void profiles_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)
     c.newModelRow = row_card(c.lm, "New model", "Empty, or a copy of this one");
     c.newModel = pill_button(c.newModelRow, LV_SYMBOL_PLUS "  New", 120, ACC); row_right(c.newModel); lv_obj_add_event_cb(c.newModel, new_model, LV_EVENT_CLICKED, nullptr);
     item_rows(c.lm, c.mRow, c.mT, c.mH, c.mTag, model_click);
+    for (int i = 0; i < LINK_LIB_PAGE; i++) {
+        c.mImg[i] = lv_image_create(c.mRow[i]); lv_obj_set_size(c.mImg[i], THUMB, THUMB);
+        lv_image_set_inner_align(c.mImg[i], LV_IMAGE_ALIGN_CENTER);
+        lv_obj_align(c.mImg[i], LV_ALIGN_LEFT_MID, 14, 0); lv_obj_remove_flag(c.mImg[i], LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(c.mImg[i], LV_OBJ_FLAG_HIDDEN);
+    }
     page_row(c.lm, &c.mPage, &c.mPageLbl, &c.mPrev, &c.mNext,
              [](lv_event_t*) { int o = c.m->lib_off[LIB_MODELS]; if (o >= LINK_LIB_PAGE) list_models((uint16_t)(o - LINK_LIB_PAGE)); },
              [](lv_event_t*) { int o = c.m->lib_off[LIB_MODELS] + LINK_LIB_PAGE; if (o < c.m->lib_total[LIB_MODELS]) list_models((uint16_t)o); });
@@ -269,6 +302,7 @@ void profiles_refresh() {
             bool on = i < n; vis(c.mRow[i], on); if (!on) continue;
             const WireLibItem& it = m.lib[LIB_MODELS][i];
             upname(nm, it.name); set_text_if_changed(c.mT[i], nm);
+            row_thumb(i, c.radio, it.id);
             if (it.out_sel >= 1 && it.out_sel <= 3) snprintf(b, sizeof b, "Output: %s", out_name(it.out_sel - 1)); else snprintf(b, sizeof b, "Device default output");
             set_text_if_changed(c.mH[i], b);
             set_text_if_changed(c.mTag[i], it.active ? LV_SYMBOL_OK "  ACTIVE" : "");
@@ -286,11 +320,12 @@ void profiles_refresh() {
 // A könyvtár változott (EV_PROFILE): a látható lap újrakérése
 void profiles_library_changed() {
     if (!c.open) return;
+    c.gen++;
     if (c.level == 0) list_radios(c.m->lib_off[LIB_RADIOS]);
     else if (c.radio && !(c.mode == PROF_DEVICES && c.level == 1)) list_models(c.m->lib_radio == c.radio ? c.m->lib_off[LIB_MODELS] : 0);
 }
 void profiles_open(int mode) {
-    c.open = true; c.mode = mode; vis(c.page, true);
+    c.open = true; c.mode = mode; vis(c.page, true); c.gen++;
     if (mode == PROF_DEVICES) { c.m->lib_off[LIB_RADIOS] = 0; set_level(0, 1); return; }
     c.radio = c.m->have_slow ? c.m->slow.radio : 0;                   // a modellek: mindig a betöltött bemeneti eszközé
     memcpy(c.rName, c.m->slow.radio_name, LINK_PROFILE_NAME); c.rName[LINK_PROFILE_NAME] = 0;
@@ -322,6 +357,7 @@ lv_obj_t* profiles_dbg_delete_radio() { return c.delR; }
 lv_obj_t* profiles_dbg_next(int lvl) { return lvl ? c.mNext : c.rNext; }
 int       profiles_dbg_level() { return c.level; }
 int       profiles_dbg_mode() { return c.mode; }
+lv_obj_t* profiles_dbg_thumb(int i) { return i >= 0 && i < LINK_LIB_PAGE && c.mBuf[i] && !lv_obj_has_flag(c.mImg[i], LV_OBJ_FLAG_HIDDEN) ? c.mImg[i] : nullptr; }
 lv_obj_t* profiles_dbg_device_info() { return c.devHint; }
 
 } // namespace ui

@@ -1059,6 +1059,16 @@ int main(int argc, char** argv) {
         printf("    JPEG: %s, %dx%d %s\n", ok ? "loaded" : "FAILED", iw, ih, ie);
         CHECK(ok && iw <= 211 && ih <= 162 && (iw == 211 || ih == 162) && abs(iw * 480 - ih * 640) <= 640 && ui::home_dbg_image_loaded() == 1);
         snap("91_model_image_jpg");
+        // a Models listában a modell neve előtt a kép kicsiben
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_profiles_button()); step(1000);
+        { int act = -1, other = -1; for (int i = 0; i < model.lib_n[LIB_MODELS]; i++) { if (model.lib[LIB_MODELS][i].active) act = i; else other = i; }
+          printf("    models list: active row %d thumbnail %s\n", act, act >= 0 && ui::profiles_dbg_thumb(act) ? "shown" : "missing");
+          CHECK(act >= 0 && ui::profiles_dbg_thumb(act));
+          if (act >= 0 && ui::profiles_dbg_thumb(act)) { lv_obj_t* im = ui::profiles_dbg_thumb(act); const lv_image_dsc_t* d = (const lv_image_dsc_t*)lv_image_get_src(im);
+                                                         CHECK(d && d->header.w <= 46 && d->header.h <= 46 && (d->header.w == 46 || d->header.h == 46)); }
+          (void)other; }
+        snap("91b_models_thumbnail");
+        ui::profiles_close(); ui::goto_tab(ui::TAB_HOME); ui::home_dbg_goto(0); step(300);
         // 3) második képes widget más képpel: két kép egyszerre; aztán ugyanazzal: egy marad
         for (int i = HOME_MAX_WIDGETS - 1; i > 1; i--) { L.w[0][i] = L.w[0][i - 1]; L.wcount[0][i] = L.wcount[0][i - 1]; L.wstart[0][i] = L.wstart[0][i - 1]; }
         L.w[0][1] = HW_IMAGE; L.wcount[0][1] = 0; L.wstart[0][1] = 0;

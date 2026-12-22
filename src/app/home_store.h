@@ -82,6 +82,12 @@ public:
         HomeLayout t; if (!readFile(defPath(_p, sizeof _p), t)) t = HomeLayout{};
         _l = t; return true;
     }
+    // Egy (akár nem betöltött) modell elrendezése: a saját fájlja, ha van, különben az alap (azt látná betöltéskor)
+    bool readFor(uint16_t radio, uint16_t model, HomeLayout& out) const {
+        char p[128]; snprintf(p, sizeof p, "%s/home/%04X%04X.bin", _root, radio, model);
+        if (readFile(p, out)) return true;
+        return readFile(defPath(p, sizeof p), out);
+    }
     void inheritNext(uint32_t now) { flush(); _inherit = true; _inheritAt = now; }   // a következő (5 s-on belül betöltött, új) profil a mostanit kapja
     void forget(uint16_t vid, uint16_t pid) {                      // törölt profil: a saját elrendezése is menjen
         char p[128]; snprintf(p, sizeof p, "%s/home/%04X%04X.bin", _root, vid, pid); remove(p);

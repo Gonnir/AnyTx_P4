@@ -300,6 +300,8 @@ A könyvtár az SD-kártyán van (`/r/RRRR/radio.bin` és `/r/RRRR/MMMM.bin`), g
   betöltve, új, átnevezés, USB-kötés, törlés), a **Model › Models** pedig mindig a betöltött bemeneti eszköz modelljeit
   (mentés, új üres vagy másolt modell, betöltés, átnevezés, törlés). Ha közben másik eszköz töltődik be (például
   USB-bedugásra), a Models képernyő azonnal annak a modelljeit mutatja.
+- Ha a modell kezdőképernyőjén van kép (*Model image* widget), a Models listában a modell neve előtt kicsiben
+  is megjelenik (az első képes widget képe; saját elrendezés nélküli modellnél az alapelrendezésé).
 - Üres könyvtárnál induláskor létrejön a **BUILT-IN** bemeneti eszköz egy *MODEL 1*-gyel.
 - Egy kötött USB-vezérlő bedugásakor betöltődik a bemeneti eszköze, a legutóbb használt modelljével. Ha a vezérlőhöz nincs
   kötött bemeneti eszköz, a futó marad.
@@ -599,7 +601,7 @@ sim/run_tests.sh
   fájlok javítása).
 - **Teljes rendszer-szimuláció** (`sim/ui_sim.cpp`): a VALÓDI motor és a VALÓDI UI fut a memórián belüli linken,
   szimulált ELRS TX modullal (DEVICE_INFO, darabolt paraméterfa, írás, Bind, link-statisztika, egyvezetékes
-  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 673 ellenőrzés (a másik két témával 185-185):
+  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 681 ellenőrzés (a másik két témával 186-186):
   indulás és szinkron, CRSF-keretek a modul felé, botok → csatornák, súly-módosítás a motorban,
   ELRS-fa és írás, timer, a bemeneti eszközök és modellek könyvtára (beépített bemeneti eszköz, új / másolt / törölt bemeneti eszköz és modell, USB-kötés), a betanító varázsló, a bemenetek / keverősorok / kimenetek / görbék / GV-k szerkesztői, mentés, gázzár, failsafe, valamint a kezdőképernyő-szerkesztő
   (4 virtuális gomb, átnevezés, reteszelő mód, második oldal 6 widgettel, átrendezés), Virt 1 → CH5 forrásként

@@ -17,6 +17,8 @@ void      home_profile_deleted(uint16_t vid, uint16_t pid);   // a Profiles men�
 void      home_profile_saved_new();                           // "Save as new": az új profil a mostani elrendezést kapja
 void      home_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*openEditor)());
 lv_obj_t* home_root();
+// A modell kezdőképernyőjének első képe (Model image widget): a fájl teljes útja; false, ha nincs (vagy hiányzik a fájl)
+bool home_model_image(uint16_t radio, uint16_t model, char* path, size_t n);
 void      home_update();          // élő adatok (csak ha a Home látszik)
 void      home_tick();            // mindig: virtuális gombok küldése, halasztott újraépítés
 void      home_rebuild();         // az elrendezés megváltozott (halasztva épül újra)
