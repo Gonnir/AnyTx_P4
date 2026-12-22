@@ -49,7 +49,15 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   A Zero önmagában kipróbálva (USB-n olvasva, a szabad ADC-lábak zaja +-2 / 32760). Újraégetés gomb nélkül: 1200 baudos nyitás, majd az .uf2
   másolása. **Az S3-mal összekötve is megy** (200 keret/mp, 3600-ból 0 hibás; a napló 2 mp-enként:
   `expander: ...`). Nyitott: valódi gomb / potméter, és a kábel kihúzása menet közben.
-- Következő az 1. fázisból: CRSF, AUX (SBUS) és PPM az S3-vason; a szabad memória a System › Device oldalra.
+- **1. fázis, CRSF az S3-vason: a kimenet és a saját visszhang mérve (2026-12-22), ELRS-modullal még nem** (a felhasználónak most nincs
+  rákötve; próbatáblázat a README végén). Javítva, mindkét lapra: a keret elé kerülő tüske (`driveTx`: előbb a nyugalmi szint), a
+  kerettáv µs-ban (`_rc_interval_us`, volt: egész ms), a beállítások mentése a háttérben (`hal_fs_save_async`, core 0; a motor
+  köréből SD-re írni tilos, 50-120 ms). Csak S3: az IO17/IO18 az UART1 közvetlen lába, ezért `gpio_func_sel(PIN_FUNC_GPIO)` kell.
+  A Save gomb, a modellváltás és a Companion APPLY még a motor köréből ír. Mérés a naplóban: `engine: ...`, `crsf: ...`.
+- **Döntés (2026-12-22, felhasználó): a P4-en nincs USB-port váltás**, mert két USB-C-je van; a menüsor ott rejtett (`FORM_USB_SHARED`), a
+  beállítást a motor sem nézi (`BOARD_USB_SHARED`). A felhasználó szerint a P4-en az egyik porton a bemenet, a másikon a kimenet ment.
+  A kódban a USB joystick kimenet és a USB-vezérlő a P4-en is ugyanazt a (High speed) portot használja, így együtt nem futnak.
+- Következő az 1. fázisból: AUX (SBUS) és PPM az S3-vason; a szabad memória a System › Device oldalra.
 
 ## Gyakorlati parancsok
 

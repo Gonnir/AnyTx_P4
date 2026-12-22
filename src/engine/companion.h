@@ -471,7 +471,7 @@ private:
         line("single=%d", c.crsf_single_pin);
         line("autopol=%d", c.crsf_auto_pol);
         line("hidport=%u", c.hid_port);
-        line("usb=%u", c.usb_port);
+        if (BOARD_USB_SHARED) line("usb=%u", c.usb_port);      // külön portú lapon nincs mit választani
         line("raw=%d", c.force_raw_hid);
         line("stall=%d", c.stall_recovery);
         line("ppm=%u,%u,%u,%d", c.ppm.channels, c.ppm.frame_us, c.ppm.pulse_us, c.ppm.invert);

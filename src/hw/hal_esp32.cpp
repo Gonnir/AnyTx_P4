@@ -14,6 +14,7 @@
 #include <LittleFS.h>
 #include "driver/uart.h"
 #include "driver/gpio.h"
+#include "esp_private/gpio.h"      // gpio_func_sel
 #include "driver/gptimer.h"
 #include "esp_rom_gpio.h"
 #include "soc/uart_periph.h"
@@ -29,6 +30,8 @@
 #include <stdio.h>
 #include "../engine/hal.h"
 #include "../engine/config.h"
+#include "../engine/storage.h"
+#include "esp_heap_caps.h"
 
 // ── CRSF UART ────────────────────────────────────────────────────────────────────
 namespace {
@@ -46,6 +49,15 @@ public:
         uart_driver_install(_u, 4096, 0, 0, nullptr, 0);
         uart_param_config(_u, &c);
         uart_set_pin(_u, PIN_CRSF_TX, _single ? UART_PIN_NO_CHANGE : PIN_CRSF_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+        // Ha a láb az UART saját (IOMUX) lába - az S3-on az IO17 / IO18 az -, az uart_set_pin közvetlenül köti be, és a kimenetet
+        // onnantól az UART hajtja: a driveTx() nem tudná elengedni a vezetéket. Ezért mindkét láb a GPIO-mátrixon át megy.
+        gpio_func_sel((gpio_num_t)PIN_CRSF_TX, PIN_FUNC_GPIO);
+        esp_rom_gpio_connect_out_signal(PIN_CRSF_TX, uartSig(_u, SOC_UART_TX_PIN_IDX), false, false);
+        if (!_single) {
+            gpio_func_sel((gpio_num_t)PIN_CRSF_RX, PIN_FUNC_GPIO);
+            gpio_input_enable((gpio_num_t)PIN_CRSF_RX);
+            esp_rom_gpio_connect_in_signal(PIN_CRSF_RX, uartSig(_u, SOC_UART_RX_PIN_IDX), false);
+        }
         if (_single) {
             gpio_input_enable((gpio_num_t)PIN_CRSF_TX);
             esp_rom_gpio_connect_in_signal(PIN_CRSF_TX, uartSig(_u, SOC_UART_RX_PIN_IDX), false);
@@ -60,6 +72,9 @@ public:
     void driveTx(bool drive, bool idle_low) override {
         gpio_num_t p = (gpio_num_t)PIN_CRSF_TX;
         if (drive) {
+            // A gpio_set_direction() egy pillanatra a sima GPIO-kimenetet köti a lábra: ha az nem a nyugalmi szinten áll, a keret
+            // elé tüske kerül, amit a modul (és a saját visszhang) egy plusz bájtnak olvas.
+            gpio_set_level(p, idle_low ? 0 : 1);
             gpio_set_pull_mode(p, GPIO_FLOATING);
             gpio_set_direction(p, _single ? GPIO_MODE_INPUT_OUTPUT : GPIO_MODE_OUTPUT);
             // a gpio_set_direction a sima GPIO-kimenetet köti a lábra: az UART TX-et vissza kell kötni
@@ -189,7 +204,7 @@ void hal_wdt_begin(uint32_t timeout_ms) {
 }
 void     hal_wdt_feed()   { esp_task_wdt_reset(); }
 uint32_t hal_random32()   { return esp_random(); }
-void     hal_reboot()     { delay(50); esp_restart(); }
+void     hal_reboot()     { hal_fs_save_wait(); delay(50); esp_restart(); }
 
 HalBootInfo hal_boot_info() {
     esp_reset_reason_t r = esp_reset_reason();
@@ -214,6 +229,39 @@ static bool g_sd_ok = false;
 static const char* g_root = "/littlefs";
 void hal_fs_set_sd(bool present) { g_sd_ok = present; }
 const char* hal_fs_root() { return g_root; }
+// Háttérírás: egy kis prioritású taszk a core 0-n. Egyszerre egy kérés; a másolat a PSRAM-ban.
+// (SD nélkül a belső flash írása a gyorsítótár miatt így is megállítja mindkét magot, csak rövidebb darabokban.)
+namespace {
+struct SaveJob { char rel[32], tmp[32]; uint8_t* buf; size_t cap, n; };
+SaveJob           g_job = {};
+volatile bool     g_job_busy = false;
+TaskHandle_t      g_job_task = nullptr;
+void save_task(void*) {
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (!g_job_busy) continue;
+        const uint32_t t0 = millis();
+        const bool ok = fsWriteFile(g_job.rel, g_job.tmp, g_job.buf, g_job.n);
+        Log.printf("settings: %s in %u ms (background, stack left %u)\n", ok ? "saved" : "SAVE FAILED", (unsigned)(millis() - t0), (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+        g_job_busy = false;
+    }
+}
+}
+int hal_fs_save_async(const char* rel, const char* tmp_rel, const void* data, size_t n) {
+    if (g_job_busy) return 0;
+    if (n > g_job.cap) {
+        uint8_t* b = (uint8_t*)heap_caps_realloc(g_job.buf, n, MALLOC_CAP_SPIRAM);
+        if (!b) return -1;
+        g_job.buf = b; g_job.cap = n;
+    }
+    if (!g_job_task && xTaskCreatePinnedToCore(save_task, "save", 4096, nullptr, 1, &g_job_task, 0) != pdPASS) { g_job_task = nullptr; return -1; }
+    snprintf(g_job.rel, sizeof g_job.rel, "%s", rel); snprintf(g_job.tmp, sizeof g_job.tmp, "%s", tmp_rel);
+    memcpy(g_job.buf, data, n); g_job.n = n;
+    g_job_busy = true;
+    xTaskNotifyGive(g_job_task);
+    return 1;
+}
+void hal_fs_save_wait() { for (int i = 0; g_job_busy && i < 2000; i++) vTaskDelay(pdMS_TO_TICKS(1)); }
 bool hal_fs_on_sd() { return g_root[1] == 's'; }
 
 static void copy_file(const char* from, const char* to) {

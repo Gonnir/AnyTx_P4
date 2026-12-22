@@ -6,7 +6,7 @@ teljesen újra van tervezve a 480×800-as álló kijelzőre.
 
 > **Két lap, egy projekt (folyamatban).** Az S3-as lap (Guition JC3248W535, ESP32-S3, 480×320 fekvő) ugyanebből a
 > kódból épül. Az S3-on a felület a 480×320-as kijelzőre van igazítva, és a USB-port váltható (lásd *USB*).
-> Hátravan: a CRSF, a hang és a Wi-Fi kipróbálása az S3-as lapon. Ahol a leírás nem
+> Hátravan: a CRSF valódi modullal, a hang és a Wi-Fi kipróbálása az S3-as lapon. Ahol a leírás nem
 > említi az S3-at, ott a P4-es lapra vonatkozik.
 
 ## Felépítés
@@ -137,13 +137,15 @@ A csomagformátum változatlan (115200 8N1, `AA 55 n_pot n_btn …`). Ugyanide k
 - A lapon a két port VBUS-a közös 5 V-os sín: a vezérlő akkor kap tápot, ha a lap a másik USB-C-ről vagy
   a JP1 5 V-járól van táplálva. (Csak lítium-akkuról a host port 5 V-ja nem biztos.)
 
-### USB port: vezérlő vagy PC (System › Input device › USB port)
+### USB port: vezérlő vagy PC (S3: System › Input device › USB port)
 
-| Beállítás | P4: „High speed” USB-C | S3: az egyetlen USB-C |
-|---|---|---|
-| **Input** (alap) | USB host: gamepad, EdgeTX-rádió, CRSF-CDC | ugyanaz; a PC ilyenkor nem látja a lapot (nincs COM port) |
-| **PC** | nincs USB-vezérlő | napló és feltöltés (USB-Serial/JTAG) |
-| Output type = *USB joystick* | joystick | joystick és mellette soros port (napló, feltöltés); PID 0x0008 |
+A P4-en két USB-C van, ezért ott nincs ilyen menüpont: a „High speed” port a vezérlőé (vagy a joystick kimeneté), a „Full speed” a PC-é.
+
+| Beállítás | S3: az egyetlen USB-C |
+|---|---|
+| **Input** (alap) | USB host: gamepad, EdgeTX-rádió, CRSF-CDC; a PC ilyenkor nem látja a lapot (nincs COM port) |
+| **PC** | napló és feltöltés (USB-Serial/JTAG) |
+| Output type = *USB joystick* | joystick és mellette soros port (napló, feltöltés); PID 0x0008 |
 
 - A váltás ment és újraindul. A joystick kimenet mindig elviszi a portot; a sor felirata mutatja, ki használja éppen.
 - **Az S3 visszaszerzése a PC-nek** *Input* módból: a menüben *PC*; vagy *System › Device › Safe*; vagy a bekapcsolás
@@ -693,6 +695,8 @@ ezek a gyanús pontok (mindegyik egy fájlban javítható):
   számlálói megmutatják, meddig jut egy eszköz.
 5. **CRSF félduplex lábkapcsolás** (`hal_esp32.cpp`, `CrsfPortEsp::driveTx`): az ESP32 GPIO-mátrixával.
   Ha egyvezetékes modul nem válaszol, próbáld a kétvezetékes bekötést (IO32 + IO33 összekötve egy 100 Ω-on át a modul jelére).
+   Az S3-vason, egylábas módban mérve: a saját keretek hibátlanul visszaolvashatók (508 / 508). A keret elé kerülő tüske
+   (plusz bájt) és az S3 közvetlen UART-lábainak (IO17 / IO18, IOMUX) elengedése javítva.
 6. **Wi-Fi**: a C6 esp-hosted firmware-je (gyári v2.x) és az Arduino core 3.3.9 hosted-verziója egyezzen;
   ha a Wi-Fi nem indul, a C6 firmware-ét kell frissíteni.
 7. **Akku**: alapból ki (`-DPIN_VBAT_ADC=53` a lap saját egycellás akkucsatlakozójához, 68k/100k osztó).
@@ -720,3 +724,24 @@ Képernyőképek a szimulátorból: `docs/screens/`.
 ---
 
 **Work in progress.** A firmware folyamatos tesztelés alatt áll, a repót rendszeresen frissítem.
+
+### CRSF-időzítés (S3-vason mérve, 2026-12-22, modul nélkül)
+
+| | Érték |
+|---|---|
+| RC-kerettáv 250 Hz-en, rajzolás közben | átlag 4,00 ms, jellemzően 3,2–4,7 ms, a legnagyobb 5,6 ms |
+| Motorciklus | kb. 1250 kör/mp, egy kör átlag 0,7 ms, a leghosszabb szünet 3 ms alatt |
+| Beállítás mentése az SD-re | 116–123 ms, a háttérben (előtte a motor köre 45–91 ms-ra megállt, és addig nem ment RC-keret) |
+
+A kerettávot a modul kéri, és µs-ban pontosan követjük (150 Hz = 6666 µs, régen 6 ms-ra kerekítve 167 Hz lett).
+A napló 2 mp-enként írja: `engine: ...` és `crsf: ...` (ütem min / átlag / max, saját visszhang, vett keretek).
+
+**Próba ELRS-modullal (még hátravan):**
+
+| Lépés | Teendő | Jó, ha |
+|---|---|---|
+| 1 | Egyvezetékes modul: jel az IO17-re, közös GND, a modulnak saját táp; System › Output: *1 pin* | a naplóban `module found`, a fejlécben megjelenik a modul |
+| 2 | Kétvezetékes: modul RX -> IO17, modul TX -> IO18; System › Output: *2 pin TX/RX* | ugyanaz, `rx ... ok` nő, a `bad` nem |
+| 3 | System › ELRS Setup | a modul menüje végigtöltődik |
+| 4 | Packet rate átállítása 150 / 250 / 500 Hz-re | az `RC gap` átlaga 6666 / 4000 / 2000 µs |
+| 5 | Trim nyomkodása vevővel összekötve | az LQ nem esik mentéskor |

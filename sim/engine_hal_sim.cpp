@@ -58,6 +58,7 @@ public:
     int available() override { tick(); return (int)_rx.size(); }
     int read() override { tick(); if (_rx.empty()) return -1; uint8_t b = _rx.front(); _rx.pop_front(); return b; }
     uint32_t rcFrames = 0;
+    void sync(uint32_t us) { uint32_t t = us * 10; reply(0x3A, { 0xEA, 0xEE, 0x10, (uint8_t)(t >> 24), (uint8_t)(t >> 16), (uint8_t)(t >> 8), (uint8_t)t, 0, 0, 0, 0 }); }   // a modul kért üteme
 private:
     bool _single = false, _half = false, _txi = false, _rxi = false;
     std::deque<uint8_t> _rx; uint8_t _f[80]; int _fn = 0; uint32_t _lastStats = 0, _cmdAt = 0; uint8_t _cmdField = 0;
@@ -207,13 +208,24 @@ void hal_wdt_begin(uint32_t) {}
 void hal_wdt_feed() {}
 uint32_t hal_random32() { return 0x12345678u; }
 static int g_reboots = 0;
-void hal_reboot() { g_reboots++; }
+void hal_reboot() { hal_fs_save_wait(); g_reboots++; }
 HalBootInfo hal_boot_info() { return HalBootInfo{ false }; }
 uint32_t* hal_noinit_words() { return g_noinit; }
 const char* hal_fs_root() { return g_root.c_str(); }
 bool hal_fs_mount() { mkdir(g_root.c_str(), 0777); return true; }
 void hal_fs_set_sd(bool) {}
 bool hal_fs_on_sd() { return false; }
+// A háttérírás a hoston 40 ms-ig "tart" (a kérés pillanatképét írja ki), addig a következő kérés 0-t kap.
+#include "../src/engine/storage.h"
+#include <vector>
+uint32_t sim_async_saves = 0;
+static std::vector<uint8_t> g_sv; static std::string g_sv_rel, g_sv_tmp; static uint32_t g_sv_at = 0; static bool g_sv_busy = false;
+void hal_fs_save_wait() { if (g_sv_busy) { g_sv_busy = false; fsWriteFile(g_sv_rel.c_str(), g_sv_tmp.c_str(), g_sv.data(), g_sv.size()); } }
+void sim_save_poll() { if (g_sv_busy && millis() - g_sv_at >= 40) hal_fs_save_wait(); }
+int hal_fs_save_async(const char* rel, const char* tmp_rel, const void* d, size_t n) {
+    sim_save_poll(); if (g_sv_busy) return 0;
+    g_sv.assign((const uint8_t*)d, (const uint8_t*)d + n); g_sv_rel = rel; g_sv_tmp = tmp_rel; g_sv_at = millis(); g_sv_busy = true; sim_async_saves++; return 1;
+}
 
 // ── USB host: a "verem" itt a szimulált gamepad ──────────────────────────────────
 bool     usbh_begin() { g_host = true; return true; }
@@ -249,6 +261,7 @@ void sim_elrs_present(bool on) { g_port.elrs = on; }
 void sim_telem_enable(bool on) { g_port.telem = on; }
 void sim_telem_batt(uint16_t dv) { g_port.batt_dv = dv; }
 uint32_t sim_elrs_rc_frames() { return g_port.rcFrames; }
+void sim_elrs_sync(uint32_t us) { g_port.sync(us); }
 int sim_reboots() { return g_reboots; }
 
 void sim_engine_begin(LinkIO* io, const char* fsdir) {
@@ -268,5 +281,6 @@ void sim_engine_step() {
         r[16] = (uint8_t)g_btn; r[17] = (uint8_t)(g_btn >> 8);
         usbcb_hid_report(1, 0, r, sizeof r);
     }
+    sim_save_poll();
     engine_loop();
 }

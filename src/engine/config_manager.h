@@ -38,6 +38,7 @@ public:
         cfg.version = CONFIG_VERSION;
         _dirty = false;
 
+        hal_fs_save_wait();                        // egy régebbi háttérírás ne írja felül utólag
         return _fs && fsSaveRecord(FS_SETTINGS, FS_SETTINGS_T, cfg);
     }
 
@@ -50,7 +51,12 @@ public:
     bool maybeCommit(uint32_t settle_ms = 600) {
         if (!_dirty) return false;
         if (millis() - _dirty_at < settle_ms) return false;
-        return save();
+        cfg.magic = CONFIG_MAGIC; cfg.version = CONFIG_VERSION;
+        int r = _fs ? hal_fs_save_async(FS_SETTINGS, FS_SETTINGS_T, &cfg, sizeof cfg) : -1;
+        if (r < 0) return save();
+        if (r == 0) return false;                  // még az előző íródik: a módosítás megmarad, a következő kör újra próbálja
+        _dirty = false;
+        return true;
     }
 
     bool pendingSave() const { return _dirty; }

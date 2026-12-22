@@ -787,6 +787,24 @@ int main(int argc, char** argv) {
         ui::goto_tab(ui::TAB_HOME); step(300);
     }
 
+    if (full) {
+        printf("[19c] CRSF: exact frame rate from the module (150 / 500 Hz), settings saved in the background\n");
+        auto rate = [&](uint32_t us, int want) {
+            sim_elrs_sync(us); step(300); uint32_t f0 = sim_elrs_rc_frames(); step(2000); int n = (int)(sim_elrs_rc_frames() - f0);
+            printf("    %u us: interval %u us, %d frames in 2 s\n", us, g_crsf.rcIntervalUs(), n);
+            CHECK(g_crsf.rcIntervalUs() == us && n <= want + 2 && n >= want * 93 / 100);     // a kérdés-válasz szünetek miatt kicsit kevesebb
+        };
+        rate(6666, 300); rate(2000, 1000); rate(4000, 500);
+        sim_elrs_sync(500); step(50); CHECK(g_crsf.rcIntervalUs() == 4000);                 // képtelen érték: marad az előző
+        // egy trim mentése: a motor köre nem ír, a fájlban mégis az új érték lesz
+        auto onDisk = [] { static AppConfig c; FILE* f = fopen("anytx_sim_fs/settings.bin", "rb"); if (!f) return -9999; size_t n = fread(&c, 1, sizeof c, f); fclose(f); return n == sizeof c ? (int)c.md.trims.v[1] : -9998; };
+        const WireTrims tr0 = model.trims; WireTrims tr = tr0; tr.v[1] = 77; const uint32_t n0 = sim_async_saves;
+        cl->setTrims(tr); step(3000);
+        printf("    trim 77 on disk: %d, background saves %u\n", onDisk(), sim_async_saves - n0);
+        CHECK(onDisk() == 77 && sim_async_saves > n0);
+        cl->setTrims(tr0); step(3000); CHECK(onDisk() == tr0.v[1]);
+    }
+
     {
         printf("[20] menu transitions: glitch scan frames, redraw cost, title decode, switch off\n");
         ui::goto_tab(ui::TAB_HOME); step(400);
@@ -895,7 +913,18 @@ int main(int argc, char** argv) {
         step(500);
     }
 
-    if (full) {
+    if (full && !FORM_USB_SHARED) {
+        printf("[21b] separate USB ports: no port switch in the menu, a saved PC setting does not take the controller away\n");
+        ui::goto_tab(ui::TAB_SYSTEM); step(300);
+        CHECK(lv_obj_has_flag(lv_obj_get_parent(ui::dbg_usb_port_hint()), LV_OBJ_FLAG_HIDDEN));
+        sim_pad_plug(true); step(600); const int rb = sim_reboots();
+        { WireGlobal g = model.global; g.usb_port = 1; cl->setGlobal(g); } cl->commit(true); step(3000); CHECK(sim_reboots() == rb);
+        sim_engine_reboot(&g_pipe->eng); step(2500);
+        printf("    usb_port %d saved, host %d, connected %d\n", model.global.usb_port, sim_usb_host(), model.flag(LF_CONNECTED));
+        CHECK(model.global.usb_port == 1 && sim_usb_host() && model.slow.usb_run == 0 && model.flag(LF_CONNECTED));
+        { WireGlobal g = model.global; g.usb_port = 0; cl->setGlobal(g); } step(500); cl->commit(true); step(800);
+    }
+    if (full && FORM_USB_SHARED) {
         printf("[21b] USB port: Input / PC from the menu, restart, BOOT button, safe mode, joystick conflict\n");
         auto hint = [] { return std::string(lv_label_get_text(ui::dbg_usb_port_hint())); };
         auto reboot = [&] { sim_engine_reboot(&g_pipe->eng); step(2500); };

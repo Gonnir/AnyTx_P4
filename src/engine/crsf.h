@@ -84,8 +84,14 @@ struct LiveParam {
     uint8_t   cmd_status = 0;   // COMMAND only: 0 ready,1 start,2 progress,3 confirmed,4 cancelled
 };
 
+// Az RC-keretek ütemének mérése egy időablakban (naplóhoz, README): a kerettáv µs-ban, és hány saját keret jött vissza
+// hibátlanul a vezetékről (egyvezetékes / egylábas bekötésnél van visszhang).
+struct CrsfTiming { uint32_t frames = 0, gap_sum = 0, gap_min = 0xFFFFFFFF, gap_max = 0, echo_ok = 0, sent = 0; };
+
 class CRSFEngine {
 public:
+    CrsfTiming takeTiming() { CrsfTiming t = _tim; _tim = CrsfTiming{}; return t; }   // csak a motor taszkjából
+    uint32_t   rcIntervalUs() const { return _rc_interval_us; }
     // single_pin: transmit and receive on PIN_CRSF_TX alone, leaving PIN_CRSF_RX free.
     // On the ESP32 the GPIO matrix routes the UART's RX input from the TX pad.
     void begin(CrsfPort& port, uint32_t baud,
@@ -190,14 +196,15 @@ public:
     uint8_t        diLastType()  const { return _last_type; }
 
 private:
+    CrsfTiming _tim; uint32_t _rc_us = 0;
     CrsfPort* _serial = nullptr;   // the UART (name kept from the RP2040 version)
     void (*_tap)(uint8_t) = nullptr;
     bool     _suspended = false;
     bool     _sess_invert = false, _sess_rx_invert = false;
     uint16_t _ch[CRSF_NUM_CHANNELS] = {};
-    uint32_t _last_rc = 0, _last_sync = 0, _last_ping = 0, _last_rx = 0;
+    uint32_t _last_sync = 0, _last_ping = 0, _last_rx = 0;
 
-    static const uint32_t RC_INTERVAL_MS   = 4;   // default until the module says otherwise
+    static const uint32_t RC_INTERVAL_US   = 4000;   // default until the module says otherwise
     static const uint32_t SYNC_INTERVAL_MS = 200;
     static const uint32_t PING_INTERVAL_MS = 1500;
 
@@ -238,7 +245,8 @@ private:
     // the reply is either talked over or blocked by us still driving the wire.
     // After each request the transmitter goes quiet for this long.
     uint32_t _quiet_until = 0;
-    uint32_t _rc_interval = RC_INTERVAL_MS;   // updated from the module's sync frame
+    uint32_t _rc_interval_us = RC_INTERVAL_US;   // from the module's sync frame, exact (150 Hz = 6666 us, not 6 ms)
+    uint32_t _rc_next = 0;                       // when the next RC frame is due (micros)
     bool     _synced      = false;
     static const uint32_t QUIET_MS = 15;
     char      _device_name[24] = {};

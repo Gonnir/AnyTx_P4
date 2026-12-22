@@ -461,6 +461,7 @@ static void build_settings(lv_obj_t* parent) {
     s.mode = choice_field_create(r, "Input type", MODE_OPTS, 5, 0, mode_changed, nullptr); right(s.mode);
     r = row_card(list, "USB port", "", &s.usbPortHint); lv_obj_set_width(s.usbPortHint, 208); lv_label_set_long_mode(s.usbPortHint, LV_LABEL_LONG_DOT);
     s.usbPort = choice_field_create(r, "USB port", USB_PORT_OPTS, 2, 0, usb_port_changed, nullptr); right(s.usbPort);
+    if (!FORM_USB_SHARED) lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
     s.usbRow = sub_row(list, "USB options", "Pad port, raw HID, stall recovery", g.subUsb, nullptr, &s.usbOpen);          // csak USB-kontrollernél
     sec("Sound and alerts");
     r = open_row("Sound setup", "", &s.sndBtn, open_sound);                     // a hang a készüléké (nem profilonként)

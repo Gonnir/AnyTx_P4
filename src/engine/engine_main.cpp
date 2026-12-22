@@ -145,7 +145,8 @@ void engine_setup(LinkIO* ui_link) {
     // Kié a USB-port? Safe mode-ban és nyomott BOOT gombbal mindig a PC-é, és a joystick sem indul: a feltöltés nem zárulhat ki.
     boot_btn |= hal_boot_button();
     const bool usb_plain = g_safe_mode || boot_btn;
-    g_usb_host = !usb_plain && g_run_out != OutputMode::USB_JOY && g_cfg.cfg.usb_port == (uint8_t)UsbPort::HOST;
+    // A beállítás csak közös portnál számít; külön portnál (P4) a vezérlőé marad, egy S3-ról hozott fájl sem veszi el.
+    g_usb_host = !usb_plain && g_run_out != OutputMode::USB_JOY && (!BOARD_USB_SHARED || g_cfg.cfg.usb_port == (uint8_t)UsbPort::HOST);
     g_link.setRunningUsb(g_usb_host ? UsbPort::HOST : UsbPort::PC, g_cfg.cfg.usb_port);
 
     CrsfPort& port = hal_crsf_port();
@@ -213,7 +214,24 @@ static bool usesExpander(const ModelData& md) {
 
 const IoxLink& engine_iox() { return g_input.iox(); }
 
+static EngineTiming g_timing;                          // a legutóbbi lezárt ablak (a naplózó csak olvassa)
+EngineTiming engine_timing() { return g_timing; }
+static void timeLoop(uint32_t start) {
+    static uint32_t prev = 0, win = 0; static EngineTiming w;
+    if (prev && start - prev > w.gap_max) w.gap_max = start - prev;
+    prev = start; w.loops++;
+    uint32_t busy = micros() - start; w.busy_sum += busy; if (busy > w.busy_max) w.busy_max = busy;
+    if (start - win < 2000000) return;
+    win = start;
+    CrsfTiming t = g_crsf.takeTiming();
+    w.crsf = g_run_out == OutputMode::CRSF; w.module = g_crsf.deviceFound();
+    w.rc = t.frames; w.rc_min = t.frames ? t.gap_min : 0; w.rc_max = t.gap_max; w.rc_avg = t.frames ? t.gap_sum / t.frames : 0;
+    w.sent = t.sent; w.echo_ok = t.echo_ok; w.rx_frames = g_crsf.rxFrames(); w.rx_bad = g_crsf.rxBad();
+    g_timing = w; w = EngineTiming{};
+}
+
 void engine_loop() {
+    const uint32_t loop_t0 = micros();
     if (usbAlive()) hal_wdt_feed();
     g_diag.core1_beat = usbh_heartbeat();
     g_diag.report_age_ms = g_hid_up ? (millis() - g_hid_last) : 0;
@@ -324,6 +342,7 @@ void engine_loop() {
 
     g_cfg.maybeCommit(2000);
 
+    timeLoop(loop_t0);
     static bool stable = false;
     if (!stable && now > 10000) { stable = true; anytxBootStable(); }
 }

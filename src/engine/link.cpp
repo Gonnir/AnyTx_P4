@@ -241,7 +241,7 @@ void LinkServer::service(const uint16_t ch[CRSF_NUM_CHANNELS], const InputState&
     }
 
     // A USB-port szerepe is csak induláskor állítható be. Joystick kimenetnél a port mindenképp a PC-é: ott elég elmenteni.
-    if (!_reboot_pending && _cfg->cfg.usb_port != _boot_usb && _run_out != OutputMode::USB_JOY) {
+    if (BOARD_USB_SHARED && !_reboot_pending && _cfg->cfg.usb_port != _boot_usb && _run_out != OutputMode::USB_JOY) {
         _cfg->save();
         scheduleReboot(false);
     }

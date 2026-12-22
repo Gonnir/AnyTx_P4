@@ -99,6 +99,7 @@ void CRSFEngine::sendFrame(uint8_t dest, uint8_t type,
     memcpy(&f[3], pl, len);
     f[3 + len] = crsf_crc8(&f[2], len + 1);
     if (_half_duplex) acquireTX();
+    _tim.sent++;
     _serial->write(f, len + 4);
     _serial->flush();
     // flush() empties the FIFO but the shift register may still hold a byte;
@@ -137,9 +138,12 @@ void CRSFEngine::sendFrame(uint8_t dest, uint8_t type,
 
     uint16_t to_drop = (uint16_t)len + 4;      // what we just put on the wire
     uint32_t t0      = micros();
-    while (to_drop && (micros() - t0) < 600) {
-        if (_rx && _rx->available()) { (void)_rx->read(); to_drop--; }
+    uint32_t last    = t0;                     // külön RX-vezetéknél nincs visszhang: 200 µs csend után nem várunk tovább
+    bool     same    = true;
+    while (to_drop && (micros() - t0) < 600 && (micros() - last) < 200) {
+        if (_rx && _rx->available()) { last = micros(); if ((uint8_t)_rx->read() != f[len + 4 - to_drop]) same = false; to_drop--; }
     }
+    if (!to_drop && same) _tim.echo_ok++;
 
     // Start the frame assembler from a known-clean state.
     _rx_len = 0;
@@ -167,7 +171,7 @@ void CRSFEngine::sendRCChannels() {
 
 void CRSFEngine::sendOpenTXSync() {
     uint8_t p[8] = {};
-    uint32_t hz = 1000u / (_rc_interval ? _rc_interval : RC_INTERVAL_MS);
+    uint32_t hz = (1000000u + _rc_interval_us / 2) / _rc_interval_us;
     memcpy(p, &hz, 4);
     sendFrame(CRSF_ADDR_TX_MODULE, CRSF_FRAMETYPE_OPENTX_SYNC, p, 8);
 }
@@ -496,8 +500,7 @@ void CRSFEngine::parseFrame(const uint8_t* f, uint8_t total) {
                 uint32_t interval = ((uint32_t)pl[3] << 24) | ((uint32_t)pl[4] << 16) |
                                     ((uint32_t)pl[5] << 8)  |  (uint32_t)pl[6];
                 uint32_t us = interval / 10;
-                uint32_t ms = us / 1000;
-                if (ms >= 2 && ms <= 25) { _rc_interval = ms; _synced = true; }
+                if (us >= 2000 && us < 26000) { _rc_interval_us = us; _synced = true; }
                 _device_found = true;
             }
             break;
@@ -675,10 +678,19 @@ void CRSFEngine::update() {
     // RC frames is harmless - the module holds the last values - and without
     // the gap the answer never gets onto the wire at all.
     bool quiet = (int32_t)(_quiet_until - now) > 0;
+    if (quiet || !_rc_enabled) _rc_us = 0;
 
-    if (!quiet && _rc_enabled && now - _last_rc >= _rc_interval) {
+    // Az ütem µs-ban, rögzített rácson: a késve küldött keret nem tolja el a következőket. Egy ütemnél nagyobb lemaradás
+    // (szünet, mentés) után új rács indul, nem pótol.
+    const uint32_t due_us = micros();
+    if (!quiet && _rc_enabled && (int32_t)(due_us - _rc_next) >= 0) {
+        _rc_next += _rc_interval_us;
+        if ((int32_t)(due_us - _rc_next) >= 0 || (int32_t)(_rc_next - due_us) > (int32_t)_rc_interval_us) _rc_next = due_us + _rc_interval_us;
+        // a szünet (kérdés-válasz) utáni táv nem az ütem szórása: azt nem mérjük
+        const uint32_t us = due_us;
+        if (_rc_us) { uint32_t g = us - _rc_us; _tim.frames++; _tim.gap_sum += g; if (g < _tim.gap_min) _tim.gap_min = g; if (g > _tim.gap_max) _tim.gap_max = g; }
+        _rc_us = us | 1;
         sendRCChannels();
-        _last_rc = now;
     }
     if (!quiet && now - _last_sync >= SYNC_INTERVAL_MS) {
         sendOpenTXSync();

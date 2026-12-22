@@ -94,4 +94,8 @@ uint32_t*   hal_noinit_words();                            // 4 db 32 bites, új
 const char* hal_fs_root();                                 // pl. "/sdcard/anytx" - ehhez fűzzük a "/settings.bin"-t
 bool        hal_fs_mount();
 void        hal_fs_set_sd(bool present);                   // a motor indítása előtt hívandó (main.cpp)
+// Mentés a háttérben: egy SD-írás 50-90 ms, ennyire a motor köre (és vele az RC-keretek) nem állhat meg. Az adatot lemásolja.
+// 1: átvette, 0: az előző írás még tart (később újra), -1: nincs háttérírás (a hívó maga írjon).
+int         hal_fs_save_async(const char* rel, const char* tmp_rel, const void* data, size_t n);
+void        hal_fs_save_wait();                            // megvárja a folyamatban lévő háttérírást (közvetlen írás / újraindítás előtt)
 bool        hal_fs_on_sd();                                // a beállítások a kártyán vannak

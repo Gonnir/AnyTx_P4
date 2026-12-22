@@ -31,5 +31,6 @@
 #define HOME_DOTS_PX     10
 #define HOME_DEFAULT_PAGE HW_GIMBALS, HW_TIMER, HW_LINK_BAR
 // A lapon olvasható nevek a feliratokban
+#define FORM_USB_SHARED  1                       // egyetlen USB-C: a menüből váltható (Input / PC)
 #define FORM_USB_PORT    "USB-C"
 #define FORM_PIN_TX      "IO17"        // CRSF TX / egyvezetékes / PPM ki
