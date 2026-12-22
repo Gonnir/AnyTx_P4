@@ -725,15 +725,16 @@ Képernyőképek a szimulátorból: `docs/screens/`.
 
 **Work in progress.** A firmware folyamatos tesztelés alatt áll, a repót rendszeresen frissítem.
 
-### CRSF-időzítés (S3-vason mérve, 2026-12-22, modul nélkül)
+### CRSF-időzítés (vason mérve, 2026-12-22, modul nélkül)
 
-| | Érték |
-|---|---|
-| RC-kerettáv 250 Hz-en, rajzolás közben | átlag 4,00 ms, jellemzően 3,2–4,7 ms, a legnagyobb 5,6 ms |
-| Motorciklus | kb. 1250 kör/mp, egy kör átlag 0,7 ms, a leghosszabb szünet 3 ms alatt |
-| Beállítás mentése az SD-re | 116–123 ms, a háttérben (előtte a motor köre 45–91 ms-ra megállt, és addig nem ment RC-keret) |
+| | S3 | P4 (rev3) |
+|---|---|---|
+| RC-kerettáv 250 Hz-en, rajzolás közben | átlag 4,00 ms, jellemzően 3,2–4,7 ms, a legnagyobb 5,6 ms | átlag 4,00 ms, 3,4–4,6 ms |
+| Motorciklus | kb. 1250 kör/mp, egy kör átlag 0,7 ms, a leghosszabb szünet 3 ms alatt | 2000 kör/mp, átlag 0,15 ms, a leghosszabb szünet kb. 0,8 ms |
+| Beállítás mentése az SD-re | 116–123 ms, a háttérben (előtte a motor köre 45–91 ms-ra megállt, és addig nem ment RC-keret) | nem mérve |
 
 A kerettávot a modul kéri, és µs-ban pontosan követjük (150 Hz = 6666 µs, régen 6 ms-ra kerekítve 167 Hz lett).
+Kétvezetékes módban, modul nélkül a szabadon lógó RX láb a saját adást is felszedheti (a P4-en `rx ... ok` nő, de a modul `NOT FOUND`): ártalmatlan.
 A napló 2 mp-enként írja: `engine: ...` és `crsf: ...` (ütem min / átlag / max, saját visszhang, vett keretek).
 
 **Próba ELRS-modullal (még hátravan):**

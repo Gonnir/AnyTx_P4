@@ -57,6 +57,8 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
 - **Döntés (2026-12-22, felhasználó): a P4-en nincs USB-port váltás**, mert két USB-C-je van; a menüsor ott rejtett (`FORM_USB_SHARED`), a
   beállítást a motor sem nézi (`BOARD_USB_SHARED`). A felhasználó szerint a P4-en az egyik porton a bemenet, a másikon a kimenet ment.
   A kódban a USB joystick kimenet és a USB-vezérlő a P4-en is ugyanazt a (High speed) portot használja, így együtt nem futnak.
+- **P4-vason is fut (2026-12-22, COM5, chip v3.2, a Full speed USB-C-n)**: update csomag az app0-ra (0x10000), a beállítások megmaradtak. Motor
+  2000 kör/mp, kerettáv 3,4-4,6 ms, belső szabad 109 KB, a USB host elindul. Időzítések a README végén.
 - Következő az 1. fázisból: AUX (SBUS) és PPM az S3-vason; a szabad memória a System › Device oldalra.
 
 ## Gyakorlati parancsok
