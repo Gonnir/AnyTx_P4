@@ -29,7 +29,7 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   oldalanként szóhoz jut az IDLE0); a képkocka küldése 60 -> 18,6 ms (saját átlapolt DMA, `push_frame()`), 11 -> 35 kép/mp.
   Mérve, Wi-Fi és USB nélkül: belső szabad 77 KB (min. 77 KB, legnagyobb blokk 37 KB), PSRAM 6,9 MB; a QSPI órajele ténylegesen 40 MHz.
   Nyitott: a felület építése még 6,8 mp (ennyi ideig sötét a képernyő; az oldalakat megnyitáskor kellene építeni), a 48 KB-os
-  memória-kapu Wi-Fivel nincs mérve, érintés / hang / CRSF nincs kipróbálva.
+  memória-kapu Wi-Fivel nincs mérve, hang / CRSF nincs kipróbálva. A képet és az érintést a felhasználó a lapon jónak találta.
 - Az S3-on a Panel I/O menü még a P4 lábneveit írja (IO28, IO49...): az 1. fázis dolga.
 - Következő: **1. fázis** (váltható USB-port, RP2040 I/O-bővítő, AUX / PPM közös láb az S3-on, a hiányzó panel-lábak elrejtése
   a menüben és a webes szerkesztőben). Az S3-as firmware addig csak fordítási próba, ne kerüljön kiadásba.
