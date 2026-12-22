@@ -11,7 +11,7 @@
 namespace ui {
 namespace {
 
-constexpr int PW = 420, PH = 300, M = 14;   // ujjal jól húzható grafikon; M: belső margó, hogy a végpontok is kiférjenek
+constexpr int PW = 420, PH = FORM_CURVE_H, M = 14;   // ujjal jól húzható grafikon; M: belső margó, hogy a végpontok is kiférjenek
 constexpr int IW = PW - 2 * M, IH = PH - 2 * M;            // a rajzterület mérete
 constexpr int NS = 61;                                     // a görbe rajza ennyi mintából (a sima görbe is)
 
@@ -148,9 +148,9 @@ void cb_back(lv_event_t*) {
 }
 
 void build_edit(lv_obj_t* parent) {
-    c.edit = make_list(parent, 50, CONTENT_H - 50);
-    c.card = make_card(c.edit, 0, 0, SCR_W - 16, PH + 24, 18);
-    c.plot = make_plain(c.card, (SCR_W - 16 - PW) / 2, 12, PW, PH); lv_obj_add_flag(c.plot, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    c.edit = make_list(parent, HEAD_H, CONTENT_H - HEAD_H);
+    c.card = make_card(c.edit, 0, 0, SCR_W - 16, PH + SY(24), SY(18));
+    c.plot = make_plain(c.card, (SCR_W - 16 - PW) / 2, SY(12), PW, PH); lv_obj_add_flag(c.plot, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     lv_obj_t* bg = make_plain(c.plot, 0, 0, PW, PH);
     lv_obj_set_style_radius(bg, R(8), 0); lv_obj_set_style_bg_opa(bg, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(bg, col(WELL), 0);
     lv_obj_set_style_border_width(bg, 1, 0); lv_obj_set_style_border_color(bg, col(LINE), 0);
@@ -174,7 +174,7 @@ void build_edit(lv_obj_t* parent) {
     lv_obj_set_style_radius(c.tag, R(9), 0); lv_obj_set_style_pad_hor(c.tag, 7, 0); lv_obj_set_style_pad_ver(c.tag, 2, 0);
     lv_obj_set_style_border_width(c.tag, 1, 0); lv_obj_set_style_border_color(c.tag, col(ACC), 0);
     lv_obj_remove_flag(c.tag, LV_OBJ_FLAG_CLICKABLE);
-    c.hit = make_plain(c.card, 0, 0, SCR_W - 16, PH + 24);
+    c.hit = make_plain(c.card, 0, 0, SCR_W - 16, PH + SY(24));
     lv_obj_add_flag(c.hit, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(c.hit, cb_drag, LV_EVENT_ALL, nullptr);
 
@@ -216,8 +216,8 @@ void curve_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, cb_back, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Curves", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    c.title = make_title(c.page, "Curves", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     for (int i = 0; i < CURVE_MAX; i++) {
         char t[8]; snprintf(t, sizeof t, "CV%d", i + 1);
         lv_obj_t* r = row_card(c.list, t, "", &c.hint[i]); c.row[i] = r;

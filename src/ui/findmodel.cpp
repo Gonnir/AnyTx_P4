@@ -47,18 +47,18 @@ void findmodel_build(lv_obj_t* parent, Model* m, void (*onBack)()) {
     c.m = m; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Find model", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    c.title = make_title(c.page, "Find model", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
 
-    lv_obj_t* card = make_card(c.list, 0, 0, 464, 150, 16);
-    c.model = make_title(card, "", F16, MUTED); lv_obj_set_pos(c.model, 18, 12);
-    c.age = make_label(card, "", F16, TEXT); lv_obj_set_width(c.age, 220); lv_obj_set_style_text_align(c.age, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_align(c.age, LV_ALIGN_TOP_RIGHT, -18, 12);
-    c.lat = make_label(card, "", F32, TEXT); lv_obj_set_pos(c.lat, 18, 40);
-    c.lon = make_label(card, "", F32, TEXT); lv_obj_set_pos(c.lon, 18, 80);
-    c.info = make_label(card, "", F14, MUTED); lv_obj_set_pos(c.info, 18, 124);
+    lv_obj_t* card = make_card(c.list, 0, 0, 464, SY(150), SY(16));
+    c.model = make_title(card, "", F16, MUTED); lv_obj_set_pos(c.model, 18, SY(12));
+    c.age = make_label(card, "", F16, TEXT); lv_obj_set_width(c.age, 220); lv_obj_set_style_text_align(c.age, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_align(c.age, LV_ALIGN_TOP_RIGHT, -18, SY(12));
+    c.lat = make_label(card, "", F32, TEXT); lv_obj_set_pos(c.lat, 18, SY(40));
+    c.lon = make_label(card, "", F32, TEXT); lv_obj_set_pos(c.lon, 18, SY(80));
+    c.info = make_label(card, "", F14, MUTED); lv_obj_set_pos(c.info, 18, SY(124));
 
-    lv_obj_t* qc = make_card(c.list, 0, 0, 464, 316, 16);
-    c.qr = gps_qr_create(qc, 280); lv_obj_align(c.qr, LV_ALIGN_TOP_MID, 0, 10);
+    lv_obj_t* qc = make_card(c.list, 0, 0, 464, FORM_QR_PX + SY(36), SY(16));
+    c.qr = gps_qr_create(qc, FORM_QR_PX); lv_obj_align(c.qr, LV_ALIGN_TOP_MID, 0, SY(10));
     c.none = make_label(qc, "No GPS position yet.\nIt appears when the receiver sends GPS telemetry\n(a flight controller with a GPS module).", F14, MUTED);
     lv_obj_set_width(c.none, 420); lv_obj_set_style_text_align(c.none, LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(c.none);
     c.qrNote = make_label(c.list, "Scan the code with a phone camera: it opens the position in a map app. The last position is kept "

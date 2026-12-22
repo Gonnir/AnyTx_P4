@@ -87,17 +87,17 @@ void wireless_build(lv_obj_t* parent, WifiCtl* wifi, void (*onBack)()) {
     c.w = wifi; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Wireless", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    c.title = make_title(c.page, "Wireless", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     lv_obj_t* r;
     r = row_card(c.list, "Wi-Fi", "For the Companion web app");
     c.mode = choice_field_create(r, "Wi-Fi", MODE_OPTS, 3, 0, mode_cb, nullptr); row_right(c.mode);
     // állapotkártya: négy sor
-    c.card = make_card(c.list, 0, 0, 464, 104, 16);
+    c.card = make_card(c.list, 0, 0, 464, SY(104), SY(16));
     for (int i = 0; i < 4; i++) {
         c.line[i] = make_label(c.card, " ", i == 0 ? F16 : F14, i == 0 ? TEXT : MUTED);
-        lv_label_set_long_mode(c.line[i], LV_LABEL_LONG_DOT); lv_obj_set_size(c.line[i], 430, i == 0 ? 20 : 18);
-        lv_obj_set_pos(c.line[i], 18, i == 0 ? 10 : 36 + (i - 1) * 21);
+        lv_label_set_long_mode(c.line[i], LV_LABEL_LONG_DOT); lv_obj_set_size(c.line[i], 430, i == 0 ? SY(20) : SY(18));
+        lv_obj_set_pos(c.line[i], 18, i == 0 ? SY(10) : SY(36) + (i - 1) * SY(21));
     }
     c.rNet = row_card(c.list, "Network", "Home network to join");
     c.netBtn = pill_button(c.rNet, "Choose  " LV_SYMBOL_RIGHT, 200, ACC); row_right(c.netBtn);
@@ -111,7 +111,7 @@ void wireless_build(lv_obj_t* parent, WifiCtl* wifi, void (*onBack)()) {
     lv_obj_add_event_cb(c.newKey, key_click, LV_EVENT_CLICKED, nullptr);
     c.rOff = row_card(c.list, "Switch off when idle", "No device connected");
     c.off = choice_field_create(c.rOff, "Switch off when idle", OFF_OPTS, 5, 2, off_cb, nullptr); row_right(c.off);
-    c.rNote = make_card(c.list, 0, 0, 464, 64, 16);
+    c.rNote = make_card(c.list, 0, 0, 464, SY(64), SY(16));
     lv_obj_t* n = make_label(c.rNote, "Wi-Fi shares the 2.4 GHz band with a 2.4 GHz ELRS module. Switch it off before you fly; it is always off after a restart.", F12, MUTED);
     lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP); lv_obj_set_width(n, 430); lv_obj_align(n, LV_ALIGN_LEFT_MID, 18, 0);
 }

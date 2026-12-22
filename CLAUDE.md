@@ -18,8 +18,12 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   (`src/app/psram.h`). Statikus belső RAM: S3 150 KB / 320 KB, P4 rev3 152 KB (volt 290 KB). A napló 2 mp-enként írja a
   szabad és a legkisebb szabad memóriát (`mem: ...`); a System › Device oldalra még nincs kirakva. Vason még semmi sincs mérve.
 - Ellenőrzések: ui_sim p4: 721 / 0 hiba (téma 1), 186 / 0 (téma 0 és 2); egységtesztek ASan alatt zöldek; 4 webes teszt zöld.
-- Az S3-profil szimulációja fordul és fut, de még hibás: a menük a 800 px-es magasságra vannak szabva (2. fázis), és az 1. téma
-  tesztsora a [33] pontnál elszáll, mert a teszt nem talál meg egy képernyőn kívüli elemet.
+- **2. fázis és a 3. fázis rajzi része előrehozva, kész (szimulátorban):** minden képernyő 480×320-ra igazítva. A képernyőkód a P4
+  képpontjaiban számol, a függőleges méret `SY()`-n megy át (S3: 3/4), a betűméretek, oszlopszámok, sávok a lapprofilból jönnek
+  (`form_*.h`); új elemnél is így írd. A kezdőképernyő widgetjei az egységmagasságból (`hy()`, `LOW`). Az S3 alap-oldala: botok,
+  időzítő, link-sor (5 egység); egy P4-es, 7 egységes oldal az S3-on görgethető. ui_sim mindkét profillal: 721 / 0 (téma 1), 186 / 0
+  (téma 0 és 2); a P4 képei képpontra változatlanok. Hátravan a 3. fázisból: P4 <-> S3 modellcsere tesztje.
+- Az S3-on a Panel I/O menü még a P4 lábneveit írja (IO28, IO49...): az 1. fázis dolga.
 - Következő: **1. fázis** (váltható USB-port, RP2040 I/O-bővítő, AUX / PPM közös láb az S3-on, a hiányzó panel-lábak elrejtése
   a menüben és a webes szerkesztőben). Az S3-as firmware addig csak fordítási próba, ne kerüljön kiadásba.
 

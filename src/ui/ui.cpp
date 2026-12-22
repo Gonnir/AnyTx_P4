@@ -89,21 +89,23 @@ static void open_homecfg();
 // ═══ CHANNELS (a kimenetek) ══════════════════════════════════════════════════
 static void row_click(lv_event_t* e) { open_channel((int)(intptr_t)lv_event_get_user_data(e)); }
 
-static constexpr int CH_ROW_H = 74, CH_ROW_PITCH = 82;
+// mind a 16 csatorna egy képernyőn: FORM_CH_COLS oszlop, a sorok kitöltik a magasságot
+static constexpr int CH_COLS = FORM_CH_COLS, CH_ROWS = 16 / CH_COLS, CH_W = (SW - 16 - (CH_COLS - 1) * 8) / CH_COLS;
+static constexpr int CH_ROW_PITCH = (CONTENT_H - SY(6) - 3) / CH_ROWS, CH_ROW_H = CH_ROW_PITCH - SY(8);
 static void build_channels(lv_obj_t* parent) {
     Chans& c = g.chans;
     c.page = make_plain(parent, 0, 0, SW, CONTENT_H);
-    // mind a 16 csatorna egy képernyőn: 2 oszlop × 8 sor, nagy érintési felület
     for (int i = 0; i < 16; i++) {
-        int col_ = i / 8, r = i % 8;
-        lv_obj_t* row = make_card(c.page, 8 + col_ * 236, 6 + r * CH_ROW_PITCH, 228, CH_ROW_H, 14); c.row[i] = row;
+        int col_ = i / CH_ROWS, r = i % CH_ROWS; const int VW = CH_COLS > 2 ? 32 : 70, PADX = CH_COLS > 2 ? 7 : 12;
+        lv_obj_t* row = make_card(c.page, 8 + col_ * (CH_W + 8), SY(6) + r * CH_ROW_PITCH, CH_W, CH_ROW_H, SY(14)); c.row[i] = row;
         make_pressable(row, SEL);
         char n[8]; snprintf(n, sizeof n, "CH%d", i + 1);
-        c.name[i] = make_label(row, n, F16, MUTED); lv_obj_align(c.name[i], LV_ALIGN_TOP_LEFT, 12, 6);
-        c.val[i] = make_label(row, "+0", F20, TEXT); lv_obj_set_width(c.val[i], 70); lv_obj_set_style_text_align(c.val[i], LV_TEXT_ALIGN_RIGHT, 0);
-        lv_obj_align(c.val[i], LV_ALIGN_TOP_RIGHT, -12, 5);
-        c.hint[i] = make_label(row, "", F12, DIM); lv_obj_set_pos(c.hint[i], 12, 30); lv_obj_set_width(c.hint[i], 200); lv_label_set_long_mode(c.hint[i], LV_LABEL_LONG_DOT);
-        c.bar[i] = make_bar(row, 204, 10, true, BAR2, BAR, -100, 100); lv_obj_align(c.bar[i], LV_ALIGN_BOTTOM_MID, 0, -8);
+        c.name[i] = make_label(row, n, CH_COLS > 2 ? F14 : F16, MUTED); lv_obj_align(c.name[i], LV_ALIGN_TOP_LEFT, PADX, SY(6));
+        if (CH_COLS > 2) { lv_label_set_long_mode(c.name[i], LV_LABEL_LONG_DOT); lv_obj_set_size(c.name[i], CH_W - 2 * PADX - VW, LH(18)); }
+        c.val[i] = make_label(row, "+0", CH_COLS > 2 ? F14 : F20, TEXT); lv_obj_set_width(c.val[i], VW); lv_obj_set_style_text_align(c.val[i], LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(c.val[i], LV_ALIGN_TOP_RIGHT, -PADX, CH_COLS > 2 ? SY(6) : SY(5));
+        c.hint[i] = make_label(row, "", F12, DIM); lv_obj_set_pos(c.hint[i], PADX, SY(30)); lv_obj_set_width(c.hint[i], CH_W - 2 * PADX - (CH_COLS > 2 ? 0 : 4)); lv_label_set_long_mode(c.hint[i], LV_LABEL_LONG_DOT);
+        c.bar[i] = make_bar(row, CH_W - 2 * PADX, SY(10), true, BAR2, BAR, -100, 100); lv_obj_align(c.bar[i], LV_ALIGN_BOTTOM_MID, 0, -SY(8));
         lv_obj_remove_flag(c.bar[i], LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(row, row_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }
@@ -176,10 +178,10 @@ static void build_edit(lv_obj_t* parent) {
     e.page = make_plain(parent, 0, 0, SW, CONTENT_H); lv_obj_add_flag(e.page, LV_OBJ_FLAG_HIDDEN);
     e.back = back_button(e.page);
     lv_obj_add_event_cb(e.back, back_click, LV_EVENT_CLICKED, nullptr);
-    e.title = make_title(e.page, "Channel 1", F20, TEXT); lv_obj_set_pos(e.title, 128, 12);
-    e.bar = make_bar(e.page, 130, 10, true, BAR2, BAR, -100, 100); lv_obj_set_pos(e.bar, 276, 19);
-    e.val = make_label(e.page, "+0", F16, TEXT); lv_obj_set_width(e.val, 52); lv_obj_set_style_text_align(e.val, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(e.val, 414, 14);
-    e.list = make_list(e.page, 50, CONTENT_H - 50);
+    e.title = make_title(e.page, "Channel 1", F20, TEXT); lv_obj_set_pos(e.title, 128, SY(12));
+    e.bar = make_bar(e.page, 130, SY(10), true, BAR2, BAR, -100, 100); lv_obj_set_pos(e.bar, 276, SY(19));
+    e.val = make_label(e.page, "+0", F16, TEXT); lv_obj_set_width(e.val, 52); lv_obj_set_style_text_align(e.val, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(e.val, 414, SY(14));
+    e.list = make_list(e.page, HEAD_H, CONTENT_H - HEAD_H);
     static const NumSpec sMin = { -100, 0, 1, 0, "%", "Lower limit" }, sMax = { 0, 100, 1, 0, "%", "Upper limit" },
                          sSub = { -1000, 1000, 1, 1, "%", "Subtrim" }, sFV = { -100, 100, 1, 0, "%", "Failsafe value" };
     lv_obj_t* r = row_card(e.list, "Mixes", "", &e.mixHint);
@@ -248,8 +250,8 @@ static void sub_open_click(lv_event_t* e) { sub_open(*(Sub*)lv_event_get_user_da
 static void build_sub(Sub& sb, lv_obj_t* parent, const char* title, lv_obj_t* ret) {
     sb.ret = ret; sb.page = make_plain(parent, 0, 0, SW, CONTENT_H); lv_obj_add_flag(sb.page, LV_OBJ_FLAG_HIDDEN);
     sb.back = back_button(sb.page); lv_obj_add_event_cb(sb.back, sub_back_click, LV_EVENT_CLICKED, &sb);
-    sb.title = make_title(sb.page, title, F20, TEXT); lv_obj_set_pos(sb.title, 128, 12);
-    sb.list = make_list(sb.page, 50, CONTENT_H - 50);
+    sb.title = make_title(sb.page, title, F20, TEXT); lv_obj_set_pos(sb.title, 128, SY(12));
+    sb.list = make_list(sb.page, HEAD_H, CONTENT_H - HEAD_H);
 }
 // Almenübe vezető sor: cím, élő összegzés, nyíl
 static lv_obj_t* sub_row(lv_obj_t* list, const char* title, const char* hint, Sub& target, lv_obj_t** hintOut, lv_obj_t** openBtn) {
@@ -336,7 +338,7 @@ static void build_settings(lv_obj_t* parent) {
     auto add = [&](const char* title, const char* hint) { return row_card(list, title, hint); };
     auto right = [](lv_obj_t* f) { row_right(f); };
     lv_obj_t* r;
-    auto sec = [&](const char* t) { lv_obj_t* l = make_title(list, t, F14, ACC); lv_obj_set_style_pad_top(l, 10, 0); lv_obj_set_style_pad_left(l, 6, 0); };
+    auto sec = [&](const char* t) { lv_obj_t* l = make_title(list, t, F14, ACC); lv_obj_set_style_pad_top(l, SY(10), 0); lv_obj_set_style_pad_left(l, 6, 0); };
     auto open_row = [&](const char* title, const char* hint, lv_obj_t** btn, void (*fn)(), const char* label = "Open  " LV_SYMBOL_RIGHT) {
         lv_obj_t* rr = add(title, hint); *btn = pill_button(rr, label, 112, ACC); right(*btn);
         lv_obj_add_event_cb(*btn, [](lv_event_t* e) { ((void (*)())lv_event_get_user_data(e))(); }, LV_EVENT_CLICKED, (void*)fn);
@@ -699,31 +701,38 @@ static void pulse(lv_obj_t* o, bool on) {
     lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE); lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out); lv_anim_start(&a);
 }
 
+constexpr bool ONE = FORM_ONE_LINE_BARS;
+constexpr int PROF_X = ONE ? 90 : 14, PROF_W = 120;
 static void build_statusbar(lv_obj_t* scr) {
     lv_obj_t* bar = make_plain(scr, 0, 0, SW, BAR_H);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(bar, col(g_flat ? BG0 : BG1), 0);
     lv_obj_set_style_border_width(bar, 1, 0); lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_BOTTOM, 0); lv_obj_set_style_border_color(bar, col(LINE), 0);
-    lv_obj_t* a = make_label(bar, "ANY", F24, LOGO); lv_obj_set_pos(a, 14, 4);
+    // Két soros (P4: logó, alatta a modell neve) vagy egysoros (S3: a név a logó mellett) elrendezés
+    lv_obj_t* a = make_label(bar, "ANY", F24, LOGO); lv_obj_set_pos(a, ONE ? 10 : 14, ONE ? 2 : 4);
     lv_obj_t* t = make_label(bar, "TX", F24, TEXT); lv_obj_align_to(t, a, LV_ALIGN_OUT_RIGHT_MID, 2, 0);
-    // az aktív profil neve a logó alatt; koppintásra a profilok
-    g.prof = make_label(bar, "", F12, MUTED); lv_obj_set_width(g.prof, 120); lv_label_set_long_mode(g.prof, LV_LABEL_LONG_DOT); lv_obj_set_pos(g.prof, 14, 34);
+    // az aktív profil neve; koppintásra a profilok
+    g.prof = make_label(bar, "", F12, MUTED); lv_obj_set_size(g.prof, PROF_W, LV_SIZE_CONTENT); lv_label_set_long_mode(g.prof, LV_LABEL_LONG_DOT); lv_obj_set_pos(g.prof, PROF_X, ONE ? 7 : 34);
     lv_obj_add_flag(g.prof, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(g.prof, 10);
     lv_obj_add_event_cb(g.prof, [](lv_event_t*) { goto_tab(TAB_MODEL); open_profiles(); }, LV_EVENT_CLICKED, nullptr);
 
-    g.pill = make_plain(bar, 0, 13, 150, 30); lv_obj_set_style_radius(g.pill, R(15), 0);
+    const int PH = ONE ? 20 : 30;
+    g.pill = make_plain(bar, 0, (BAR_H - PH) / 2, 150, PH); lv_obj_set_style_radius(g.pill, R(PH / 2), 0);
     lv_obj_set_style_bg_opa(g.pill, theme_light() ? LV_OPA_10 : LV_OPA_20, 0); lv_obj_set_style_border_width(g.pill, 1, 0);
     g.pillDot = make_plain(g.pill, 12, 10, 9, 9); lv_obj_set_style_radius(g.pillDot, R(LV_RADIUS_CIRCLE), 0); lv_obj_set_style_bg_opa(g.pillDot, LV_OPA_COVER, 0);
     g.pillTxt = make_label(g.pill, "", F14, TEXT); lv_obj_set_pos(g.pillTxt, 28, 5);
+    if (ONE) { lv_obj_set_pos(g.pillDot, 10, 5); lv_obj_set_size(g.pillDot, 8, 8); lv_obj_set_pos(g.pillTxt, 24, 1); }
 
     for (int i = 0; i < 4; i++) {
-        g.lqBars[i] = make_plain(bar, 404 + i * 8, 0, 6, 7 + i * 5);
+        const int bh = ONE ? 5 + i * 4 : 7 + i * 5;
+        g.lqBars[i] = make_plain(bar, (ONE ? 410 : 404) + i * 8, (ONE ? 22 : 38) - bh, 6, bh);
         lv_obj_set_style_radius(g.lqBars[i], R(2), 0); lv_obj_set_style_bg_opa(g.lqBars[i], LV_OPA_COVER, 0); lv_obj_set_style_bg_color(g.lqBars[i], col(DIM), 0);
-        lv_obj_set_y(g.lqBars[i], 38 - (7 + i * 5));
     }
-    g.lqTxt = make_label(bar, "", F16, MUTED); lv_obj_set_pos(g.lqTxt, 440, 17);
+    const int TY = ONE ? 5 : 17;
+    g.lqTxt = make_label(bar, "", F16, MUTED); lv_obj_set_pos(g.lqTxt, ONE ? 446 : 440, TY);
 
-    g.batLbl = make_label(bar, "", F16, TEXT); lv_obj_set_width(g.batLbl, 90); lv_obj_set_style_text_align(g.batLbl, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(g.batLbl, 380, 17); lv_obj_add_flag(g.batLbl, LV_OBJ_FLAG_HIDDEN);
-    g.saveBtn = make_card(bar, 318, 11, 74, 34, 17); make_pressable(g.saveBtn, KOK);
+    g.batLbl = make_label(bar, "", F16, TEXT); lv_obj_set_width(g.batLbl, 90); lv_obj_set_style_text_align(g.batLbl, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(g.batLbl, 380, TY); lv_obj_add_flag(g.batLbl, LV_OBJ_FLAG_HIDDEN);
+    const int VH = ONE ? 22 : 34;
+    g.saveBtn = make_card(bar, 318, (BAR_H - VH) / 2, 74, VH, VH / 2); make_pressable(g.saveBtn, KOK); if (ONE) lv_obj_set_ext_click_area(g.saveBtn, 8);
     lv_obj_set_style_bg_color(g.saveBtn, col(0x13A57A), 0); lv_obj_set_style_bg_grad_color(g.saveBtn, col(0x0B7A5C), 0);
     lv_obj_set_style_border_color(g.saveBtn, col(OK), 0); lv_obj_set_style_border_opa(g.saveBtn, LV_OPA_COVER, 0);
     lv_obj_t* sl = make_label(g.saveBtn, LV_SYMBOL_SAVE " Save", F14, TEXT); lv_obj_center(sl);
@@ -734,6 +743,7 @@ static void build_statusbar(lv_obj_t* scr) {
 static void place_pill() {
     int w = lv_obj_get_width(g.pill), right = g.saveShown ? 312 : 396;
     int x = (SW - w) / 2; if (x + w > right) x = right - w; if (x < 138) x = 138;
+    if (ONE) lv_obj_set_width(g.prof, x - PROF_X - 8 < PROF_W ? x - PROF_X - 8 : PROF_W);   // egysoros: a név a piruláig tart
     lv_obj_set_x(g.pill, x);
 }
 enum PillState { P_NOLINK, P_PROTO, P_LOADING, P_FAILSAFE, P_TXCUT, P_THR, P_NOMOD, P_BATLOW, P_BATCRIT, P_OK, P_COUNT };
@@ -758,7 +768,7 @@ static void update_statusbar() {
         lv_obj_set_style_bg_color(g.pillDot, col(c), 0);
         lv_obj_set_style_shadow_width(g.pillDot, 10, 0); lv_obj_set_style_shadow_color(g.pillDot, col(c), 0); lv_obj_set_style_shadow_opa(g.pillDot, LV_OPA_60, 0);
         lv_obj_update_layout(g.pillTxt);
-        int w = 28 + lv_obj_get_width(g.pillTxt) + 16; lv_obj_set_width(g.pill, w);
+        int w = lv_obj_get_x(g.pillTxt) + lv_obj_get_width(g.pillTxt) + (ONE ? 12 : 16); lv_obj_set_width(g.pill, w);
         place_pill();
         pulse(g.pillDot, st != P_OK);
     }
@@ -831,14 +841,14 @@ static void tab_click(lv_event_t* e) { goto_tab((int)(intptr_t)lv_event_get_user
 static void tab_icon_draw(lv_event_t* e) {
     lv_layer_t* layer = lv_event_get_layer(e); lv_obj_t* o = lv_event_get_target_obj(e);
     int kind = (int)(intptr_t)lv_event_get_user_data(e);
-    lv_area_t a; lv_obj_get_coords(o, &a); int x0 = a.x1, y0 = a.y1;
+    lv_area_t a; lv_obj_get_coords(o, &a); int x0 = a.x1, y0 = a.y1; const int S = lv_area_get_width(&a);   // a rajz 28-as rácson készült
     lv_color_t c = lv_obj_get_style_text_color(o, LV_PART_MAIN);
     auto line = [&](int x1, int y1, int x2, int y2) {
         lv_draw_line_dsc_t d; lv_draw_line_dsc_init(&d); d.color = c; d.width = 2; d.round_start = 1; d.round_end = 1;
-        d.p1.x = x0 + x1; d.p1.y = y0 + y1; d.p2.x = x0 + x2; d.p2.y = y0 + y2; lv_draw_line(layer, &d);
+        d.p1.x = x0 + x1 * S / 28; d.p1.y = y0 + y1 * S / 28; d.p2.x = x0 + x2 * S / 28; d.p2.y = y0 + y2 * S / 28; lv_draw_line(layer, &d);
     };
     auto arc = [&](int cx, int cy, int r, int s0, int e0) {
-        lv_draw_arc_dsc_t d; lv_draw_arc_dsc_init(&d); d.color = c; d.width = 2; d.center.x = x0 + cx; d.center.y = y0 + cy; d.radius = r;
+        lv_draw_arc_dsc_t d; lv_draw_arc_dsc_init(&d); d.color = c; d.width = 2; d.center.x = x0 + cx * S / 28; d.center.y = y0 + cy * S / 28; d.radius = r * S / 28;
         d.start_angle = s0; d.end_angle = e0; d.rounded = 1; lv_draw_arc(layer, &d);
     };
     if (kind == TAB_HOME) { line(3, 13, 14, 4); line(14, 4, 25, 13); line(6, 12, 6, 24); line(6, 24, 22, 24); line(22, 24, 22, 12); }
@@ -859,15 +869,16 @@ static void build_tabbar(lv_obj_t* scr) {
         lv_obj_set_style_bg_color(t, col(ACC), 0); lv_obj_set_style_bg_grad_color(t, col(ACC), 0);
         if (g_flat) { lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0); }
         lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-        g.tabInd[i] = g_flat ? make_plain(t, 0, 0, w, 4) : make_plain(t, w / 2 - 26, 0, 52, 4);
+        g.tabInd[i] = g_flat ? make_plain(t, 0, 0, w, SY(4)) : make_plain(t, w / 2 - 26, 0, 52, SY(4));
         lv_obj_set_style_radius(g.tabInd[i], R(2), 0);
         lv_obj_set_style_bg_color(g.tabInd[i], col(ACC), 0); lv_obj_set_style_bg_grad_color(g.tabInd[i], col(g_solidBtn ? ACC : ACC2), 0); lv_obj_set_style_bg_grad_dir(g.tabInd[i], g_flat ? LV_GRAD_DIR_NONE : LV_GRAD_DIR_HOR, 0);
         if (!g_flat) { lv_obj_set_style_shadow_width(g.tabInd[i], 12, 0); lv_obj_set_style_shadow_color(g.tabInd[i], col(ACC), 0); lv_obj_set_style_shadow_opa(g.tabInd[i], LV_OPA_60, 0); }
         if (g_flat) {
-            g.tabIcon[i] = make_plain(t, w / 2 - 14, 12, 28, 28); lv_obj_remove_flag(g.tabIcon[i], LV_OBJ_FLAG_CLICKABLE);
+            g.tabIcon[i] = make_plain(t, w / 2 - SY(28) / 2, SY(12), SY(28), SY(28)); lv_obj_remove_flag(g.tabIcon[i], LV_OBJ_FLAG_CLICKABLE);
             lv_obj_set_style_text_color(g.tabIcon[i], col(DIM), 0); lv_obj_add_event_cb(g.tabIcon[i], tab_icon_draw, LV_EVENT_DRAW_POST, (void*)(intptr_t)i);
-        } else { g.tabIcon[i] = make_label(t, icons[i], F24, DIM); lv_obj_align(g.tabIcon[i], LV_ALIGN_TOP_MID, 0, 12); }
-        g.tabTxt[i]  = make_title(t, names[i], F14, DIM); lv_obj_align(g.tabTxt[i], LV_ALIGN_BOTTOM_MID, 0, -9);
+        } else { g.tabIcon[i] = make_label(t, icons[i], F24, DIM); lv_obj_align(g.tabIcon[i], LV_ALIGN_TOP_MID, 0, SY(12)); }
+        g.tabTxt[i]  = make_title(t, names[i], F14, DIM); lv_obj_align(g.tabTxt[i], LV_ALIGN_BOTTOM_MID, 0, -SY(9));
+        if (ONE) { lv_obj_align(g.tabTxt[i], LV_ALIGN_CENTER, 13, 1); lv_obj_align_to(g.tabIcon[i], g.tabTxt[i], LV_ALIGN_OUT_LEFT_MID, -6, 0); }   // alacsony sáv: ikon és név egymás mellett
         lv_obj_add_event_cb(t, tab_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }
 }
@@ -877,15 +888,15 @@ static void build_overlay(lv_obj_t* parent) {
     lv_obj_set_style_bg_opa(g.overlay, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(g.overlay, col(BG0), 0);
     lv_obj_add_flag(g.overlay, LV_OBJ_FLAG_CLICKABLE);               // blokkolja az érintést, amíg nincs adat
     g.ovSpin = lv_arc_create(g.overlay);
-    lv_obj_set_size(g.ovSpin, 64, 64); lv_obj_align(g.ovSpin, LV_ALIGN_CENTER, 0, -60);
+    lv_obj_set_size(g.ovSpin, SY(64), SY(64)); lv_obj_align(g.ovSpin, LV_ALIGN_CENTER, 0, -SY(60));
     lv_obj_remove_style(g.ovSpin, nullptr, LV_PART_KNOB); lv_obj_remove_flag(g.ovSpin, LV_OBJ_FLAG_CLICKABLE);
     lv_arc_set_bg_angles(g.ovSpin, 0, 360); lv_arc_set_angles(g.ovSpin, 0, 100);
     lv_obj_set_style_arc_width(g.ovSpin, 7, LV_PART_MAIN); lv_obj_set_style_arc_width(g.ovSpin, 7, LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(g.ovSpin, col(CARD2), LV_PART_MAIN); lv_obj_set_style_arc_color(g.ovSpin, col(ACC), LV_PART_INDICATOR);
     lv_obj_set_style_arc_rounded(g.ovSpin, true, LV_PART_INDICATOR);
-    g.ovTxt = make_label(g.overlay, "", F24, TEXT); lv_obj_align(g.ovTxt, LV_ALIGN_CENTER, 0, 10);
+    g.ovTxt = make_label(g.overlay, "", F24, TEXT); lv_obj_align(g.ovTxt, LV_ALIGN_CENTER, 0, SY(10));
     g.ovSub = make_label(g.overlay, "", F16, MUTED); lv_obj_set_width(g.ovSub, 400); lv_obj_set_style_text_align(g.ovSub, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(g.ovSub, LV_ALIGN_CENTER, 0, 56);
+    lv_obj_align(g.ovSub, LV_ALIGN_CENTER, 0, SY(56));
 }
 static bool g_thrDismiss = false;
 static lv_obj_t *g_thr, *g_thrBar, *g_thrTxt, *g_thrBtn, *g_thrHint;
@@ -893,13 +904,13 @@ static void build_thr_warn(lv_obj_t* parent) {
     g_thr = make_plain(parent, 0, 0, SW, CONTENT_H);
     lv_obj_set_style_bg_opa(g_thr, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(g_thr, col(BG0), 0);
     lv_obj_add_flag(g_thr, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(g_thr, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_t* c = make_card(g_thr, 24, 150, SW - 48, 300, 22);
+    lv_obj_t* c = make_card(g_thr, 24, ONE ? (CONTENT_H - SY(300)) / 2 : 150, SW - 48, SY(300), SY(22));
     lv_obj_set_style_border_color(c, col(WARN), 0); lv_obj_set_style_border_opa(c, LV_OPA_COVER, 0);
-    lv_obj_t* t = make_label(c, LV_SYMBOL_WARNING "  THROTTLE HIGH", F28, WARN); lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 22);
-    g_thrTxt = make_label(c, "", F20, TEXT); lv_obj_set_width(g_thrTxt, 390); lv_obj_set_style_text_align(g_thrTxt, LV_TEXT_ALIGN_CENTER, 0); lv_obj_align(g_thrTxt, LV_ALIGN_TOP_MID, 0, 74);
-    g_thrBar = make_bar(c, 370, 22, false, WARN, ACC, 0, 100); lv_obj_align(g_thrBar, LV_ALIGN_TOP_MID, 0, 128);
-    g_thrHint = make_label(c, "Output starts when it is lowered.", F16, MUTED); lv_obj_align(g_thrHint, LV_ALIGN_TOP_MID, 0, 164);
-    lv_obj_t* b = pill_button(c, "Go to menu", 190, ACC, 52); lv_obj_align(b, LV_ALIGN_BOTTOM_MID, 0, -20); g_thrBtn = b;
+    lv_obj_t* t = make_label(c, LV_SYMBOL_WARNING "  THROTTLE HIGH", F28, WARN); lv_obj_align(t, LV_ALIGN_TOP_MID, 0, SY(22));
+    g_thrTxt = make_label(c, "", F20, TEXT); lv_obj_set_width(g_thrTxt, 390); lv_obj_set_style_text_align(g_thrTxt, LV_TEXT_ALIGN_CENTER, 0); lv_obj_align(g_thrTxt, LV_ALIGN_TOP_MID, 0, SY(74));
+    g_thrBar = make_bar(c, 370, SY(22), false, WARN, ACC, 0, 100); lv_obj_align(g_thrBar, LV_ALIGN_TOP_MID, 0, SY(128));
+    g_thrHint = make_label(c, "Output starts when it is lowered.", F16, MUTED); lv_obj_align(g_thrHint, LV_ALIGN_TOP_MID, 0, SY(164));
+    lv_obj_t* b = pill_button(c, "Go to menu", 190, ACC, SY(52)); lv_obj_align(b, LV_ALIGN_BOTTOM_MID, 0, -SY(20)); g_thrBtn = b;
     lv_obj_add_event_cb(b, [](lv_event_t*) { g_thrDismiss = true; lv_obj_add_flag(g_thr, LV_OBJ_FLAG_HIDDEN); }, LV_EVENT_CLICKED, nullptr);
 }
 static void update_thr_warn() {

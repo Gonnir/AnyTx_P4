@@ -161,17 +161,17 @@ static void keypad_open(const NumSpec& spec, int32_t cur, void (*done)(bool, int
         if (kp.backdrop == lv_event_get_target(e)) { kp.backdrop = nullptr; kp.open = false; }
     }, LV_EVENT_DELETE, nullptr);
 
-    lv_obj_t* p = make_card(bd, 0, 0, 452, 300, 22);
+    lv_obj_t* p = make_card(bd, 0, 0, 452, SY(300), SY(22));
     lv_obj_set_style_border_color(p, col(ACC), 0); lv_obj_set_style_border_opa(p, LV_OPA_40, 0);
     lv_obj_set_style_shadow_width(p, 36, 0); lv_obj_set_style_shadow_color(p, col(ACC), 0); lv_obj_set_style_shadow_opa(p, LV_OPA_20, 0);
     lv_obj_center(p); kp.panel = p;
 
     // bal oszlop: cím, érték, tartomány, mégse
     lv_obj_t* t = make_label(p, spec.title ? spec.title : "Value", F16, MUTED);
-    lv_obj_set_pos(t, 16, 14); lv_obj_set_width(t, 150);
+    lv_obj_set_pos(t, 16, SY(14)); lv_obj_set_width(t, 150);
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
 
-    kp.valbox = make_card(p, 14, 44, 156, 76, 14);
+    kp.valbox = make_card(p, 14, SY(44), 156, SY(76), SY(14));
     lv_obj_set_style_bg_color(kp.valbox, col(WELL), 0); lv_obj_set_style_bg_grad_color(kp.valbox, col(WELL), 0);
     lv_obj_set_style_border_width(kp.valbox, 2, 0); lv_obj_set_style_border_color(kp.valbox, col(ACC), 0); lv_obj_set_style_border_opa(kp.valbox, LV_OPA_COVER, 0);
     kp.val = make_label(kp.valbox, "", F32, TEXT);
@@ -183,14 +183,14 @@ static void keypad_open(const NumSpec& spec, int32_t cur, void (*done)(bool, int
     char h[64], lo[16], hi[16];
     fmt_value(lo, sizeof lo, spec.min, spec.decimals); fmt_value(hi, sizeof hi, spec.max, spec.decimals);
     snprintf(h, sizeof h, "Allowed range\n%s to %s %s", lo, hi, spec.unit ? spec.unit : "");
-    kp.hint = make_label(p, h, F14, MUTED); lv_obj_set_pos(kp.hint, 16, 130); lv_obj_set_width(kp.hint, 150);
+    kp.hint = make_label(p, h, F14, MUTED); lv_obj_set_pos(kp.hint, 16, SY(130)); lv_obj_set_width(kp.hint, 150);
 
     kp_button(p, 14, 236, 156, 50, "Cancel", 'X', CARD2, F16);
 
     // jobb oldal: 4×4 számbillentyűzet
-    const int X0 = 182, Y0 = 14, W = 58, H = 64, G = 8;
+    const int X0 = 182, Y0 = SY(14), W = 58, H = SY(64), G = 8;
     auto pos = [&](int c, int r, int cw, const char* tx, int key, uint32_t bg, const lv_font_t* f = F24) {
-        return kp_button(p, X0 + c * (W + G), Y0 + r * (H + G), cw * W + (cw - 1) * G, H, tx, key, bg, f); };
+        return kp_button(p, X0 + c * (W + G), Y0 + r * (H + SY(G)), cw * W + (cw - 1) * G, H, tx, key, bg, f); };
     pos(0,0,1,"7",'7',CARD2); pos(1,0,1,"8",'8',CARD2); pos(2,0,1,"9",'9',CARD2); pos(3,0,1,LV_SYMBOL_BACKSPACE,'B',KEYX);
     pos(0,1,1,"4",'4',CARD2); pos(1,1,1,"5",'5',CARD2); pos(2,1,1,"6",'6',CARD2); pos(3,1,1,"CLR",'C',KEYX, F16);
     pos(0,2,1,"1",'1',CARD2); pos(1,2,1,"2",'2',CARD2); pos(2,2,1,"3",'3',CARD2);
@@ -284,7 +284,7 @@ void ns_delete(lv_event_t* e) {
 lv_obj_t* round_btn(lv_obj_t* parent, int x, const char* sym, uint32_t bg) {
     lv_obj_t* b = lv_obj_create(parent);
     lv_obj_remove_style_all(b);
-    lv_obj_set_size(b, 56, FIELD_H - 4); lv_obj_set_pos(b, x, 0);
+    lv_obj_set_size(b, 56, FIELD_H - SY(4)); lv_obj_set_pos(b, x, 0);
     lv_obj_remove_flag(b, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN));
     lv_obj_set_style_radius(b, R(22), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
@@ -318,7 +318,7 @@ lv_obj_t* num_field_create(lv_obj_t* parent, const NumSpec& spec, int32_t value,
     s->minus = round_btn(box, 0, LV_SYMBOL_MINUS, CARD2);
     s->plus  = round_btn(box, FIELD_W - 4 - 56, LV_SYMBOL_PLUS, KALT);
     s->mid = lv_obj_create(box); lv_obj_remove_style_all(s->mid);
-    lv_obj_set_size(s->mid, FIELD_W - 4 - 2 * 60, FIELD_H - 4); lv_obj_set_pos(s->mid, 60, 0);
+    lv_obj_set_size(s->mid, FIELD_W - 4 - 2 * 60, FIELD_H - SY(4)); lv_obj_set_pos(s->mid, 60, 0);
     lv_obj_remove_flag(s->mid, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(s->mid, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_flex_flow(s->mid, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s->mid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -385,16 +385,17 @@ void cs_open_state(ChState* s) {
     lv_obj_set_style_bg_opa(bd, LV_OPA_80, 0); lv_obj_set_style_bg_color(bd, col(0x02040A), 0);
     lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_event_cb(bd, sheet_cancel, LV_EVENT_CLICKED, nullptr);
     sheet.backdrop = bd;
-    int itemH = 58, maxVis = 9, vis = s->n < maxVis ? s->n : maxVis;
-    int h = 48 + vis * (itemH + 8) + 6;
-    lv_obj_t* p = make_card(bd, 0, 0, 340, h, 22);
+    int itemH = SY(58), maxVis = FORM_SHEET_ROWS, vis = s->n < maxVis ? s->n : maxVis;
+    const int top = SY(48), pitch = itemH + SY(8);
+    int h = top + vis * pitch + 6;
+    lv_obj_t* p = make_card(bd, 0, 0, 340, h, SY(22));
     lv_obj_set_style_border_color(p, col(ACC), 0); lv_obj_set_style_border_opa(p, LV_OPA_40, 0);
     lv_obj_center(p);
-    lv_obj_t* t = make_label(p, s->title ? s->title : "Select", F16, MUTED); lv_obj_set_pos(t, 20, 16);
-    if (s->n > vis) { char hb[24]; snprintf(hb, sizeof hb, "%d options  " LV_SYMBOL_DOWN, s->n); lv_obj_t* hl = make_label(p, hb, F14, ACC); lv_obj_align(hl, LV_ALIGN_TOP_RIGHT, -20, 18); }   // van még görgethető elem
+    lv_obj_t* t = make_label(p, s->title ? s->title : "Select", F16, MUTED); lv_obj_set_pos(t, 20, SY(16));
+    if (s->n > vis) { char hb[24]; snprintf(hb, sizeof hb, "%d options  " LV_SYMBOL_DOWN, s->n); lv_obj_t* hl = make_label(p, hb, F14, ACC); lv_obj_align(hl, LV_ALIGN_TOP_RIGHT, -20, SY(18)); }   // van még görgethető elem
     lv_obj_t* list = lv_obj_create(p); lv_obj_remove_style_all(list);
-    lv_obj_set_pos(list, 10, 48); lv_obj_set_size(list, 320, vis * (itemH + 8));
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_row(list, 8, 0);
+    lv_obj_set_pos(list, 10, SY(48)); lv_obj_set_size(list, 320, vis * pitch);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_row(list, SY(8), 0);
     scroll_style(list);
     sheet.list = list;
     for (int i = 0; i < s->n; i++) {
@@ -459,7 +460,7 @@ void sw_del(lv_event_t* e) { delete (SwState*)lv_event_get_user_data(e); } }
 
 lv_obj_t* switch_create(lv_obj_t* parent, bool on, SwitchCb cb, void* user) {
     lv_obj_t* sw = lv_switch_create(parent);
-    lv_obj_set_size(sw, 76, 40);
+    lv_obj_set_size(sw, SY(76), SY(40));
     lv_obj_set_style_bg_color(sw, col(WELL), 0);
     lv_obj_set_style_border_width(sw, 1, 0); lv_obj_set_style_border_color(sw, col(LINE), 0);
     lv_obj_set_style_bg_color(sw, col(KOK), LV_PART_INDICATOR | LV_STATE_CHECKED);
@@ -492,14 +493,14 @@ void set_title(lv_obj_t* lbl, const char* txt) { char b[128]; upcase(b, sizeof b
 lv_obj_t* make_title(lv_obj_t* parent, const char* txt, const lv_font_t* f, uint32_t color) { char b[128]; upcase(b, sizeof b, txt); return make_label(parent, b, f, color); }
 
 lv_obj_t* row_card(lv_obj_t* list, const char* title, const char* hint, lv_obj_t** hintOut) {
-    lv_obj_t* r = make_card(list, 0, 0, 464, 64, 16);
+    lv_obj_t* r = make_card(list, 0, 0, 464, SY(64), SY(16));
     if (g_cardBar) lv_obj_add_event_cb(r, card_bar_draw, LV_EVENT_DRAW_POST, nullptr);   // kiemelő sáv a kártya bal szélén (nincs extra gyerek-objektum, a sorok indexelése nem változik)
     lv_obj_t* t = make_title(r, title, F16, TEXT);
-    lv_obj_align(t, LV_ALIGN_LEFT_MID, 18, hint ? -10 : 0);
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, 18, hint ? -SY(10) : 0);
     if (hint) {
         lv_obj_t* h = make_label(r, hint, F12, MUTED);
-        lv_label_set_long_mode(h, LV_LABEL_LONG_DOT); lv_obj_set_size(h, 196, 16);   // fix magasság: a hosszú szöveg "..."-ra végződik, nem tör sort
-        lv_obj_align(h, LV_ALIGN_LEFT_MID, 18, 12);
+        lv_label_set_long_mode(h, LV_LABEL_LONG_DOT); lv_obj_set_size(h, 196, LH(16));   // fix magasság: a hosszú szöveg "..."-ra végződik, nem tör sort
+        lv_obj_align(h, LV_ALIGN_LEFT_MID, 18, SY(12));
         if (hintOut) *hintOut = h;
     }
     return r;
@@ -520,7 +521,7 @@ lv_obj_t* make_list(lv_obj_t* parent, int y, int h) {
     lv_obj_t* l = lv_obj_create(parent); lv_obj_remove_style_all(l);
     lv_obj_set_pos(l, 0, y); lv_obj_set_size(l, SCR_W, h);
     lv_obj_set_flex_flow(l, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(l, 8, 0); lv_obj_set_style_pad_row(l, 8, 0);
+    lv_obj_set_style_pad_hor(l, 8, 0); lv_obj_set_style_pad_ver(l, SY(8), 0); lv_obj_set_style_pad_row(l, SY(8), 0);
     scroll_style(l);
     lv_obj_set_scroll_dir(l, LV_DIR_VER);
     return l;
@@ -545,7 +546,7 @@ lv_obj_t* pill_button(lv_obj_t* parent, const char* text, int w, uint32_t accent
     return b;
 }
 lv_obj_t* back_button(lv_obj_t* parent) {
-    lv_obj_t* b = make_card(parent, 8, 6, 104, 38, 19); make_pressable(b, ACC2); lv_obj_add_flag(b, NAV_IS_BACK);
+    lv_obj_t* b = make_card(parent, 8, SY(6), 104, SY(38), SY(19)); make_pressable(b, ACC2); lv_obj_add_flag(b, NAV_IS_BACK);
     lv_obj_t* l = make_title(b, LV_SYMBOL_LEFT "  Back", F16, TEXT); lv_obj_center(l);
     return b;
 }
@@ -594,24 +595,24 @@ void dialog_confirm(const char* title, const char* msg, const char* okLabel, uin
     lv_obj_set_size(bd, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_opa(bd, LV_OPA_80, 0); lv_obj_set_style_bg_color(bd, col(0x02040A), 0);
     lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE); dlg.backdrop = bd;
-    lv_obj_t* p = make_card(bd, 0, 0, 380, 214, 24);
+    lv_obj_t* p = make_card(bd, 0, 0, 380, SY(214), SY(24));
     lv_obj_set_style_border_color(p, col(okColor), 0); lv_obj_set_style_border_opa(p, LV_OPA_50, 0);
     lv_obj_set_style_shadow_width(p, 36, 0); lv_obj_set_style_shadow_color(p, col(okColor), 0); lv_obj_set_style_shadow_opa(p, LV_OPA_20, 0);
     lv_obj_center(p);
-    lv_obj_t* t = make_title(p, title, F20, TEXT); lv_obj_set_pos(t, 24, 18);
-    lv_obj_t* m = make_label(p, msg, F14, MUTED); lv_obj_set_width(m, 332); lv_obj_set_pos(m, 24, 54);
+    lv_obj_t* t = make_title(p, title, F20, TEXT); lv_obj_set_pos(t, 24, SY(18));
+    lv_obj_t* m = make_label(p, msg, F14, MUTED); lv_obj_set_width(m, 332); lv_obj_set_pos(m, 24, SY(54));
     lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
     // gombok
-    dlg.cancelBtn = pill_button(p, "Cancel", 130, 0, 48); lv_obj_set_pos(dlg.cancelBtn, 24, 214 - 48 - 18);
+    dlg.cancelBtn = pill_button(p, "Cancel", 130, 0, SY(48)); lv_obj_set_pos(dlg.cancelBtn, 24, SY(214) - SY(48) - SY(18));
     lv_obj_add_event_cb(dlg.cancelBtn, dlg_cancel_ev, LV_EVENT_CLICKED, nullptr); lv_obj_add_flag(dlg.cancelBtn, NAV_IS_BACK);
-    lv_obj_t* ok = pill_button(p, okLabel, OKW, okColor, 48); lv_obj_set_pos(ok, 380 - 24 - OKW - 2, 214 - 48 - 18);
+    lv_obj_t* ok = pill_button(p, okLabel, OKW, okColor, SY(48)); lv_obj_set_pos(ok, 380 - 24 - OKW - 2, SY(214) - SY(48) - SY(18));
     lv_obj_add_flag(ok, LV_OBJ_FLAG_OVERFLOW_VISIBLE); lv_obj_set_style_clip_corner(ok, true, 0);
     dlg.okBtn = ok;
     if (hold) {
-        lv_obj_t* f = make_plain(ok, 0, 0, 1, 48); lv_obj_set_style_radius(f, R(24), 0);
+        lv_obj_t* f = make_plain(ok, 0, 0, 1, SY(48)); lv_obj_set_style_radius(f, R(24), 0);
         lv_obj_set_style_bg_opa(f, LV_OPA_50, 0); lv_obj_set_style_bg_color(f, col(okColor), 0);
         lv_obj_remove_flag(f, LV_OBJ_FLAG_CLICKABLE); lv_obj_move_background(f); dlg.fill = f;
-        lv_obj_t* hint = make_label(p, "Hold the button to confirm", F12, DIM); lv_obj_set_pos(hint, 24, 214 - 48 - 18 - 22);
+        lv_obj_t* hint = make_label(p, "Hold the button to confirm", F12, DIM); lv_obj_set_pos(hint, 24, SY(214) - SY(48) - SY(18) - SY(22));
         dlg.tm = lv_timer_create(dlg_tick, 20, nullptr);
     }
     lv_obj_add_event_cb(ok, dlg_ok_ev, LV_EVENT_ALL, nullptr);

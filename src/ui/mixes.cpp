@@ -219,10 +219,10 @@ void mixes_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Mixes", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
+    c.title = make_title(c.page, "Mixes", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
     lv_obj_set_width(c.title, 170); lv_label_set_long_mode(c.title, LV_LABEL_LONG_DOT);
     c.bar = live_bar_create(c.page, 304, 13, 110); vis(c.bar, false);
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     for (int i = 0; i < NUM_OUTPUTS; i++) {
         char t[8]; snprintf(t, sizeof t, "CH%d", i + 1);
         lv_obj_t* r = row_card(c.list, t, "", &c.hint[i]); c.row[i] = r;
@@ -232,8 +232,8 @@ void mixes_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
         lv_obj_add_event_cb(r, [](lv_event_t* e) { c.sel = (int)(intptr_t)lv_event_get_user_data(e); c.line = -1; set_level(1, 1); }, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }
     note(c.list, "Mixes route the inputs (and any stick, switch, channel or GV) into the channels. Saved with the model.");
-    c.chPage = make_list(c.page, 50, CONTENT_H - 50); vis(c.chPage, false);
-    c.edit = make_list(c.page, 50, CONTENT_H - 50); vis(c.edit, false);
+    c.chPage = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.chPage, false);
+    c.edit = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.edit, false);
 }
 
 void mixes_refresh() {

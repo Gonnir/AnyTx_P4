@@ -7,7 +7,7 @@
 
 namespace ui {
 namespace {
-constexpr int CW = 464, CH = 124, PW = 184, PH = 104, PM = 7, NS = 41;
+constexpr int CW = 464, CH = SY(124), PW = 184, PH = SY(104), PM = 7, NS = 41;
 struct Mini {
     const Model* m;
     lv_obj_t *plot, *line, *dot, *io, *hint, *chev;
@@ -58,14 +58,14 @@ int32_t src_live_value(const Model& m, uint8_t t, uint8_t i) {
 
 lv_obj_t* curve_mini_create(lv_obj_t* list, const Model* m) {
     Mini* s = new Mini(); s->m = m;
-    lv_obj_t* card = make_card(list, 0, 0, CW, CH, 16);
+    lv_obj_t* card = make_card(list, 0, 0, CW, CH, SY(16));
     lv_obj_set_user_data(card, s);
     lv_obj_add_event_cb(card, [](lv_event_t* e) { delete (Mini*)lv_event_get_user_data(e); }, LV_EVENT_DELETE, s);
-    lv_obj_t* t = make_title(card, "Curve preview", F16, TEXT); lv_obj_set_pos(t, 18, 14);
-    s->io = make_label(card, "", F16, ACC); lv_obj_set_pos(s->io, 18, 46);
-    s->hint = make_label(card, "", F12, MUTED); lv_obj_set_pos(s->hint, 18, 84);
+    lv_obj_t* t = make_title(card, "Curve preview", F16, TEXT); lv_obj_set_pos(t, 18, SY(14));
+    s->io = make_label(card, "", F16, ACC); lv_obj_set_pos(s->io, 18, SY(46));
+    s->hint = make_label(card, "", F12, MUTED); lv_obj_set_pos(s->hint, 18, SY(84));
     lv_obj_set_width(s->hint, CW - PW - 40); lv_label_set_long_mode(s->hint, LV_LABEL_LONG_WRAP);
-    s->chev = make_label(card, LV_SYMBOL_RIGHT, F16, DIM); lv_obj_set_pos(s->chev, CW - PW - 36, 14);
+    s->chev = make_label(card, LV_SYMBOL_RIGHT, F16, DIM); lv_obj_set_pos(s->chev, CW - PW - 36, SY(14));
     s->plot = make_plain(card, CW - PW - 12, (CH - PH) / 2, PW, PH);
     lv_obj_set_style_radius(s->plot, R(8), 0); lv_obj_set_style_bg_opa(s->plot, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(s->plot, col(WELL), 0);
     lv_obj_set_style_border_width(s->plot, 1, 0); lv_obj_set_style_border_color(s->plot, col(LINE), 0);
@@ -77,7 +77,7 @@ lv_obj_t* curve_mini_create(lv_obj_t* list, const Model* m) {
     lv_obj_t* d = lineo(s->plot, s->diag, 2, 1, DIM, LV_OPA_70); lv_obj_set_style_line_dash_width(d, 3, 0); lv_obj_set_style_line_dash_gap(d, 4, 0);
     for (int k = 0; k < NS; k++) s->pts[k] = { (lv_value_precise_t)mx(0), (lv_value_precise_t)my(0) };
     s->line = lineo(s->plot, s->pts, NS, 3, ACC, LV_OPA_COVER);
-    s->dot = make_plain(s->plot, 0, 0, 14, 14);
+    s->dot = make_plain(s->plot, 0, 0, SY(14), SY(14));
     lv_obj_set_style_radius(s->dot, LV_RADIUS_CIRCLE, 0); lv_obj_set_style_bg_opa(s->dot, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(s->dot, col(PTBG), 0);
     lv_obj_set_style_border_width(s->dot, 3, 0); lv_obj_set_style_border_color(s->dot, col(0xCFF7FF), 0);
     lv_obj_set_style_shadow_width(s->dot, 14, 0); lv_obj_set_style_shadow_color(s->dot, col(ACC), 0); lv_obj_set_style_shadow_opa(s->dot, LV_OPA_60, 0);
@@ -107,7 +107,7 @@ void curve_mini_set(lv_obj_t* card, const WireCurveRef& r, int32_t x) {
         if (custom) lv_obj_remove_flag(s->chev, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s->chev, LV_OBJ_FLAG_HIDDEN);
     }
     int32_t y = clampr(crv_apply(x, r, m.curve));
-    lv_obj_set_pos(s->dot, mx(x) - 7, my(y) - 7);
+    lv_obj_set_pos(s->dot, mx(x) - 7, my(y) - SY(7));
     auto pc = [](int32_t v) { return (int)((v * 100 + (v >= 0 ? 512 : -512)) / CRV_RESX); };
     snprintf(s->txt, sizeof s->txt, "In %+d%%   >   Out %+d%%", pc(x), pc(y));
     set_text_if_changed(s->io, s->txt);
@@ -116,15 +116,15 @@ const char* curve_mini_text(lv_obj_t* card) { Mini* s = mini_of(card); return s 
 
 lv_obj_t* live_bar_create(lv_obj_t* parent, int x, int y, int w) {
     Bar* b = new Bar(); b->w = w;
-    lv_obj_t* box = make_plain(parent, x, y, w + 58, 24);
+    lv_obj_t* box = make_plain(parent, x, y, w + 58, SY(24));
     lv_obj_set_user_data(box, b);
     lv_obj_add_event_cb(box, [](lv_event_t* e) { delete (Bar*)lv_event_get_user_data(e); }, LV_EVENT_DELETE, b);
-    lv_obj_t* tr = make_plain(box, 0, 4, w, 16);
+    lv_obj_t* tr = make_plain(box, 0, SY(4), w, SY(16));
     lv_obj_set_style_radius(tr, 8, 0); lv_obj_set_style_bg_opa(tr, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(tr, col(WELL), 0);
     lv_obj_set_style_border_width(tr, 1, 0); lv_obj_set_style_border_color(tr, col(LINE), 0);
-    b->fill = make_plain(tr, w / 2, 2, 0, 10);
+    b->fill = make_plain(tr, w / 2, 2, 0, SY(10));
     lv_obj_set_style_radius(b->fill, 5, 0); lv_obj_set_style_bg_opa(b->fill, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(b->fill, col(ACC), 0);
-    lv_obj_t* mid = make_plain(tr, w / 2 - 1, 0, 2, 16); lv_obj_set_style_bg_opa(mid, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(mid, col(DIM), 0);
+    lv_obj_t* mid = make_plain(tr, w / 2 - 1, 0, 2, SY(16)); lv_obj_set_style_bg_opa(mid, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(mid, col(DIM), 0);
     b->val = make_label(box, "0%", F14, TEXT); lv_obj_set_width(b->val, 54); lv_obj_set_style_text_align(b->val, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_pos(b->val, w + 4, 2);
     return box;

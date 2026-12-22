@@ -8,7 +8,7 @@
 namespace ui {
 
 namespace {
-constexpr int CELL_W = 112, CELL_H = 28, TRACK_W = 78, DOT = 10, GRID_Y = 66;
+constexpr int CELL_W = 112, CELL_H = SY(28), TRACK_W = 78, DOT = 10, GRID_Y = SY(66);
 struct Cell { lv_obj_t *box, *lbl, *track, *range, *dot; };
 struct Ctx {
     Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
@@ -82,9 +82,9 @@ void cal_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t* t = make_label(c.page, "Calibration", F20, TEXT); lv_obj_set_pos(t, 128, 12);
-    c.axesLbl = make_label(c.page, "", F14, MUTED); lv_obj_set_width(c.axesLbl, 150); lv_obj_set_style_text_align(c.axesLbl, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(c.axesLbl, 314, 16);
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    lv_obj_t* t = make_label(c.page, "Calibration", F20, TEXT); lv_obj_set_pos(t, 128, SY(12));
+    c.axesLbl = make_label(c.page, "", F14, MUTED); lv_obj_set_width(c.axesLbl, 150); lv_obj_set_style_text_align(c.axesLbl, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(c.axesLbl, 314, SY(16));
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     static const NumSpec sDb = { 0, 25, 1, 0, "%", "Deadband" };
     lv_obj_t* r;
     r = row_card(c.list, "Deadband", "Ignores jitter around centre"); c.deadband = num_field_create(r, sDb, 0, cb_deadband, nullptr); row_right(c.deadband);
@@ -97,15 +97,15 @@ void cal_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.wiz = make_plain(c.page, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.wiz, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_bg_opa(c.wiz, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(c.wiz, col(BG0), 0);
     lv_obj_add_flag(c.wiz, LV_OBJ_FLAG_CLICKABLE);
-    c.wTitle = make_label(c.wiz, "Step 1 of 2", F20, TEXT); lv_obj_set_pos(c.wTitle, 16, 8);
-    c.wCount = make_label(c.wiz, "", F14, ACC); lv_obj_set_width(c.wCount, 180); lv_obj_set_style_text_align(c.wCount, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(c.wCount, 284, 12);
-    c.wText = make_label(c.wiz, "", F14, MUTED); lv_obj_set_width(c.wText, 448); lv_obj_set_pos(c.wText, 16, 38);
+    c.wTitle = make_label(c.wiz, "Step 1 of 2", F20, TEXT); lv_obj_set_pos(c.wTitle, 16, SY(8));
+    c.wCount = make_label(c.wiz, "", F14, ACC); lv_obj_set_width(c.wCount, 180); lv_obj_set_style_text_align(c.wCount, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(c.wCount, 284, SY(12));
+    c.wText = make_label(c.wiz, "", F14, MUTED); lv_obj_set_width(c.wText, 448); lv_obj_set_pos(c.wText, 16, SY(38));
     for (int i = 0; i < LINK_MAX_AXES; i++) {
         Cell& k = c.cell[i]; int col_ = i % 4, row_ = i / 4;
         k.box = make_plain(c.wiz, 8 + col_ * 118, GRID_Y + row_ * CELL_H, CELL_W, CELL_H);
         char n[8]; snprintf(n, sizeof n, "A%d", i + 1);
-        k.lbl = make_label(k.box, n, F12, MUTED); lv_obj_set_pos(k.lbl, 0, 6);
-        k.track = make_plain(k.box, 28, 9, TRACK_W, DOT + 2);
+        k.lbl = make_label(k.box, n, F12, MUTED); lv_obj_set_pos(k.lbl, 0, SY(6));
+        k.track = make_plain(k.box, 28, SY(9), TRACK_W, DOT + 2);
         lv_obj_set_style_radius(k.track, R(6), 0); lv_obj_set_style_bg_opa(k.track, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(k.track, col(WELL), 0);
         lv_obj_set_style_border_width(k.track, 1, 0); lv_obj_set_style_border_color(k.track, col(LINE), 0);
         k.range = make_plain(k.track, TRACK_W / 2, 1, 1, DOT); lv_obj_set_style_radius(k.range, R(5), 0);
@@ -114,9 +114,9 @@ void cal_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
         lv_obj_set_style_bg_opa(k.dot, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(k.dot, col(ACC), 0);
         lv_obj_add_flag(k.box, LV_OBJ_FLAG_HIDDEN);
     }
-    c.cancel = pill_button(c.wiz, "Cancel", 130, 0, 44); lv_obj_add_flag(c.cancel, LV_OBJ_FLAG_USER_2); lv_obj_set_pos(c.cancel, 16, CONTENT_H - 44 - 8);
+    c.cancel = pill_button(c.wiz, "Cancel", 130, 0, SY(44)); lv_obj_add_flag(c.cancel, LV_OBJ_FLAG_USER_2); lv_obj_set_pos(c.cancel, 16, CONTENT_H - SY(44) - SY(8));
     lv_obj_add_event_cb(c.cancel, cancel_click, LV_EVENT_CLICKED, nullptr);
-    c.next = pill_button(c.wiz, "", 176, ACC, 44); lv_obj_set_pos(c.next, SCR_W - 16 - 176, CONTENT_H - 44 - 8);
+    c.next = pill_button(c.wiz, "", 176, ACC, SY(44)); lv_obj_set_pos(c.next, SCR_W - 16 - 176, CONTENT_H - SY(44) - SY(8));
     c.nextLbl = lv_obj_get_child(c.next, 0); lv_obj_add_event_cb(c.next, next_click, LV_EVENT_CLICKED, nullptr);
 }
 

@@ -294,13 +294,13 @@ void logic_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
 
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Logic switches", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    c.title = make_title(c.page, "Logic switches", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     for (int i = 0; i < LS_MAX; i++) {
         char t[8]; snprintf(t, sizeof t, "L%d", i + 1);
         lv_obj_t* r = row_card(c.list, t, "", &c.hint[i]); c.row[i] = r;
         lv_obj_set_width(c.hint[i], 330); lv_label_set_long_mode(c.hint[i], LV_LABEL_LONG_DOT);
-        c.dot[i] = make_plain(r, 0, 0, 18, 18); lv_obj_set_style_radius(c.dot[i], LV_RADIUS_CIRCLE, 0);
+        c.dot[i] = make_plain(r, 0, 0, SY(18), SY(18)); lv_obj_set_style_radius(c.dot[i], LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_opa(c.dot[i], LV_OPA_COVER, 0); lv_obj_set_style_bg_color(c.dot[i], col(LINE), 0);
         lv_obj_align(c.dot[i], LV_ALIGN_RIGHT_MID, -48, 0);
         lv_obj_t* ch = make_label(r, LV_SYMBOL_RIGHT, F16, DIM); lv_obj_align(ch, LV_ALIGN_RIGHT_MID, -16, 0);
@@ -309,7 +309,7 @@ void logic_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     { lv_obj_t* n = make_label(c.list, "A logic switch is on (green dot) while its condition holds. Use it as a trigger in Special "
                                        "functions, in a sound trigger, or as a channel source. Saved with the model.", F14, MUTED);
       lv_obj_set_width(n, 452); lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_left(n, 6, 0); }
-    c.edit = make_list(c.page, 50, CONTENT_H - 50); vis(c.edit, false);
+    c.edit = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.edit, false);
 }
 
 void logic_refresh() {

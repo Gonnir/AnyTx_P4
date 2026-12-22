@@ -288,7 +288,7 @@ int step_move(int s, int d) { do { s += d; } while (s >= 0 && s < S_N && !step_a
 lv_obj_t* add_btn(lv_obj_t* b) { if (c.nbtn < 8) c.btn[c.nbtn++] = b; return b; }
 lv_obj_t* add_sw(lv_obj_t* b) { if (c.nsw < 4) c.sw[c.nsw++] = b; return b; }
 lv_obj_t* info_card(const char* text, uint32_t color) {
-    lv_obj_t* card = make_card(c.list, 0, 0, 464, 64, 16);
+    lv_obj_t* card = make_card(c.list, 0, 0, 464, SY(64), SY(16));
     lv_obj_set_height(card, LV_SIZE_CONTENT); lv_obj_set_style_pad_all(card, 12, 0);
     lv_obj_t* l = make_label(card, text, F14, color); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_width(l, 438);
     lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
@@ -589,9 +589,9 @@ void sum_text(const Out& o, char* b, size_t n) {
     if (o.cfg.trim_up != LINK_TRIM_BTN_NONE || o.cfg.trim_dn != LINK_TRIM_BTN_NONE) snprintf(b + k, n - k, "  -  trim buttons");
 }
 lv_obj_t* sum_card(const char* ttl, const char* txt) {
-    lv_obj_t* card = make_card(c.list, 0, 0, 464, 54, 16); lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t* t = make_title(card, ttl, F16, TEXT); lv_obj_align(t, LV_ALIGN_LEFT_MID, 18, -10);
-    lv_obj_t* h = make_label(card, txt, F12, MUTED); lv_label_set_long_mode(h, LV_LABEL_LONG_DOT); lv_obj_set_size(h, 430, 16); lv_obj_align(h, LV_ALIGN_LEFT_MID, 18, 11);
+    lv_obj_t* card = make_card(c.list, 0, 0, 464, SY(54), SY(16)); lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t* t = make_title(card, ttl, F16, TEXT); lv_obj_align(t, LV_ALIGN_LEFT_MID, 18, -SY(10));
+    lv_obj_t* h = make_label(card, txt, F12, MUTED); lv_label_set_long_mode(h, LV_LABEL_LONG_DOT); lv_obj_set_size(h, 430, LH(16)); lv_obj_align(h, LV_ALIGN_LEFT_MID, 18, SY(11));
     return card;
 }
 void build_review() {
@@ -735,13 +735,13 @@ void back_click(lv_event_t*) {
 void wizard_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
-    c.back = pill_button(c.page, "Exit", 92, 0, 38); lv_obj_set_pos(c.back, 6, 3); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr); lv_obj_add_flag(c.back, LV_OBJ_FLAG_USER_2);
-    c.title = make_title(c.page, "Model type", F16, TEXT); lv_obj_set_pos(c.title, 106, 4);
-    c.count = make_label(c.page, "", F12, MUTED); lv_obj_set_pos(c.count, 106, 26);
-    c.skip = pill_button(c.page, "Skip", 84, 0, 38); lv_obj_set_pos(c.skip, 276, 3); lv_obj_add_event_cb(c.skip, skip_click, LV_EVENT_CLICKED, nullptr);
-    c.next = pill_button(c.page, "Next", 108, ACC, 38); lv_obj_set_pos(c.next, 366, 3); lv_obj_add_event_cb(c.next, next_click, LV_EVENT_CLICKED, nullptr);
-    c.bar = make_bar(c.page, 468, 4, false, ACC2, ACC, 0, 100); lv_obj_set_pos(c.bar, 6, 43);
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    c.back = pill_button(c.page, "Exit", 92, 0, SY(38)); lv_obj_set_pos(c.back, 6, 3); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr); lv_obj_add_flag(c.back, LV_OBJ_FLAG_USER_2);
+    c.title = make_title(c.page, "Model type", F16, TEXT); lv_obj_set_pos(c.title, 106, HEAD_H < 45 ? 0 : 4);
+    c.count = make_label(c.page, "", F12, MUTED); lv_obj_set_pos(c.count, 106, HEAD_H < 45 ? 15 : 26);
+    c.skip = pill_button(c.page, "Skip", 84, 0, SY(38)); lv_obj_set_pos(c.skip, 276, 3); lv_obj_add_event_cb(c.skip, skip_click, LV_EVENT_CLICKED, nullptr);
+    c.next = pill_button(c.page, "Next", 108, ACC, SY(38)); lv_obj_set_pos(c.next, 366, 3); lv_obj_add_event_cb(c.next, next_click, LV_EVENT_CLICKED, nullptr);
+    c.bar = make_bar(c.page, 468, SY(4), false, ACC2, ACC, 0, 100); lv_obj_set_pos(c.bar, 6, SY(43));
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
 }
 void wizard_open() {
     reset_state(); c.open = true; c.step = S_MODEL;

@@ -61,8 +61,8 @@ void output_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Output setup", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    c.title = make_title(c.page, "Output setup", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     static const NumSpec sCh = { 2, 16, 1, 0, "", "PPM channels" };
     static const NumSpec sFr = { 5000, 40000, 500, 0, "us", "PPM frame" };
     static const NumSpec sPu = { 100, 1000, 50, 0, "us", "PPM pulse" };

@@ -66,7 +66,7 @@ lv_obj_t* key(int x, int y, int w, int h, const char* label, int code, uint32_t 
 
 void build_keys() {
     lv_obj_clean(k.keys);
-    const int KW = 45, G = 3, KH = 62, Y0 = 0, RG = 8;   // álló kijelzőn magasabb gombok, alul
+    const int KW = 45, G = 3, KH = SY(62), Y0 = 0, RG = SY(8);   // álló kijelzőn magasabb gombok, alul
     static const char* const R1 = "QWERTYUIOP"; static const char* const R2 = "ASDFGHJKL"; static const char* const R3 = "ZXCVBNM";
     static const char* const S1 = "1234567890"; static const char* const S2 = "-_.:";
     if (k.full) {                                                      // teljes billentyűzet: kisbetű / Shift, két szimbólum-oldal
@@ -136,17 +136,17 @@ void textkb_open_ex(const char* title, const char* initial, int maxLen, int flag
     lv_obj_set_style_bg_opa(bd, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(bd, col(SCRIMS), 0);
     lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE); k.backdrop = bd;
 
-    make_label(bd, k.title, F14, MUTED); lv_obj_set_pos(lv_obj_get_child(bd, 0), 14, 8);
-    k.count = make_label(bd, "", F14, MUTED); lv_obj_align(k.count, LV_ALIGN_TOP_RIGHT, -14, 8);
-    lv_obj_t* well = make_card(bd, 10, 28, 460, 48, 12);
+    make_label(bd, k.title, F14, MUTED); lv_obj_set_pos(lv_obj_get_child(bd, 0), 14, SY(8));
+    k.count = make_label(bd, "", F14, MUTED); lv_obj_align(k.count, LV_ALIGN_TOP_RIGHT, -14, SY(8));
+    lv_obj_t* well = make_card(bd, 10, SY(28), 460, SY(48), SY(12));
     lv_obj_set_style_bg_color(well, col(WELL), 0); lv_obj_set_style_bg_grad_color(well, col(WELL), 0);
     lv_obj_set_style_border_width(well, 2, 0); lv_obj_set_style_border_color(well, col(ACC), 0); lv_obj_set_style_border_opa(well, LV_OPA_COVER, 0);
     k.text = make_label(well, " ", F24, TEXT); lv_obj_align(k.text, LV_ALIGN_LEFT_MID, 12, 0);
     lv_label_set_long_mode(k.text, LV_LABEL_LONG_CLIP); lv_obj_set_width(k.text, k.mask ? 376 : 430);
-    k.keys = make_plain(bd, 1, SCR_H - 4 * (62 + 8) - 16, 478, 4 * (62 + 8));
+    k.keys = make_plain(bd, 1, SCR_H - 4 * (SY(62) + SY(8)) - SY(16), 478, 4 * (SY(62) + SY(8)));
     k.eye = nullptr;
     if (k.mask) {                                                       // csillagozott szöveg: "szem" gomb a mező jobb szélén
-        k.eye = lv_obj_create(well); lv_obj_remove_style_all(k.eye); lv_obj_set_size(k.eye, 52, 40);
+        k.eye = lv_obj_create(well); lv_obj_remove_style_all(k.eye); lv_obj_set_size(k.eye, 52, SY(40));
         lv_obj_align(k.eye, LV_ALIGN_RIGHT_MID, -2, 0); lv_obj_set_ext_click_area(k.eye, 6);
         lv_obj_set_style_radius(k.eye, R(8), 0); lv_obj_set_style_bg_opa(k.eye, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(k.eye, col(CARD2), 0);
         lv_obj_remove_flag(k.eye, LV_OBJ_FLAG_SCROLLABLE); make_pressable(k.eye, ACC2);

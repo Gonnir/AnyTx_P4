@@ -34,17 +34,17 @@ void learn_start(const char* title, TeachKind kind, LearnCb cb, void* user, bool
     lv_obj_set_size(bd, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_opa(bd, LV_OPA_80, 0); lv_obj_set_style_bg_color(bd, col(0x02040A), 0);
     lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE); L.backdrop = bd;
-    lv_obj_t* p = make_card(bd, 0, 0, 392, 214, 24);
+    lv_obj_t* p = make_card(bd, 0, 0, 392, SY(214), SY(24));
     lv_obj_set_style_border_color(p, col(ACC), 0); lv_obj_set_style_border_opa(p, LV_OPA_50, 0);
     lv_obj_set_style_shadow_width(p, 40, 0); lv_obj_set_style_shadow_color(p, col(ACC), 0); lv_obj_set_style_shadow_opa(p, LV_OPA_20, 0);
     lv_obj_center(p);
-    lv_obj_t* t = make_label(p, title, F20, TEXT); lv_obj_set_pos(t, 24, 18);
+    lv_obj_t* t = make_label(p, title, F20, TEXT); lv_obj_set_pos(t, 24, SY(18));
     const char* h = kind == TEACH_BUTTON_ONLY ? "Press the button you want to use."
                   : kind == TEACH_AXIS_ONLY   ? "Move the stick or slider you want to use."
                                               : "Move an axis or press a button.";
-    L.hintTxt = h; L.hint = make_label(p, h, F14, MUTED); lv_obj_set_pos(L.hint, 24, 52);
+    L.hintTxt = h; L.hint = make_label(p, h, F14, MUTED); lv_obj_set_pos(L.hint, 24, SY(52));
     // pulzáló gyűrű a figyelem-jelzéshez
-    lv_obj_t* r = make_plain(p, 24, 90, 18, 18); lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, 0);
+    lv_obj_t* r = make_plain(p, 24, SY(90), SY(18), SY(18)); lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(r, col(ACC), 0);
     lv_obj_set_style_shadow_width(r, 14, 0); lv_obj_set_style_shadow_color(r, col(ACC), 0); lv_obj_set_style_shadow_opa(r, LV_OPA_60, 0);
     L.ring = r;
@@ -52,10 +52,10 @@ void learn_start(const char* title, TeachKind kind, LearnCb cb, void* user, bool
     lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_obj_set_style_opa((lv_obj_t*)o, (lv_opa_t)v, 0); });
     lv_anim_set_values(&a, 255, 70); lv_anim_set_duration(&a, 600); lv_anim_set_playback_duration(&a, 600);
     lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE); lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out); lv_anim_start(&a);
-    lv_obj_t* wl = make_label(p, kind == TEACH_BUTTON_ONLY ? "Waiting for a button..." : "Waiting for input...", F14, TEXT); lv_obj_set_pos(wl, 54, 90);
-    L.bar = make_bar(p, 344, 10, false, ACC2, ACC, 0, 100); lv_obj_set_pos(L.bar, 24, 126);
+    lv_obj_t* wl = make_label(p, kind == TEACH_BUTTON_ONLY ? "Waiting for a button..." : "Waiting for input...", F14, TEXT); lv_obj_set_pos(wl, 54, SY(90));
+    L.bar = make_bar(p, 344, SY(10), false, ACC2, ACC, 0, 100); lv_obj_set_pos(L.bar, 24, SY(126));
     if (kind == TEACH_BUTTON_ONLY) lv_obj_add_flag(L.bar, LV_OBJ_FLAG_HIDDEN);
-    L.cancel = pill_button(p, "Cancel", 130, 0, 48); lv_obj_set_pos(L.cancel, 392 - 24 - 130 - 2, 214 - 48 - 18);
+    L.cancel = pill_button(p, "Cancel", 130, 0, SY(48)); lv_obj_set_pos(L.cancel, 392 - 24 - 130 - 2, SY(214) - SY(48) - SY(18));
     lv_obj_add_event_cb(L.cancel, cancel_ev, LV_EVENT_CLICKED, nullptr); lv_obj_add_flag(L.cancel, LV_OBJ_FLAG_USER_2);
     fade_in(p, 140);
 }

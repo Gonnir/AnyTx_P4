@@ -85,7 +85,7 @@ void open_num(const WireElrsParam& p) {
     int32_t step = p.step > 0 ? p.step : 1; if (p.type != T_FLOAT && step > 1) step = 1;
     c.spec = NumSpec{ p.vmin, p.vmax > p.vmin ? p.vmax : p.vmin + 1, step, (uint8_t)(p.type == T_FLOAT ? p.decimals : 0), c.unit, "ELRS value" };
     c.numF = num_field_create(c.numPage, c.spec, p.value, num_changed, nullptr);
-    lv_obj_align(c.numF, LV_ALIGN_TOP_MID, 0, 18);
+    lv_obj_align(c.numF, LV_ALIGN_TOP_MID, 0, SY(18));
     char lo[16], hi[16], b[64]; fmt_num(c.spec.min, c.spec.decimals, lo, sizeof lo); fmt_num(c.spec.max, c.spec.decimals, hi, sizeof hi);
     snprintf(b, sizeof b, "Allowed range  %s to %s %s", lo, hi, c.unit); set_text_if_changed(c.numRange, b);
     char t[24]; snprintf(t, sizeof t, "%s", p.name); set_title(c.title, t);
@@ -169,12 +169,12 @@ void rebuild() {
         c.row[k] = r;
         switch (p->type) {
             case T_FOLDER: { lv_obj_t* a = make_label(r, LV_SYMBOL_RIGHT, F20, ACC); lv_obj_align(a, LV_ALIGN_RIGHT_MID, -18, 0); break; }
-            case T_INFO: { c.rowVal[k] = make_label(r, "", F16, MUTED); lv_label_set_long_mode(c.rowVal[k], LV_LABEL_LONG_DOT); lv_obj_set_size(c.rowVal[k], 250, 20); lv_obj_set_style_text_align(c.rowVal[k], LV_TEXT_ALIGN_RIGHT, 0); lv_obj_align(c.rowVal[k], LV_ALIGN_RIGHT_MID, -18, 0); break; }
+            case T_INFO: { c.rowVal[k] = make_label(r, "", F16, MUTED); lv_label_set_long_mode(c.rowVal[k], LV_LABEL_LONG_DOT); lv_obj_set_size(c.rowVal[k], 250, LH(20)); lv_obj_set_style_text_align(c.rowVal[k], LV_TEXT_ALIGN_RIGHT, 0); lv_obj_align(c.rowVal[k], LV_ALIGN_RIGHT_MID, -18, 0); break; }
             case T_COMMAND: { c.rowBtn[k] = pill_button(r, LV_SYMBOL_PLAY "  Run", 110, ACC); row_right(c.rowBtn[k]); break; }
             default: {
-                c.rowVal[k] = make_label(r, "", F16, ACC); lv_label_set_long_mode(c.rowVal[k], LV_LABEL_LONG_DOT); lv_obj_set_size(c.rowVal[k], 150, 20);
+                c.rowVal[k] = make_label(r, "", F16, ACC); lv_label_set_long_mode(c.rowVal[k], LV_LABEL_LONG_DOT); lv_obj_set_size(c.rowVal[k], 150, LH(20));
                 lv_obj_set_style_text_align(c.rowVal[k], LV_TEXT_ALIGN_RIGHT, 0); lv_obj_align(c.rowVal[k], LV_ALIGN_RIGHT_MID, -112, 0);
-                c.rowBtn[k] = pill_button(r, p->type == T_SELECT ? "Change" : "Edit", 96, 0, 40); row_right(c.rowBtn[k]); break; }
+                c.rowBtn[k] = pill_button(r, p->type == T_SELECT ? "Change" : "Edit", 96, 0, SY(40)); row_right(c.rowBtn[k]); break; }
         }
         if (p->type != T_INFO) { make_pressable(r, SEL); lv_obj_add_event_cb(r, row_click, LV_EVENT_CLICKED, (void*)(intptr_t)i); if (c.rowBtn[k]) lv_obj_add_event_cb(c.rowBtn[k], row_click, LV_EVENT_CLICKED, (void*)(intptr_t)i); }
         c.nrows++;
@@ -200,22 +200,22 @@ void elrs_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) 
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "ELRS Setup", F20, TEXT); lv_obj_set_pos(c.title, 128, 12); lv_label_set_long_mode(c.title, LV_LABEL_LONG_DOT); lv_obj_set_width(c.title, 150);
-    c.refresh = pill_button(c.page, LV_SYMBOL_REFRESH, 48, 0, 36); lv_obj_set_pos(c.refresh, 284, 6); lv_obj_add_event_cb(c.refresh, refresh_click, LV_EVENT_CLICKED, nullptr);
-    c.status = make_label(c.page, "", F14, MUTED); lv_obj_set_size(c.status, 130, 18); lv_obj_set_pos(c.status, 340, 16); lv_obj_set_style_text_align(c.status, LV_TEXT_ALIGN_RIGHT, 0);
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    c.title = make_title(c.page, "ELRS Setup", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12)); lv_label_set_long_mode(c.title, LV_LABEL_LONG_DOT); lv_obj_set_width(c.title, 150);
+    c.refresh = pill_button(c.page, LV_SYMBOL_REFRESH, 48, 0, SY(36)); lv_obj_set_pos(c.refresh, 284, SY(6)); lv_obj_add_event_cb(c.refresh, refresh_click, LV_EVENT_CLICKED, nullptr);
+    c.status = make_label(c.page, "", F14, MUTED); lv_obj_set_size(c.status, 130, LH(18)); lv_obj_set_pos(c.status, 340, SY(16)); lv_obj_set_style_text_align(c.status, LV_TEXT_ALIGN_RIGHT, 0);
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
 
-    c.numPage = make_plain(c.page, 0, 50, SCR_W, CONTENT_H - 50); vis(c.numPage, false);
-    c.numRange = make_label(c.numPage, "", F14, MUTED); lv_obj_align(c.numRange, LV_ALIGN_TOP_MID, 0, 82);
-    c.cancelBtn = pill_button(c.numPage, "Cancel", 150, 0); lv_obj_add_flag(c.cancelBtn, LV_OBJ_FLAG_USER_2); lv_obj_align(c.cancelBtn, LV_ALIGN_BOTTOM_MID, -90, -16); lv_obj_add_event_cb(c.cancelBtn, cancel_click, LV_EVENT_CLICKED, nullptr);
-    c.sendBtn = pill_button(c.numPage, LV_SYMBOL_UPLOAD "  Send", 150, OK); lv_obj_align(c.sendBtn, LV_ALIGN_BOTTOM_MID, 90, -16); lv_obj_add_event_cb(c.sendBtn, send_click, LV_EVENT_CLICKED, nullptr);
+    c.numPage = make_plain(c.page, 0, HEAD_H, SCR_W, CONTENT_H - HEAD_H); vis(c.numPage, false);
+    c.numRange = make_label(c.numPage, "", F14, MUTED); lv_obj_align(c.numRange, LV_ALIGN_TOP_MID, 0, SY(82));
+    c.cancelBtn = pill_button(c.numPage, "Cancel", 150, 0); lv_obj_add_flag(c.cancelBtn, LV_OBJ_FLAG_USER_2); lv_obj_align(c.cancelBtn, LV_ALIGN_BOTTOM_MID, -90, -SY(16)); lv_obj_add_event_cb(c.cancelBtn, cancel_click, LV_EVENT_CLICKED, nullptr);
+    c.sendBtn = pill_button(c.numPage, LV_SYMBOL_UPLOAD "  Send", 150, OK); lv_obj_align(c.sendBtn, LV_ALIGN_BOTTOM_MID, 90, -SY(16)); lv_obj_add_event_cb(c.sendBtn, send_click, LV_EVENT_CLICKED, nullptr);
 
-    c.cmdPage = make_plain(c.page, 0, 50, SCR_W, CONTENT_H - 50); vis(c.cmdPage, false);
-    lv_obj_t* card = make_card(c.cmdPage, 8, 10, 464, 100, 18);
-    c.cmdDot = lv_obj_create(card); lv_obj_remove_style_all(c.cmdDot); lv_obj_set_size(c.cmdDot, 16, 16); lv_obj_set_style_radius(c.cmdDot, 8, 0); lv_obj_set_style_bg_opa(c.cmdDot, LV_OPA_COVER, 0); lv_obj_align(c.cmdDot, LV_ALIGN_LEFT_MID, 22, -14);
-    c.cmdStatus = make_label(card, "", F24, TEXT); lv_obj_align(c.cmdStatus, LV_ALIGN_LEFT_MID, 50, -14);
-    c.cmdText = make_label(card, "", F16, MUTED); lv_label_set_long_mode(c.cmdText, LV_LABEL_LONG_DOT); lv_obj_set_size(c.cmdText, 420, 20); lv_obj_align(c.cmdText, LV_ALIGN_LEFT_MID, 22, 26);
-    c.cmdClose = pill_button(c.cmdPage, "Close", 180, ACC); lv_obj_align(c.cmdClose, LV_ALIGN_BOTTOM_MID, 0, -14); lv_obj_add_event_cb(c.cmdClose, cmd_close_click, LV_EVENT_CLICKED, nullptr);
+    c.cmdPage = make_plain(c.page, 0, HEAD_H, SCR_W, CONTENT_H - HEAD_H); vis(c.cmdPage, false);
+    lv_obj_t* card = make_card(c.cmdPage, 8, SY(10), 464, SY(100), SY(18));
+    c.cmdDot = lv_obj_create(card); lv_obj_remove_style_all(c.cmdDot); lv_obj_set_size(c.cmdDot, SY(16), SY(16)); lv_obj_set_style_radius(c.cmdDot, 8, 0); lv_obj_set_style_bg_opa(c.cmdDot, LV_OPA_COVER, 0); lv_obj_align(c.cmdDot, LV_ALIGN_LEFT_MID, 22, -SY(14));
+    c.cmdStatus = make_label(card, "", F24, TEXT); lv_obj_align(c.cmdStatus, LV_ALIGN_LEFT_MID, 50, -SY(14));
+    c.cmdText = make_label(card, "", F16, MUTED); lv_label_set_long_mode(c.cmdText, LV_LABEL_LONG_DOT); lv_obj_set_size(c.cmdText, 420, LH(20)); lv_obj_align(c.cmdText, LV_ALIGN_LEFT_MID, 22, SY(26));
+    c.cmdClose = pill_button(c.cmdPage, "Close", 180, ACC); lv_obj_align(c.cmdClose, LV_ALIGN_BOTTOM_MID, 0, -SY(14)); lv_obj_add_event_cb(c.cmdClose, cmd_close_click, LV_EVENT_CLICKED, nullptr);
 }
 
 void elrs_refresh() {

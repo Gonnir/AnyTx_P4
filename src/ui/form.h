@@ -17,4 +17,9 @@ namespace ui {
 constexpr int SCR_W = FORM_SCR_W, SCR_H = FORM_SCR_H;
 constexpr int BAR_H = FORM_BAR_H, TAB_H = FORM_TAB_H;      // állapotsor felül, fülsáv alul
 constexpr int CONTENT_H = SCR_H - BAR_H - TAB_H;           // a képernyők és almenük tartalmi magassága
+// Függőleges méret a lap képpontsűrűségéhez igazítva (P4: változatlan). A hajszálvékony méretek (< 4) nem csökkennek.
+constexpr int SY(int v) { return v > -4 && v < 4 ? v : v < 0 ? -SY(-v) : (v * FORM_SY_NUM + FORM_SY_DEN / 2) / FORM_SY_DEN; }
+// Egysoros felirat rögzített magassága: a betű egy fokozattal kisebb, de a sor sosem lehet 16 px alatt
+constexpr int LH(int v) { return FORM_SY_NUM == FORM_SY_DEN || v <= 16 ? v : v - 2; }
+constexpr int HEAD_H = SY(50);                             // az oldalak fejléce (vissza gomb, cím)
 }

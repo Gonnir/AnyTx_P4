@@ -48,7 +48,7 @@ inline lv_color_t col(uint32_t hex) { return lv_color_hex(hex); }
 // A betűtípusok a témától függnek: Midnight = beépített Montserrat, Neon square = félkövér Montserrat (src/ui/fonts)
 extern "C" {
 extern const lv_font_t anytx_bold_12, anytx_bold_14, anytx_bold_16, anytx_bold_20, anytx_bold_24, anytx_bold_28, anytx_bold_32, anytx_bold_48;
-extern const lv_font_t anytx_digits_bold_112, anytx_digits_medium_112;   // csak számok, ":", "+", "-", szóköz (nagy időzítő)
+extern const lv_font_t anytx_digits_bold_112, anytx_digits_medium_112, anytx_digits_bold_72, anytx_digits_medium_72;   // csak számok, ":", "+", "-", szóköz (nagy időzítő)
 }
 inline const lv_font_t* g_f12 = &lv_font_montserrat_12;
 inline const lv_font_t* g_f14 = &lv_font_montserrat_14;
@@ -67,7 +67,7 @@ inline const lv_font_t* g_fdig = &anytx_digits_medium_112;
 #define F28 (ui::g_f28)
 #define F32 (ui::g_f32)
 #define F48 (ui::g_f48)
-#define FDIG (ui::g_fdig)   // 112 px, csak számjegyek
+#define FDIG (ui::g_fdig)   // 112 / 72 px, csak számjegyek
 
 lv_obj_t* make_plain(lv_obj_t* parent, int x, int y, int w, int h);                 // átlátszó, nem görgethető tartó
 lv_obj_t* make_card(lv_obj_t* parent, int x, int y, int w, int h, int radius = 14); // gradiens kártya finom kerettel

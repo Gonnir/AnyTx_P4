@@ -69,7 +69,7 @@ struct HomeLayout {
     uint8_t  magic   = 0xA7;
     uint8_t  version = 3;
     uint8_t  pages   = 1;
-    uint8_t  w[HOME_MAX_PAGES][HOME_MAX_WIDGETS]      = { { HW_GIMBALS, HW_TIMER, HW_LINK, HW_CH5_12 } };
+    uint8_t  w[HOME_MAX_PAGES][HOME_MAX_WIDGETS]      = { { HOME_DEFAULT_PAGE } };   // a lapprofil adja: pont egy oldal
     uint8_t  wcount[HOME_MAX_PAGES][HOME_MAX_WIDGETS] = {};   // gomb-widget: 2 / 4 / 6 / 8
     uint8_t  wstart[HOME_MAX_PAGES][HOME_MAX_WIDGETS] = {};   // gomb-widget: 0 = folytatás, 1..16 = ettől a Virt-től
     uint16_t virt_toggle = 0;                                  // bit i: a Virt i+1 a képernyőn reteszel

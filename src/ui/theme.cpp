@@ -1,4 +1,5 @@
 #include "theme.h"
+#include "form.h"
 #include "widgets.h"
 #include <string.h>
 
@@ -24,12 +25,13 @@ void theme_apply(int i) {
     BG0 = t.bg0; BG1 = t.bg1; CARD = t.card; CARD2 = t.card2; WELL = t.well; LINE = t.line; TEXT = t.text; MUTED = t.muted; DIM = t.dim;
     ACC = t.acc; ACC2 = t.acc2; OK = t.ok; WARN = t.warn; BAD = t.bad; VIO = t.vio; BAR = t.bar; BAR2 = t.bar2; LOGO = t.logo; BTX = t.btx;
     STICK_EDGE = t.edge; g_square = t.square; g_solidBtn = t.solid; g_cardBar = t.bar_; g_flat = t.solid;
-    // 4,3" 480x800 (~217 ppi): a két legkisebb méret egy fokkal nagyobb, mint a 3,5"-es panelen, hogy kézben is olvasható legyen
-    g_f12 = t.bold ? &anytx_bold_14 : &lv_font_montserrat_14; g_f14 = t.bold ? &anytx_bold_16 : &lv_font_montserrat_16;
-    g_f16 = t.bold ? &anytx_bold_16 : &lv_font_montserrat_16; g_f20 = t.bold ? &anytx_bold_20 : &lv_font_montserrat_20;
-    g_f24 = t.bold ? &anytx_bold_24 : &lv_font_montserrat_24; g_f28 = t.bold ? &anytx_bold_28 : &lv_font_montserrat_28;
-    g_f32 = t.bold ? &anytx_bold_32 : &lv_font_montserrat_32; g_f48 = t.bold ? &anytx_bold_48 : &lv_font_montserrat_48;
-    g_fdig = t.bold ? &anytx_digits_bold_112 : &anytx_digits_medium_112;
+    // a betűméretek a lapprofilból (form_p4.h / form_s3.h): fizikailag közel azonos nagyság mindkét kijelzőn
+#define FNT_(px) (t.bold ? &anytx_bold_##px : &lv_font_montserrat_##px)
+#define FNT(px)  FNT_(px)
+#define DIG_(px) (t.bold ? &anytx_digits_bold_##px : &anytx_digits_medium_##px)
+#define DIG(px)  DIG_(px)
+    g_f12 = FNT(FORM_F12); g_f14 = FNT(FORM_F14); g_f16 = FNT(FORM_F16); g_f20 = FNT(FORM_F20);
+    g_f24 = FNT(FORM_F24); g_f28 = FNT(FORM_F28); g_f32 = FNT(FORM_F32); g_f48 = FNT(FORM_F48); g_fdig = DIG(FORM_FDIG);
     if (theme_light()) { KEYX = 0xF4D4D8; KOK = 0xBFE9CF; KALT = 0xD3E3F8; SUBROW = 0xE9F1FC; PTBG = 0xFFFFFF; SCRIMS = BG0; PRESS2 = 0xDCE6F4; SWKNOB = 0xFFFFFF; }
     else { KEYX = 0x2A2233; KOK = 0x0F7A5A; KALT = 0x17475A; SUBROW = 0x14222F; PTBG = 0x0B1220; SCRIMS = 0x050913; PRESS2 = 0x0F2030; SWKNOB = 0x8FA3BD; }
     SEL = t.solid ? mix(t.acc, t.card, 22) : 0x14566A;
@@ -129,7 +131,7 @@ void toast(const char* text, uint32_t color) {
     toast_kill(nullptr);
     lv_obj_t* t = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(t);
-    lv_obj_set_size(t, LV_SIZE_CONTENT, 38);
+    lv_obj_set_size(t, LV_SIZE_CONTENT, SY(38));
     lv_obj_set_style_pad_hor(t, 18, 0);
     lv_obj_set_style_radius(t, R(19), 0);
     lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
@@ -142,7 +144,7 @@ void toast(const char* text, uint32_t color) {
     lv_obj_remove_flag(t, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
     lv_obj_t* l = make_label(t, text, F16, TEXT);
     lv_obj_center(l);
-    lv_obj_align(t, LV_ALIGN_BOTTOM_MID, 0, -(TAB_H + 18));
+    lv_obj_align(t, LV_ALIGN_BOTTOM_MID, 0, -(TAB_H + SY(18)));
     fade_in(t, 160);
     g_toast = t;
     g_toast_tm = lv_timer_create(toast_kill, 1800, nullptr);

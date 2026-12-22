@@ -172,27 +172,27 @@ void sf_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Special functions", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
-    c.count = make_label(c.page, "", F14, MUTED); lv_obj_set_width(c.count, 80); lv_obj_set_style_text_align(c.count, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(c.count, 384, 16);
+    c.title = make_title(c.page, "Special functions", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
+    c.count = make_label(c.page, "", F14, MUTED); lv_obj_set_width(c.count, 80); lv_obj_set_style_text_align(c.count, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(c.count, 384, SY(16));
 
     // ── lista ──
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
-    c.emptyCard = make_card(c.list, 0, 0, 464, 64, 16);
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
+    c.emptyCard = make_card(c.list, 0, 0, 464, SY(64), SY(16));
     { lv_obj_t* l = make_label(c.emptyCard, "No functions yet. Tap \"Add function\" to create one.", F14, MUTED); lv_obj_center(l); }
     for (int i = 0; i < LINK_MAX_SF; i++) {
-        lv_obj_t* r = make_card(c.list, 0, 0, 464, 64, 16); make_pressable(r, SEL); c.row[i] = r;
-        c.rowT[i] = make_label(r, "", F16, TEXT); lv_label_set_long_mode(c.rowT[i], LV_LABEL_LONG_DOT); lv_obj_set_size(c.rowT[i], 400, 20); lv_obj_align(c.rowT[i], LV_ALIGN_LEFT_MID, 18, -11);
-        c.rowH[i] = make_label(r, "", F14, MUTED); lv_label_set_long_mode(c.rowH[i], LV_LABEL_LONG_DOT); lv_obj_set_size(c.rowH[i], 400, 18); lv_obj_align(c.rowH[i], LV_ALIGN_LEFT_MID, 18, 12);
+        lv_obj_t* r = make_card(c.list, 0, 0, 464, SY(64), SY(16)); make_pressable(r, SEL); c.row[i] = r;
+        c.rowT[i] = make_label(r, "", F16, TEXT); lv_label_set_long_mode(c.rowT[i], LV_LABEL_LONG_DOT); lv_obj_set_size(c.rowT[i], 400, LH(20)); lv_obj_align(c.rowT[i], LV_ALIGN_LEFT_MID, 18, -SY(11));
+        c.rowH[i] = make_label(r, "", F14, MUTED); lv_label_set_long_mode(c.rowH[i], LV_LABEL_LONG_DOT); lv_obj_set_size(c.rowH[i], 400, LH(18)); lv_obj_align(c.rowH[i], LV_ALIGN_LEFT_MID, 18, SY(12));
         lv_obj_t* ch = make_label(r, LV_SYMBOL_RIGHT, F16, DIM); lv_obj_align(ch, LV_ALIGN_RIGHT_MID, -16, 0);
         lv_obj_add_event_cb(r, row_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }
-    c.addCard = make_card(c.list, 0, 0, 464, 64, 16);
-    c.addBtn = pill_button(c.addCard, LV_SYMBOL_PLUS "  Add function", 220, ACC, 44); lv_obj_center(c.addBtn);
+    c.addCard = make_card(c.list, 0, 0, 464, SY(64), SY(16));
+    c.addBtn = pill_button(c.addCard, LV_SYMBOL_PLUS "  Add function", 220, ACC, SY(44)); lv_obj_center(c.addBtn);
     lv_obj_add_event_cb(c.addBtn, add_click, LV_EVENT_CLICKED, nullptr);
 
     // ── szerkesztő ──
-    c.edit = make_plain(c.page, 0, 50, SCR_W, CONTENT_H - 50); lv_obj_add_flag(c.edit, LV_OBJ_FLAG_HIDDEN);
-    c.eList = make_list(c.edit, 0, CONTENT_H - 50);
+    c.edit = make_plain(c.page, 0, HEAD_H, SCR_W, CONTENT_H - HEAD_H); lv_obj_add_flag(c.edit, LV_OBJ_FLAG_HIDDEN);
+    c.eList = make_list(c.edit, 0, CONTENT_H - HEAD_H);
     static const NumSpec sCh   = { 1, 16, 1, 0, "", "Trigger channel" };
     static const NumSpec sLvl  = { -100, 100, 5, 0, "%", "Trigger level" };
     static const NumSpec sOvCh = { 1, 16, 1, 0, "", "Override channel" };

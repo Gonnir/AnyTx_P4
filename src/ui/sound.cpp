@@ -122,13 +122,13 @@ void sound_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Sound setup", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
+    c.title = make_title(c.page, "Sound setup", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
     lv_obj_t* r;
     static const NumSpec sVol = { 0, 30, 1, 0, "", "Voice volume" };
     static const NumSpec sThr = { -100, 100, 5, 0, "%", "Trigger fire level" };
 
     // főoldal
-    c.main = make_list(c.page, 50, CONTENT_H - 50);
+    c.main = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     r = row_card(c.main, "Voice", "Spoken alerts and sounds");
     c.voice = switch_create(r, true, [](bool on, void*) { mut([&](WireSound& v) { v.enabled = on; }); }, nullptr); lv_obj_align(c.voice, LV_ALIGN_RIGHT_MID, -14, 0);
     r = row_card(c.main, "Volume", "0 = silent, 30 = loudest");
@@ -144,7 +144,7 @@ void sound_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     lv_obj_set_style_bg_color(r, col(SUBROW), 0); make_pressable(r, SEL);
     c.bpBtn = pill_button(r, "Open  " LV_SYMBOL_RIGHT, 112, ACC); row_right(c.bpBtn);
     for (lv_obj_t* o : { r, c.bpBtn }) lv_obj_add_event_cb(o, [](lv_event_t*) { set_view(V_BEEPS); }, LV_EVENT_CLICKED, nullptr);
-    c.beeps = make_list(c.page, 50, CONTENT_H - 50); vis(c.beeps, false);
+    c.beeps = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.beeps, false);
     r = row_card(c.beeps, "Beeps", "Tones without sound files");
     c.bpOn = switch_create(r, true, [](bool on, void*) { mut_prefs([&](PanelPrefs& p) { p.beep_on = on; }); }, nullptr); lv_obj_align(c.bpOn, LV_ALIGN_RIGHT_MID, -14, 0);
     r = row_card(c.beeps, "Beep volume", "Of the volume"); c.bpLvlRow = r;
@@ -158,7 +158,7 @@ void sound_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     c.bpFb = switch_create(r, true, [](bool on, void*) { mut_prefs([&](PanelPrefs& p) { p.beep_fallback = on; }); }, nullptr); lv_obj_align(c.bpFb, LV_ALIGN_RIGHT_MID, -14, 0);
 
     // események
-    c.events = make_list(c.page, 50, CONTENT_H - 50); vis(c.events, false);
+    c.events = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.events, false);
     for (int i = 0; i < LINK_SOUND_EVENTS; i++) {
         lv_obj_t* h; r = row_card(c.events, EVT[i], EVT_HINT[i], &h); lv_obj_set_width(h, 140);
         c.evPlay[i] = pill_button(r, LV_SYMBOL_PLAY, 52, 0); lv_obj_align(c.evPlay[i], LV_ALIGN_RIGHT_MID, -10 - FIELD_W - 8, 0);
@@ -174,7 +174,7 @@ void sound_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     }
 
     // trigger-lista
-    c.trigs = make_list(c.page, 50, CONTENT_H - 50); vis(c.trigs, false);
+    c.trigs = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.trigs, false);
     for (int i = 0; i < LINK_MAX_TRIGGERS; i++) {
         char t[16]; snprintf(t, sizeof t, "Trigger %d", i + 1);
         r = row_card(c.trigs, t, "", &c.trRowH[i]); lv_obj_set_width(c.trRowH[i], 290); c.trRow[i] = r; c.trRowT[i] = lv_obj_get_child(r, 0);
@@ -185,8 +185,8 @@ void sound_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     }
 
     // trigger-szerkesztő
-    c.edit = make_plain(c.page, 0, 50, SCR_W, CONTENT_H - 50); vis(c.edit, false);
-    c.eList = make_list(c.edit, 0, CONTENT_H - 50);
+    c.edit = make_plain(c.page, 0, HEAD_H, SCR_W, CONTENT_H - HEAD_H); vis(c.edit, false);
+    c.eList = make_list(c.edit, 0, CONTENT_H - HEAD_H);
     r = row_card(c.eList, "Source", "", &c.srcHint);
     c.clrBtn = pill_button(r, LV_SYMBOL_CLOSE, 52, 0); row_right(c.clrBtn); lv_obj_add_event_cb(c.clrBtn, clr_click, LV_EVENT_CLICKED, nullptr);
     c.learnBtn = pill_button(r, LV_SYMBOL_PLAY "  Learn", 112, ACC); lv_obj_align(c.learnBtn, LV_ALIGN_RIGHT_MID, -70, 0); lv_obj_add_event_cb(c.learnBtn, learn_click, LV_EVENT_CLICKED, nullptr);

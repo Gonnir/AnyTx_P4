@@ -17,7 +17,7 @@ typedef void (*ChoiceCb)(int index, void* user);
 typedef void (*SwitchCb)(bool on, void* user);
 
 constexpr int FIELD_W = 236;   // a számmező és a választó szélessége
-constexpr int FIELD_H = 48;    // magasság: ujjal kényelmesen eltalálható
+constexpr int FIELD_H = SY(48);    // magasság: ujjal kényelmesen eltalálható
 
 lv_obj_t* num_field_create(lv_obj_t* parent, const NumSpec& spec, int32_t value, NumCb cb, void* user);
 void      num_field_set(lv_obj_t* f, int32_t v);          // modellből frissít, callback nélkül
@@ -42,10 +42,10 @@ void      switch_set(lv_obj_t* sw, bool on);
 
 // ── közös oldal-elemek ──
 // SCR_W, SCR_H, BAR_H, TAB_H, CONTENT_H: a lapprofilból (ui/form.h)
-lv_obj_t* row_card(lv_obj_t* list, const char* title, const char* hint = nullptr, lv_obj_t** hintOut = nullptr);   // 464×64 beállítás-sor
+lv_obj_t* row_card(lv_obj_t* list, const char* title, const char* hint = nullptr, lv_obj_t** hintOut = nullptr);   // beállítás-sor
 void      scroll_style(lv_obj_t* l);                                      // nincs lendület/rugalmasság, oldalsó görgetősáv
 lv_obj_t* make_list(lv_obj_t* parent, int y, int h);                     // függőlegesen görgethető sorlista
-lv_obj_t* pill_button(lv_obj_t* parent, const char* text, int w, uint32_t accent = 0, int h = 44);   // accent 0 = semleges
+lv_obj_t* pill_button(lv_obj_t* parent, const char* text, int w, uint32_t accent = 0, int h = SY(44));   // accent 0 = semleges
 lv_obj_t* back_button(lv_obj_t* parent);                                 // "‹ Back" gomb a bal felső sarokban
 void      row_right(lv_obj_t* f, int dx = -10);                          // mező a sor jobb szélére
 

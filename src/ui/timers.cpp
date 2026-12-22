@@ -73,9 +73,9 @@ void timers_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Timers", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
+    c.title = make_title(c.page, "Timers", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
 
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     for (int i = 0; i < LINK_MAX_TIMERS; i++) {
         char t[16]; snprintf(t, sizeof t, "Timer %d", i + 1);
         lv_obj_t* r = row_card(c.list, t, "", &c.rowHint[i]); lv_obj_set_width(c.rowHint[i], 290);
@@ -84,8 +84,8 @@ void timers_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()
         lv_obj_add_event_cb(r, row_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
         lv_obj_add_event_cb(c.rowBtn[i], row_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }
-    c.edit = make_plain(c.page, 0, 50, SCR_W, CONTENT_H - 50); lv_obj_add_flag(c.edit, LV_OBJ_FLAG_HIDDEN);
-    c.eList = make_list(c.edit, 0, CONTENT_H - 50);
+    c.edit = make_plain(c.page, 0, HEAD_H, SCR_W, CONTENT_H - HEAD_H); lv_obj_add_flag(c.edit, LV_OBJ_FLAG_HIDDEN);
+    c.eList = make_list(c.edit, 0, CONTENT_H - HEAD_H);
     static const NumSpec sMin = { 0, 99, 1, 0, "min", "Start minutes" };
     static const NumSpec sSec = { 0, 59, 1, 0, "s", "Start seconds" };
     lv_obj_t* r;

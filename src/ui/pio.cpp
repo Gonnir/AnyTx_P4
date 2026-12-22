@@ -50,7 +50,7 @@ void ads_state_text(char* b, size_t n) {
     else snprintf(b, n, "Not used (no input set to Pot)");
 }
 void vis(lv_obj_t* o, bool s) { if (!o) return; if (s) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
-lv_obj_t* sec(const char* t) { lv_obj_t* l = make_title(c.list, t, F14, ACC); lv_obj_set_style_pad_top(l, 10, 0); lv_obj_set_style_pad_left(l, 6, 0); return l; }
+lv_obj_t* sec(const char* t) { lv_obj_t* l = make_title(c.list, t, F14, ACC); lv_obj_set_style_pad_top(l, SY(10), 0); lv_obj_set_style_pad_left(l, 6, 0); return l; }
 lv_obj_t* note(const char* t) { lv_obj_t* l = make_label(c.list, t, F14, DIM); lv_obj_set_width(l, WW - 12); lv_obj_set_style_pad_left(l, 6, 0); return l; }
 
 void set_pin(int i, const WirePanelPin& w) { c.link->setPanelPin((uint8_t)i, w); }
@@ -111,7 +111,7 @@ void build_pin() {
     snprintf(t, sizeof t, "%s  -  %s", pio_pin_name(i), ax ? "pot / axis" : (p.func == PF_BUTTON ? "button" : "off"));
     sec(t);
     r = row_card(c.list, "Live value", "", &c.dLive); lv_obj_set_width(c.dLive, 200);
-    if (ax) { c.dBar = make_bar(r, 150, 12, true, BAR2, BAR, -100, 100); lv_obj_align(c.dBar, LV_ALIGN_RIGHT_MID, -16, 0); }
+    if (ax) { c.dBar = make_bar(r, 150, SY(12), true, BAR2, BAR, -100, 100); lv_obj_align(c.dBar, LV_ALIGN_RIGHT_MID, -16, 0); }
     r = row_card(c.list, "Function", "");
     int nf; const char* const* fo = func_opts(i, &nf);
     lv_obj_t* f = choice_field_create(r, FUNC_T[i], fo, nf, func_to_idx(i, p.func), [](int k, void*) {
@@ -187,8 +187,8 @@ void pio_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
         if (c.edit >= 0) { c.edit = -1; c.calStep = 0; c.dirty = true; return; }
         pio_close(); if (c.onBack) c.onBack();
     }, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Panel I/O", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
-    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    c.title = make_title(c.page, "Panel I/O", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
+    c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
 }
 void pio_open() { c.open = true; c.edit = -1; c.calStep = 0; rebuild(); lv_obj_scroll_to_y(c.list, 0, LV_ANIM_OFF); vis(c.page, true); fx_reveal(c.page, FX_FWD); c.seenRev = c.m->rev; }
 void pio_close() { c.open = false; c.calStep = 0; if (c.page) vis(c.page, false); }

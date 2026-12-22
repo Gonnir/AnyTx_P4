@@ -214,7 +214,7 @@ void row_thumb(int i, uint16_t r, uint16_t id, const char* img) {
     bool on = c.mBuf[i] != nullptr;
     if (on) lv_obj_remove_flag(c.mImg[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(c.mImg[i], LV_OBJ_FLAG_HIDDEN);
     int x = on ? 18 + THUMB + 12 : 18;
-    lv_obj_align(c.mT[i], LV_ALIGN_LEFT_MID, x, -10); lv_obj_align(c.mH[i], LV_ALIGN_LEFT_MID, x, 12);
+    lv_obj_align(c.mT[i], LV_ALIGN_LEFT_MID, x, -SY(10)); lv_obj_align(c.mH[i], LV_ALIGN_LEFT_MID, x, SY(12));
     lv_obj_set_width(c.mH[i], on ? 270 - THUMB - 12 : 270);
 }
 void upname(char* d, const char* s) { int k = 0; for (; s[k] && k < LINK_PROFILE_NAME; k++) d[k] = s[k] >= 'a' && s[k] <= 'z' ? (char)(s[k] - 32) : s[k]; d[k] = 0; }
@@ -224,11 +224,11 @@ void profiles_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Input devices", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
+    c.title = make_title(c.page, "Input devices", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
     lv_label_set_long_mode(c.title, LV_LABEL_LONG_DOT); lv_obj_set_width(c.title, 250);
 
     // a bemeneti eszközök
-    c.l0 = make_list(c.page, 50, CONTENT_H - 50);
+    c.l0 = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     lv_obj_t* r = row_card(c.l0, "New input device", "A set of controls, with its own models");
     c.newRadio = pill_button(r, LV_SYMBOL_PLUS "  New", 120, ACC); row_right(c.newRadio);
     lv_obj_add_event_cb(c.newRadio, [](lv_event_t*) { choice_sheet_open("New input device", NEW_RADIO, 3, 0, new_radio_kind, nullptr); }, LV_EVENT_CLICKED, nullptr);
@@ -242,7 +242,7 @@ void profiles_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)
     lv_obj_set_width(n, 452); lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_left(n, 6, 0);
 
     // egy bemeneti eszköz
-    c.l1 = make_list(c.page, 50, CONTENT_H - 50); vis(c.l1, false);
+    c.l1 = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.l1, false);
     c.rInfo = row_card(c.l1, "Input device", ""); lv_obj_set_width(lv_obj_get_child(c.rInfo, 1), 400);
     c.loadRRow = row_card(c.l1, "Use this input device", "Loads it with its last model");
     c.loadR = pill_button(c.loadRRow, LV_SYMBOL_UPLOAD "  Load", 120, ACC); row_right(c.loadR); lv_obj_add_event_cb(c.loadR, load_radio, LV_EVENT_CLICKED, nullptr);
@@ -254,7 +254,7 @@ void profiles_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)
     c.delR = pill_button(r, LV_SYMBOL_TRASH "  Delete", 132, BAD); row_right(c.delR); lv_obj_add_event_cb(c.delR, del_radio, LV_EVENT_CLICKED, nullptr);
 
     // a betöltött bemeneti eszköz modelljei
-    c.lm = make_list(c.page, 50, CONTENT_H - 50); vis(c.lm, false);
+    c.lm = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.lm, false);
     c.devInfo = row_card(c.lm, "Input device", "", &c.devHint); lv_obj_set_width(c.devHint, 400);
     lv_obj_set_style_bg_color(c.devInfo, col(SUBROW), 0);
     c.noDev = row_card(c.lm, "No input device loaded", "Pick one: System > Input device > Input devices");
@@ -274,13 +274,13 @@ void profiles_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)
              [](lv_event_t*) { int o = c.m->lib_off[LIB_MODELS] + LINK_LIB_PAGE; if (o < c.m->lib_total[LIB_MODELS]) list_models((uint16_t)o); });
     c.mEmpty = row_card(c.lm, "No models yet", "Save, or add a new model");
 
-    c.l2 = make_list(c.page, 50, CONTENT_H - 50); vis(c.l2, false);
+    c.l2 = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.l2, false);
     r = row_card(c.l2, "Load model", "Replace the current model", &c.loadMHint);
     c.loadM = pill_button(r, LV_SYMBOL_UPLOAD "  Load", 120, ACC); row_right(c.loadM); lv_obj_add_event_cb(c.loadM, load_model, LV_EVENT_CLICKED, nullptr);
     r = row_card(c.l2, "Rename", "Up to 15 characters");
     c.renM = pill_button(r, LV_SYMBOL_EDIT "  Rename", 132, 0); row_right(c.renM); lv_obj_add_event_cb(c.renM, ren_model, LV_EVENT_CLICKED, nullptr);
     c.picRow = row_card(c.l2, "Picture", "On the home screen");
-    lv_obj_set_height(c.picRow, 76);
+    lv_obj_set_height(c.picRow, SY(76));
     c.picImg = lv_image_create(c.picRow); lv_obj_set_size(c.picImg, PIC, PIC); lv_image_set_inner_align(c.picImg, LV_IMAGE_ALIGN_CENTER);
     lv_obj_align(c.picImg, LV_ALIGN_RIGHT_MID, -214, 0); lv_obj_remove_flag(c.picImg, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(c.picImg, LV_OBJ_FLAG_HIDDEN);
     r = row_card(c.l2, "Delete model", "Remove it from the SD card");

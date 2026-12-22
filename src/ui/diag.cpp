@@ -31,9 +31,9 @@ struct Ctx {
 void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
 Kv kv(lv_obj_t* list, const char* label) {
-    lv_obj_t* r = make_card(list, 0, 0, 464, 40, 12);
+    lv_obj_t* r = make_card(list, 0, 0, 464, SY(40), SY(12));
     lv_obj_t* l = make_label(r, label, F14, MUTED); lv_obj_align(l, LV_ALIGN_LEFT_MID, 16, 0);
-    lv_obj_t* v = make_label(r, "-", F16, TEXT); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT); lv_obj_set_size(v, 250, 20);
+    lv_obj_t* v = make_label(r, "-", F16, TEXT); lv_label_set_long_mode(v, LV_LABEL_LONG_DOT); lv_obj_set_size(v, 250, LH(20));
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_align(v, LV_ALIGN_RIGHT_MID, -16, 0);
     return Kv{ r, v };
 }
@@ -67,46 +67,46 @@ void diag_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) 
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Input info", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
+    c.title = make_title(c.page, "Input info", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
     for (int i = 0; i < TB_N; i++) {
-        lv_obj_t* b = pill_button(c.page, TAB_NAMES[i], 62, 0, 34); lv_obj_set_pos(b, 270 + (i % 4) * 0 + 0, 0);
+        lv_obj_t* b = pill_button(c.page, TAB_NAMES[i], 62, 0, SY(34)); lv_obj_set_pos(b, 270 + (i % 4) * 0 + 0, 0);
         c.tabBtn[i] = b;
     }
     // a fülek a cím mellett: 4 × 48 px
-    for (int i = 0; i < TB_N; i++) { lv_obj_set_size(c.tabBtn[i], 48, 34); lv_obj_set_pos(c.tabBtn[i], 270 + i * 52, 8); lv_obj_add_event_cb(c.tabBtn[i], tab_click, LV_EVENT_CLICKED, (void*)(intptr_t)i); }
-    for (int i = 0; i < TB_N; i++) { c.body[i] = make_list(c.page, 50, CONTENT_H - 50); vis(c.body[i], false); }
+    for (int i = 0; i < TB_N; i++) { lv_obj_set_size(c.tabBtn[i], 48, SY(34)); lv_obj_set_pos(c.tabBtn[i], 270 + i * 52, SY(8)); lv_obj_add_event_cb(c.tabBtn[i], tab_click, LV_EVENT_CLICKED, (void*)(intptr_t)i); }
+    for (int i = 0; i < TB_N; i++) { c.body[i] = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.body[i], false); }
 
     // USB
-    c.verdictCard = make_card(c.body[TB_USB], 0, 0, 464, 52, 14);
-    c.verdictDot = lv_obj_create(c.verdictCard); lv_obj_remove_style_all(c.verdictDot); lv_obj_set_size(c.verdictDot, 14, 14); lv_obj_set_style_radius(c.verdictDot, 7, 0); lv_obj_set_style_bg_opa(c.verdictDot, LV_OPA_COVER, 0); lv_obj_align(c.verdictDot, LV_ALIGN_LEFT_MID, 16, 0);
+    c.verdictCard = make_card(c.body[TB_USB], 0, 0, 464, SY(52), SY(14));
+    c.verdictDot = lv_obj_create(c.verdictCard); lv_obj_remove_style_all(c.verdictDot); lv_obj_set_size(c.verdictDot, SY(14), SY(14)); lv_obj_set_style_radius(c.verdictDot, 7, 0); lv_obj_set_style_bg_opa(c.verdictDot, LV_OPA_COVER, 0); lv_obj_align(c.verdictDot, LV_ALIGN_LEFT_MID, 16, 0);
     c.verdict = make_label(c.verdictCard, "Waiting for data...", F14, TEXT); lv_label_set_long_mode(c.verdict, LV_LABEL_LONG_WRAP); lv_obj_set_width(c.verdict, 410); lv_obj_align(c.verdict, LV_ALIGN_LEFT_MID, 40, 0);
     static const char* const U[Ctx::NU] = { "Device (VID:PID)", "USB mounts", "HID / CDC mounts", "Descriptor length", "Axes / buttons found", "Reports received", "XInput reports", "Last report length", "Report age", "Decoded ok / failed", "Transfer errors", "USB task stalls", "HID recoveries", "Aborted transfers", "XInput endpoints", "Raw mode", "Report ID / PlayStation" };
     for (int i = 0; i < Ctx::NU; i++) c.usb[i] = kv(c.body[TB_USB], U[i]);
     // Raw
-    lv_obj_t* rc = make_card(c.body[TB_RAW], 0, 0, 464, 120, 16);
-    lv_obj_t* h = make_label(rc, "Last input report", F14, MUTED); lv_obj_set_pos(h, 16, 10);
-    c.hex1 = make_label(rc, "", F24, ACC); lv_obj_set_pos(c.hex1, 16, 36);
-    c.hex2 = make_label(rc, "", F24, ACC); lv_obj_set_pos(c.hex2, 16, 72);
+    lv_obj_t* rc = make_card(c.body[TB_RAW], 0, 0, 464, SY(120), SY(16));
+    lv_obj_t* h = make_label(rc, "Last input report", F14, MUTED); lv_obj_set_pos(h, 16, SY(10));
+    c.hex1 = make_label(rc, "", F24, ACC); lv_obj_set_pos(c.hex1, 16, SY(36));
+    c.hex2 = make_label(rc, "", F24, ACC); lv_obj_set_pos(c.hex2, 16, SY(72));
     c.rawInfo = make_label(c.body[TB_RAW], "Decode an unknown controller by hand: move one control at a time and watch which byte changes.", F12, MUTED);
     lv_label_set_long_mode(c.rawInfo, LV_LABEL_LONG_WRAP); lv_obj_set_width(c.rawInfo, 450);
     // Axes + gombok
     for (int i = 0; i < LINK_MAX_AXES; i++) {
-        lv_obj_t* r = make_card(c.body[TB_AXES], 0, 0, 464, 36, 12); c.axRow[i] = r;
+        lv_obj_t* r = make_card(c.body[TB_AXES], 0, 0, 464, SY(36), SY(12)); c.axRow[i] = r;
         char t[8]; snprintf(t, sizeof t, "A%d", i + 1); lv_obj_t* l = make_label(r, t, F14, MUTED); lv_obj_align(l, LV_ALIGN_LEFT_MID, 14, 0);
-        lv_obj_t* b = lv_bar_create(r); lv_obj_set_size(b, 270, 10); lv_obj_align(b, LV_ALIGN_LEFT_MID, 56, 0); lv_bar_set_range(b, -100, 100); lv_bar_set_mode(b, LV_BAR_MODE_SYMMETRICAL);
+        lv_obj_t* b = lv_bar_create(r); lv_obj_set_size(b, 270, SY(10)); lv_obj_align(b, LV_ALIGN_LEFT_MID, 56, 0); lv_bar_set_range(b, -100, 100); lv_bar_set_mode(b, LV_BAR_MODE_SYMMETRICAL);
         lv_obj_set_style_bg_color(b, col(WELL), 0); lv_obj_set_style_bg_color(b, col(ACC), LV_PART_INDICATOR); lv_obj_set_style_radius(b, R(5), 0); lv_obj_set_style_radius(b, R(5), LV_PART_INDICATOR);
         c.axBar[i] = b;
         c.axVal[i] = make_label(r, "0", F14, TEXT); lv_obj_set_width(c.axVal[i], 90); lv_obj_set_style_text_align(c.axVal[i], LV_TEXT_ALIGN_RIGHT, 0); lv_obj_align(c.axVal[i], LV_ALIGN_RIGHT_MID, -14, 0);
     }
-    lv_obj_t* bc = make_card(c.body[TB_AXES], 0, 0, 464, 100, 14);
-    c.btnCap = make_label(bc, "Buttons", F14, MUTED); lv_obj_set_pos(c.btnCap, 16, 8);
+    lv_obj_t* bc = make_card(c.body[TB_AXES], 0, 0, 464, SY(100), SY(14));
+    c.btnCap = make_label(bc, "Buttons", F14, MUTED); lv_obj_set_pos(c.btnCap, 16, SY(8));
     for (int i = 0; i < 32; i++) {
-        lv_obj_t* d = lv_obj_create(bc); lv_obj_remove_style_all(d); lv_obj_set_size(d, 20, 20); lv_obj_set_pos(d, 14 + (i % 16) * 27, 32 + (i / 16) * 30);
+        lv_obj_t* d = lv_obj_create(bc); lv_obj_remove_style_all(d); lv_obj_set_size(d, SY(20), SY(20)); lv_obj_set_pos(d, 14 + (i % 16) * 27, SY(32) + (i / 16) * SY(30));
         lv_obj_set_style_radius(d, R(10), 0); lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(d, col(WELL), 0); lv_obj_set_style_border_width(d, 1, 0); lv_obj_set_style_border_color(d, col(LINE), 0);
         c.btnDot[i] = d;
     }
     // Link (CRSF)
-    c.lkVerdict = make_card(c.body[TB_LINK], 0, 0, 464, 52, 14);
+    c.lkVerdict = make_card(c.body[TB_LINK], 0, 0, 464, SY(52), SY(14));
     c.lk[7].val = make_label(c.lkVerdict, "", F14, TEXT); lv_label_set_long_mode(c.lk[7].val, LV_LABEL_LONG_WRAP); lv_obj_set_width(c.lk[7].val, 430); lv_obj_align(c.lk[7].val, LV_ALIGN_LEFT_MID, 16, 0);
     static const char* const L[7] = { "Module", "Echo verified", "Frames synced", "Receive polarity", "Bytes received", "Good frames", "Bad frames" };
     for (int i = 0; i < 7; i++) c.lk[i] = kv(c.body[TB_LINK], L[i]);

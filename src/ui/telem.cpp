@@ -74,11 +74,11 @@ void telem_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     }
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Telemetry", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
+    c.title = make_title(c.page, "Telemetry", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
 
     // főoldal: élő értékek + riasztások
-    c.main = make_list(c.page, 50, CONTENT_H - 50);
-    auto sec = [&](const char* t) { lv_obj_t* l = make_title(c.main, t, F14, ACC); lv_obj_set_style_pad_top(l, 10, 0); lv_obj_set_style_pad_left(l, 6, 0); };
+    c.main = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
+    auto sec = [&](const char* t) { lv_obj_t* l = make_title(c.main, t, F14, ACC); lv_obj_set_style_pad_top(l, SY(10), 0); lv_obj_set_style_pad_left(l, 6, 0); };
     sec("Sensors");
     c.none = make_label(c.main, "No telemetry yet. It comes from the receiver through the ELRS module: a flight controller, "
                                 "or a receiver with a voltage sensor.", F14, MUTED);
@@ -104,7 +104,7 @@ void telem_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
       lv_obj_set_width(n, 452); lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_left(n, 6, 0); }
 
     // riasztás-szerkesztő
-    c.edit = make_list(c.page, 50, CONTENT_H - 50); vis(c.edit, false);
+    c.edit = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.edit, false);
     lv_obj_t* r = row_card(c.edit, "Sensor", "What to watch");
     c.sensF = choice_field_create(r, "Alarm sensor", g_numOpts, g_numN, 0, [](int i, void*) {
         uint8_t s = g_numSens[i];

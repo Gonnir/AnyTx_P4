@@ -60,18 +60,18 @@ void cancel_click(lv_event_t*) { close_pick(); }
 
 void add_row(int track, const char* num, const char* name, bool isCur, bool playable) {
     lv_obj_t* b = lv_obj_create(p.list); lv_obj_remove_style_all(b);
-    lv_obj_set_size(b, 452, 50); lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(b, LV_OBJ_FLAG_SCROLL_CHAIN);
+    lv_obj_set_size(b, 452, SY(50)); lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(b, LV_OBJ_FLAG_SCROLL_CHAIN);
     lv_obj_set_style_radius(b, R(14), 0); lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(b, col(isCur ? SEL : CARD2), 0); lv_obj_set_style_bg_grad_color(b, col(isCur ? SEL : CARD2), 0);
     lv_obj_set_style_border_width(b, isCur ? 2 : 1, 0); lv_obj_set_style_border_color(b, col(isCur ? ACC : LINE), 0);
     make_pressable(b, ACC2);
     lv_obj_t* l1 = make_label(b, num, F16, ACC); lv_obj_align(l1, LV_ALIGN_LEFT_MID, 16, 0);
-    lv_obj_t* l2 = make_label(b, name, F16, TEXT); lv_label_set_long_mode(l2, LV_LABEL_LONG_DOT); lv_obj_set_size(l2, 270, 20); lv_obj_align(l2, LV_ALIGN_LEFT_MID, 70, 0);
+    lv_obj_t* l2 = make_label(b, name, F16, TEXT); lv_label_set_long_mode(l2, LV_LABEL_LONG_DOT); lv_obj_set_size(l2, 270, LH(20)); lv_obj_align(l2, LV_ALIGN_LEFT_MID, 70, 0);
     if (isCur) { lv_obj_t* ck = make_label(b, LV_SYMBOL_OK, F16, ACC); lv_obj_align(ck, LV_ALIGN_RIGHT_MID, -70, 0); }
     lv_obj_add_event_cb(b, item_click, LV_EVENT_CLICKED, (void*)(intptr_t)track);
     p.item[p.rows] = b; p.itemTrack[p.rows] = track; p.prev[p.rows] = nullptr;
     if (playable) {
-        lv_obj_t* pb = pill_button(b, LV_SYMBOL_PLAY, 52, 0, 38); lv_obj_align(pb, LV_ALIGN_RIGHT_MID, -6, 0);
+        lv_obj_t* pb = pill_button(b, LV_SYMBOL_PLAY, 52, 0, SY(38)); lv_obj_align(pb, LV_ALIGN_RIGHT_MID, -6, 0);
         lv_obj_add_event_cb(pb, prev_click, LV_EVENT_CLICKED, (void*)(intptr_t)track); p.prev[p.rows] = pb;
     }
     p.rows++;
@@ -147,21 +147,21 @@ void soundpick_open(const char* title, uint16_t cur, SoundPickCb cb, void* user)
     lv_obj_set_style_bg_opa(bd, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(bd, col(SCRIMS), 0);
     lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE); p.backdrop = bd;
 
-    lv_obj_t* t = make_label(bd, p.title, F20, TEXT); lv_obj_set_pos(t, 16, 12); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_width(t, 260);
-    p.cancel = pill_button(bd, "Cancel", 100, 0, 40); lv_obj_set_pos(p.cancel, 364, 6); lv_obj_add_event_cb(p.cancel, cancel_click, LV_EVENT_CLICKED, nullptr); lv_obj_add_flag(p.cancel, LV_OBJ_FLAG_USER_2);
-    lv_obj_t* nb = pill_button(bd, "123", 72, 0, 40); lv_obj_set_pos(nb, 284, 6); lv_obj_add_event_cb(nb, num_click, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t* t = make_label(bd, p.title, F20, TEXT); lv_obj_set_pos(t, 16, SY(12)); lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_width(t, 260);
+    p.cancel = pill_button(bd, "Cancel", 100, 0, SY(40)); lv_obj_set_pos(p.cancel, 364, SY(6)); lv_obj_add_event_cb(p.cancel, cancel_click, LV_EVENT_CLICKED, nullptr); lv_obj_add_flag(p.cancel, LV_OBJ_FLAG_USER_2);
+    lv_obj_t* nb = pill_button(bd, "123", 72, 0, SY(40)); lv_obj_set_pos(nb, 284, SY(6)); lv_obj_add_event_cb(nb, num_click, LV_EVENT_CLICKED, nullptr);
 
-    p.searchBox = make_card(bd, 10, 54, 460, 44, 22);
+    p.searchBox = make_card(bd, 10, SY(54), 460, SY(44), SY(22));
     lv_obj_set_style_bg_color(p.searchBox, col(WELL), 0); lv_obj_set_style_bg_grad_color(p.searchBox, col(WELL), 0);
     lv_obj_set_style_border_width(p.searchBox, 2, 0); lv_obj_set_style_border_color(p.searchBox, col(ACC), 0); lv_obj_set_style_border_opa(p.searchBox, LV_OPA_60, 0);
     make_pressable(p.searchBox, PRESS2); lv_obj_add_event_cb(p.searchBox, search_click, LV_EVENT_CLICKED, nullptr);
     lv_obj_t* mag = make_label(p.searchBox, LV_SYMBOL_EDIT, F16, ACC); lv_obj_align(mag, LV_ALIGN_LEFT_MID, 8, 0);
-    p.searchLbl = make_label(p.searchBox, "", F16, MUTED); lv_obj_align(p.searchLbl, LV_ALIGN_LEFT_MID, 40, 0); lv_label_set_long_mode(p.searchLbl, LV_LABEL_LONG_DOT); lv_obj_set_size(p.searchLbl, 330, 20);
-    p.clearBtn = pill_button(p.searchBox, LV_SYMBOL_CLOSE, 44, 0, 34); lv_obj_align(p.clearBtn, LV_ALIGN_RIGHT_MID, -4, 0); lv_obj_add_event_cb(p.clearBtn, clear_click, LV_EVENT_CLICKED, nullptr);
+    p.searchLbl = make_label(p.searchBox, "", F16, MUTED); lv_obj_align(p.searchLbl, LV_ALIGN_LEFT_MID, 40, 0); lv_label_set_long_mode(p.searchLbl, LV_LABEL_LONG_DOT); lv_obj_set_size(p.searchLbl, 330, LH(20));
+    p.clearBtn = pill_button(p.searchBox, LV_SYMBOL_CLOSE, 44, 0, SY(34)); lv_obj_align(p.clearBtn, LV_ALIGN_RIGHT_MID, -4, 0); lv_obj_add_event_cb(p.clearBtn, clear_click, LV_EVENT_CLICKED, nullptr);
 
-    p.info = make_label(bd, "", F12, MUTED); lv_obj_set_pos(p.info, 18, 103); lv_obj_set_size(p.info, 440, 16); lv_label_set_long_mode(p.info, LV_LABEL_LONG_DOT);
-    p.list = lv_obj_create(bd); lv_obj_remove_style_all(p.list); lv_obj_set_pos(p.list, 10, 122); lv_obj_set_size(p.list, 460, SCR_H - 122 - 12);
-    lv_obj_set_flex_flow(p.list, LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_row(p.list, 6, 0); scroll_style(p.list);
+    p.info = make_label(bd, "", F12, MUTED); lv_obj_set_pos(p.info, 18, SY(103)); lv_obj_set_size(p.info, 440, LH(16)); lv_label_set_long_mode(p.info, LV_LABEL_LONG_DOT);
+    p.list = lv_obj_create(bd); lv_obj_remove_style_all(p.list); lv_obj_set_pos(p.list, 10, SY(122)); lv_obj_set_size(p.list, 460, SCR_H - SY(122) - SY(12));
+    lv_obj_set_flex_flow(p.list, LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_row(p.list, SY(6), 0); scroll_style(p.list);
     rebuild();
     // az éppen kiválasztott sort a látható részre görgetjük
     for (int i = 0; i < p.rows; i++) if (p.itemTrack[i] == (int)p.cur && p.cur) { lv_obj_scroll_to_view(p.item[i], LV_ANIM_OFF); break; }
@@ -181,7 +181,7 @@ lv_obj_t* sound_field_create(lv_obj_t* parent, const char* title, uint16_t cur, 
     FState* s = new FState{}; snprintf(s->title, sizeof s->title, "%s", title); s->cb = cb; s->user = user; s->track = cur;
     lv_obj_t* box = well_create(parent); s->box = box;
     lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE); make_pressable(box, PRESS2);
-    s->lbl = make_label(box, "", F14, TEXT); lv_label_set_long_mode(s->lbl, LV_LABEL_LONG_DOT); lv_obj_set_size(s->lbl, 160, 18); lv_obj_align(s->lbl, LV_ALIGN_LEFT_MID, 18, 0);
+    s->lbl = make_label(box, "", F14, TEXT); lv_label_set_long_mode(s->lbl, LV_LABEL_LONG_DOT); lv_obj_set_size(s->lbl, 160, LH(18)); lv_obj_align(s->lbl, LV_ALIGN_LEFT_MID, 18, 0);
     lv_obj_t* ar = make_label(box, LV_SYMBOL_DOWN, F14, ACC); lv_obj_align(ar, LV_ALIGN_RIGHT_MID, -18, 0);
     fs_render(s);
     lv_obj_add_event_cb(box, fs_click, LV_EVENT_CLICKED, s);
