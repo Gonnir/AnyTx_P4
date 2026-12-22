@@ -42,11 +42,13 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
 - Javítva: a gáz-ellenőrzés USB-vezérlő nélkül, csak panel-potikkal sosem oldott fel (`g_thr_ok`).
 - **1. fázis, RP2040 I/O-bővítő: kész (2026-12-22)**, link v17. A felhasználó lapja **Waveshare RP2040-Zero**: GP0 TX, GP2-15 gombok,
   GP26-29 potméterek, GP16 LED. Firmware: `rp2040_io/` (`pio run -d rp2040_io`, arduino-mbed), protokoll: `shared/iox.h`, vétel:
-  `src/engine/iox_link.h`. Források: PAXIS 11..14 (a panel-helyek végén, `AppConfig.iox[]`), PBTN 7..20, trimkód 0x57..0x64. Az AUX-UART-on
-  jön (S3: IO16, P4: IO31), ezért SBUS / ELRS repeater / Pot-Btn UART módban ki van kapcsolva. Kiesésnél a modell failsafe-be megy, ha
+  `src/engine/iox_link.h`. Források: PAXIS 11..14 (a panel-helyek végén, `AppConfig.iox[]`), PBTN 7..20, trimkód 0x57..0x64. Az S3-on
+  az F1 csatlakozón, a napló UART0-jának vevőjén jön (IO44; IO43 = napló ki -> GP1), a P4-en az AUX-UART-on (IO31), ezért ott SBUS /
+  ELRS repeater / Pot-Btn UART módban ki van kapcsolva (`hal_iox_port()`, `BOARD_IOX_UART0`). Kiesésnél a modell failsafe-be megy, ha
   használja (`iox_lost`). A régi Pot/Btn UART mód megmaradt. A választók és a menü csak a lapon létező lábakat mutatják (`pio_src_*`).
   A Zero önmagában kipróbálva (USB-n olvasva, a szabad ADC-lábak zaja +-2 / 32760). Újraégetés gomb nélkül: 1200 baudos nyitás, majd az .uf2
-  másolása. **Nyitott: a Zero és az S3 összekötve még nincs kipróbálva**, valódi gombbal / potméterrel sem.
+  másolása. **Az S3-mal összekötve is megy** (200 keret/mp, 3600-ból 0 hibás; a napló 2 mp-enként:
+  `expander: ...`). Nyitott: valódi gomb / potméter, és a kábel kihúzása menet közben.
 - Következő az 1. fázisból: CRSF, AUX (SBUS) és PPM az S3-vason; a szabad memória a System › Device oldalra.
 
 ## Gyakorlati parancsok
@@ -100,7 +102,7 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
 7. Memória: az S3 512 KB belső SRAM-ja volt a régi kétchipes megoldás oka. A memória-keret minden fázis kapuja (lent).
 8. Tároló: a Gonnir/AnyTx_P4 alakul át kétlapossá (az átnevezést AnyTx-re kérdezd meg, ne te tedd). Egy s3 ágon dolgozz, minden
    fázis végén beolvasztva a main-be; az AnyTx_S3-hoz ne nyúlj, az a kétchipes változat archívuma.
-9. Lábkiosztás az S3-on: CRSF IO17/IO18 (P3/P4 csatlakozó), RP2040-link IO15/IO16, AUX (SBUS / PPM be) IO14, a panel saját
+9. Lábkiosztás az S3-on: CRSF IO17/IO18 (P3/P4 csatlakozó), RP2040-link IO44 (F1 csatlakozó, UART0 RX; a felhasználó kérése 2026-12-22, IO15/IO16 szabad), AUX (SBUS / PPM be) IO14, a panel saját
    gombjai és potjai IO6, IO7, IO9 (ADC1). A PPM kimenet a CRSF-lábon, mint a P4-en. Mind a src/hw/s3/board_pins.h-ban.
 
 ## Memória-szabályok

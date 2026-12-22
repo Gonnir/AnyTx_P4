@@ -106,12 +106,13 @@ Egy **Waveshare RP2040-Zero** a saját firmware-jével (`rp2040_io/`), mindkét 
 
 | RP2040-Zero | Hova |
 |---|---|
-| **GP0** (TX) | S3: **IO16** (P2 csatlakozó, 5. pólus); P4: **IO31** (JP1) |
+| **GP0** (TX) | S3: **RXD = IO44** (F1 csatlakozó, a USB-C mellett); P4: **IO31** (JP1) |
 | GND | GND (közös) |
 | 5V | 5 V. Ha a Zero a saját USB-jéről kap tápot, ezt **ne** kösd be, csak a GND-t és a GP0-t |
 | GP2 … GP15 | 14 gomb vagy kapcsoló, a másik érintkező GND-re (belső felhúzó, ellenállás nem kell) |
 | GP26 … GP29 | 4 potméter csúszkája; a két vége a Zero **3V3** és GND lábára (5 V-ra soha) |
-| GP16, GP1 | foglalt (a lap LED-je, illetve tartalék RX) |
+| GP1 (RX) | nem kell; az S3 **TXD**-jére (IO43) köthető, ott a soros napló megy, a bővítő nem olvassa |
+| GP16 | foglalt: a lap LED-je |
 
 - Firmware: a BOOT gombot nyomva tartva dugd be a Zerót, majd másold a `bin/anytx_io_expander_rp2040_zero.uf2` fájlt az
   `RPI-RP2` meghajtóra. Fordítás: `pio run -d rp2040_io`.
@@ -119,7 +120,8 @@ Egy **Waveshare RP2040-Zero** a saját firmware-jével (`rp2040_io/`), mindkét 
 - Beállítás: **System › Input device › Panel I/O**, a lista alján *RP2040 I/O expander*: állapot, a lenyomott gombok, és a négy
   potméter (Pot / axis, kalibrálás). A gombok maguktól élnek. A forrásválasztókban *Exp GP2…GP15* és *Exp GP26…GP29* a nevük;
   a betanító varázsló is felismeri őket (a potmétert előbb *Pot / axis*-ra kell állítani). A *Use in this model* itt is kell.
-- A soros bemeneten osztozik az SBUS, az ELRS repeater és a régi Pot/Btn UART móddal: ezeknél a bővítő ki van kapcsolva.
+- A P4-en a soros bemeneten osztozik az SBUS, az ELRS repeater és a régi Pot/Btn UART móddal: ezeknél a bővítő ki van kapcsolva.
+  Az S3-on saját vevője van, bármelyik bemeneti mód mellett él.
 - **Kiesés:** ha a bővítő 250 ms-ig nem küld, és a modell bemenete vagy keverősora használja, minden csatorna a failsafe-értékére áll
   (Hold vagy Fixed), így egy rá kötött gáz nem ugrik középre. 3 mp-nél hosszabb kiesés után az indulási gázellenőrzés újra él.
 - Protokoll: 115200 8N1, 5 ms-onként 18 bájt, CRC16 (`shared/iox.h`). Pergésmentesítés: 15 ms, a motorban.

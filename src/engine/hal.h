@@ -39,6 +39,7 @@ struct AuxPort {
 
 CrsfPort& hal_crsf_port();
 AuxPort&  hal_aux_port();
+AuxPort&  hal_iox_port();      // az RP2040 I/O-bővítő bemenete; ha ugyanaz, mint az AUX, a kettő kizárja egymást
 
 // ── PPM bemenet: felfutó él megszakítás, a ppm_isr()-t hívja ──────────────────────
 void hal_ppm_in_begin(int pin, void (*isr)());

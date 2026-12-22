@@ -1,6 +1,6 @@
 #pragma once
-// Az RP2040-es I/O-bővítő vétele (shared/iox.h). Az AUX-UART-on jön, ezért csak akkor él, ha azt a bemeneti mód nem használja
-// (SBUS / CRSF-vevő / Pot-Btn UART). A lábát a HAL adja (PIN_IOX_RX). Kiesés után LOST_MS-ig az utolsó állapot marad.
+// Az RP2040-es I/O-bővítő vétele (shared/iox.h). A portját a HAL adja (hal_iox_port): az S3-on
+// saját, a P4-en az AUX-UART, ezért ott csak akkor él, ha azt a bemeneti mód nem használja (SBUS / CRSF-vevő / Pot-Btn UART). Kiesés után LOST_MS-ig az utolsó állapot marad.
 #include "hal.h"
 #include "iox.h"
 
@@ -17,6 +17,9 @@ public:
         if (_st == IOX_OK && now - _last > LOST_MS) { _st = IOX_SEARCHING; _s = IoxState{}; }
     }
     uint8_t  status()  const { return _st; }
+    uint32_t frames()  const { return _ps.good; }
+    uint32_t errors()  const { return _ps.bad; }          // hibás CRC
+    const IoxState& state() const { return _s; }
     bool     ok()      const { return _st == IOX_OK; }
     uint16_t buttons() const { return ok() ? _s.buttons : 0; }
     int      adc(uint8_t i) const { return ok() && i < IOX_ADCS ? _s.adc[i] : -1; }

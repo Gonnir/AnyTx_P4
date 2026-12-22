@@ -106,7 +106,18 @@ private:
     bool _inst = false;
 };
 
+// Az RP2040 I/O-bővítő a napló UART0-jának vevőjén (BOARD_IOX_UART0). A meghajtót a Log.begin() telepíti; itt közvetlenül az IDF-et
+// hívjuk, mert a Serial0 közös zárja egy naplósor írása alatt feltartaná a motort. A sebesség közös: IOX_BAUD = a naplóé.
+class IoxUart0 : public AuxPort {
+public:
+    void begin(uint32_t, AuxFormat) override { gpio_set_pull_mode((gpio_num_t)PIN_IOX_RX, GPIO_PULLUP_ONLY); uart_set_rx_timeout(UART_NUM_0, 3); uart_flush_input(UART_NUM_0); }
+    void end() override {}
+    int available() override { size_t n = 0; uart_get_buffered_data_len(UART_NUM_0, &n); return (int)n; }
+    int read() override { uint8_t b; return uart_read_bytes(UART_NUM_0, &b, 1, 0) == 1 ? b : -1; }
+};
+
 CrsfPortEsp g_crsf_port;
+IoxUart0    g_iox_uart0;
 AuxPortEsp  g_aux_port;
 portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -129,6 +140,7 @@ __NOINIT_ATTR uint32_t g_noinit[4];
 
 CrsfPort& hal_crsf_port() { return g_crsf_port; }
 AuxPort&  hal_aux_port()  { return g_aux_port; }
+AuxPort&  hal_iox_port()  { if (BOARD_IOX_UART0) return g_iox_uart0; return g_aux_port; }
 
 void hal_ppm_in_begin(int pin, void (*isr)()) {
     pinMode(pin, INPUT_PULLUP);

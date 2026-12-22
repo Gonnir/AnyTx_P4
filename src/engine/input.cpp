@@ -62,7 +62,8 @@ void InputManager::begin(DeviceMode mode) {
             _aux = nullptr;
             break;
     }
-    _iox.begin(_aux ? nullptr : &port);              // a szabad AUX-UART-on az RP2040 I/O-bővítőt várjuk
+    AuxPort& xp = hal_iox_port();                    // az RP2040 I/O-bővítő, ha a portját nem a bemeneti mód használja
+    _iox.begin(_aux == &xp ? nullptr : &xp);
 }
 
 // ─── CALIBRATION ─────────────────────────────────────────────────────────────

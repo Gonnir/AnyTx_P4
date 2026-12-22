@@ -24,12 +24,7 @@
 #ifndef PIN_PPM_IN
 #define PIN_PPM_IN      14    // PPM bemenet: közös az AUX-szal (a bemeneti mód dönti el, melyik él)
 #endif
-#ifndef PIN_IOX_RX
-#define PIN_IOX_RX      16    // az RP2040 I/O-bővítő felől
-#endif
-#ifndef PIN_IOX_TX
-#define PIN_IOX_TX      15    // az RP2040 I/O-bővítő felé
-#endif
+#define PIN_IOX_RX      44    // az RP2040 I/O-bővítő (GP0) felől: az F1 csatlakozó RXD lába, a napló UART0-jának szabad vevője
 #ifndef PIN_LED
 #define PIN_LED         -1    // nincs státusz-LED
 #endif
@@ -39,10 +34,11 @@
 #define BOARD_PANEL_TITLE "Board pins"
 #define BOARD_PANEL_EITHER "IO6, IO7, IO9"  // ezek lehetnek gombok és potméterek is
 #define BOARD_ADS_TITLE   "ADS1115 (I2C: SDA IO4 / SCL IO8)"
-#define BOARD_IOX_WIRE    "GP0 to IO16"     // az RP2040-bővítő jelvezetéke
+#define BOARD_IOX_WIRE    "GP0 to RXD (F1)"    // az RP2040-bővítő jelvezetéke
 #define BOARD_USB_SERIAL  "ANYTX-S3"        // a USB-joystick sorozatszáma
 #define BOARD_USB_PORT    "the USB-C port"
 #define BOARD_USB_SHARED  1                 // egyetlen USB-C: vezérlő VAGY PC (napló, feltöltés, joystick)
+#define BOARD_IOX_UART0   1                 // a bővítő a napló UART0-jának vevőjén jön: nem osztozik az AUX-szal
 #define BOARD_LOG_UART0   1                 // a napló az UART0-n is megy (F1 csatlakozó: IO43 TX, IO44 RX)
 #define BOARD_BOOT_PIN    0                 // BOOT gomb: közvetlenül bekapcsolás után nyomva a port a PC-é marad
 

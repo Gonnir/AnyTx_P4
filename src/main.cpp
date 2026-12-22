@@ -8,6 +8,7 @@
 //  A motor a UI nélkül is teljes értékűen működik (ahogy az RP2040 a panel nélkül).
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "hw/log.h"
+#include "engine/iox_link.h"
 #include <Arduino.h>
 #include "hw/i2c_bus.h"
 #include "ui/fx.h"
@@ -207,6 +208,9 @@ static void ui_task(void*) {
                 Log.printf("mem: internal %u (min %u), PSRAM %u (min %u)\n",
                               (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                               (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
+                const IoxLink& x = engine_iox();
+                if (x.frames()) Log.printf("expander: %s, %u frames, %u bad, buttons %04X, pots %u %u %u %u\n", x.ok() ? "ok" : "LOST", (unsigned)x.frames(), (unsigned)x.errors(),
+                                           x.state().buttons, x.state().adc[0], x.state().adc[1], x.state().adc[2], x.state().adc[3]);
             }
         }
         { static uint8_t hl = 0; if (hl < 3 && now > 5000u + hl * 10000u) { hl++; heap_log("running"); } }   // 5, 15, 25 s

@@ -44,6 +44,7 @@
 #define BOARD_USB_SERIAL  "ANYTX-P4"        // a USB-joystick sorozatszáma
 #define BOARD_USB_PORT    "the high-speed USB-C port"
 #define BOARD_USB_SHARED  0                 // a vezérlő / joystick portja külön van a feltöltés és a napló portjától
+#define BOARD_IOX_UART0   0                 // a bővítő az AUX-UART-on jön
 #define BOARD_LOG_UART0   0
 #define BOARD_BOOT_PIN    -1                // a feltöltés a másik porton mindig megy, nem kell PC-módba kényszeríteni
 

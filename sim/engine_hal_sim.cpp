@@ -154,7 +154,7 @@ struct SimAux : AuxPort {
     int read() override { if (q.empty()) return -1; uint8_t b = q.front(); q.pop_front(); return b; }
 };
 
-SimCrsfPort g_port; SimAux g_aux;
+SimCrsfPort g_port; SimAux g_aux, g_iox_own;
 uint32_t g_noinit[4];
 uint32_t g_beat = 0;
 std::string g_root;
@@ -162,6 +162,7 @@ std::string g_root;
 
 CrsfPort& hal_crsf_port() { return g_port; }
 AuxPort&  hal_aux_port()  { return g_aux; }
+AuxPort&  hal_iox_port()  { return BOARD_IOX_UART0 ? g_iox_own : g_aux; }
 void hal_ppm_in_begin(int, void (*)()) {}
 void hal_ppm_timer_start(uint32_t, uint32_t (*)(void*), void*) {}
 void hal_ppm_timer_stop() {}

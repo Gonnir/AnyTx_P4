@@ -14,6 +14,7 @@ uint32_t sim_ms = 1000, sim_us_extra = 0;
 UsbDiag g_diag;
 struct NullAux : AuxPort { int available() override { return 0; } int read() override { return -1; } void begin(uint32_t, AuxFormat) override {} void end() override {} };
 AuxPort& hal_aux_port() { static NullAux a; return a; }
+AuxPort& hal_iox_port() { return hal_aux_port(); }
 void hal_crit_enter() {} void hal_crit_exit() {} void hal_crit_enter_isr() {} void hal_crit_exit_isr() {}
 uint8_t crsfCRC8(const uint8_t*, uint8_t) { return 0; }
 static int fails = 0, checks = 0;

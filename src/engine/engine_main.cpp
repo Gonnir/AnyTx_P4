@@ -211,6 +211,8 @@ static bool usesExpander(const ModelData& md) {
     return false;
 }
 
+const IoxLink& engine_iox() { return g_input.iox(); }
+
 void engine_loop() {
     if (usbAlive()) hal_wdt_feed();
     g_diag.core1_beat = usbh_heartbeat();
