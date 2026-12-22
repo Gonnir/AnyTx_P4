@@ -349,7 +349,7 @@ static void build_settings(lv_obj_t* parent) {
 
     // ════ MODEL fül: minden, ami a modellel / profillal együtt mentődik ════
     sec("Active model");
-    r = open_row("Models", "Radios and models on the SD card", &s.profBtn, open_profiles);
+    r = open_row("Models", "Input devices and models on the SD card", &s.profBtn, open_profiles);
     s.modelHint = lv_obj_get_child(r, 1);                                         // a sor alcíme: az aktív rádió / modell
     lv_obj_set_width(s.modelHint, 290); lv_label_set_long_mode(s.modelHint, LV_LABEL_LONG_DOT);
     open_row("Setup wizard", "Plane, car or boat in a few steps", &s.wizBtn, open_wizard, "Start  " LV_SYMBOL_RIGHT);
@@ -410,15 +410,15 @@ static void build_settings(lv_obj_t* parent) {
         s.wifiBtn = pill_button(s.wifiRow, "Open  " LV_SYMBOL_RIGHT, 112, ACC); right(s.wifiBtn);
         lv_obj_add_event_cb(s.wifiBtn, [](lv_event_t*) { open_wireless(); }, LV_EVENT_CLICKED, nullptr);
     }
-    sec("Radio (input profile)");
+    sec("Input device");
     open_row("Controls", "Teach sticks, pots, buttons and trims", &s.ctlBtn, open_controls);
     open_row("Calibration", "Range, centre, deadband", &s.calBtn, open_cal);
-    r = add("Panel buttons and pots", "Use the JP1 pins with this radio");       // a rádióé (System > Panel I/O)
+    r = add("Panel buttons and pots", "Use the JP1 pins with this input device");       // a rádióé (System > Panel I/O)
     s.pioUse = switch_create(r, false, [](bool on, void*) { WireProfileMeta pm = g.m->prof; pm.panel_io = on ? 1 : 0; g.link->setProfileMeta(pm); }, nullptr);
     lv_obj_align(s.pioUse, LV_ALIGN_RIGHT_MID, -14, 0);
     open_row("Panel I/O", "Buttons and pots wired to JP1", &s.pioBtn, open_pio);
-    r = add("Input device", "Source of the stick data");
-    s.mode = choice_field_create(r, "Input device", MODE_OPTS, 5, 0, mode_changed, nullptr); right(s.mode);
+    r = add("Input type", "USB, SBUS, PPM, CRSF or UART");
+    s.mode = choice_field_create(r, "Input type", MODE_OPTS, 5, 0, mode_changed, nullptr); right(s.mode);
     s.usbRow = sub_row(list, "USB options", "Pad port, raw HID, stall recovery", g.subUsb, nullptr, &s.usbOpen);          // csak USB-kontrollernél
     sec("Sound and alerts");
     r = open_row("Sound setup", "", &s.sndBtn, open_sound);                     // a hang a készüléké (nem profilonként)
@@ -621,7 +621,7 @@ static void refresh_settings() {
     if (s.modelHint) {
         const Model& m = *g.m;
         if (m.have_slow && m.slow.radio) snprintf(t, sizeof t, "%s  /  %s", m.slow.radio_name, m.slow.model ? m.slow.prof_name : "(model not saved)");
-        else snprintf(t, sizeof t, "Not saved yet  -  radios and models on the SD card");
+        else snprintf(t, sizeof t, "Not saved yet  -  input devices and models on the SD card");
         set_text_if_changed(s.modelHint, t);
     }
 }

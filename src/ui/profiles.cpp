@@ -14,7 +14,7 @@ namespace ui {
 //   1. szint: egy rádió: betöltés, átnevezés, USB-kötés, törlés, új modell, a modelljei
 //   2. szint: egy modell: betöltés, átnevezés, törlés
 namespace {
-const char* const NEW_RADIO[] = { "Built-in controls (no USB device)", "Bound to the connected USB device", "Copy of the current radio" };
+const char* const NEW_RADIO[] = { "Built-in controls (no USB device)", "Bound to the connected USB device", "Copy of the current input device" };
 const char* const NEW_MODEL[] = { "Empty model (defaults)", "Copy of the current model" };
 
 struct Ctx {
@@ -47,7 +47,7 @@ bool active_radio() { return c.m->have_slow && c.m->slow.radio && c.m->slow.radi
 
 void set_level(int lvl, int dir) {
     c.level = lvl; vis(c.l0, lvl == 0); vis(c.l1, lvl == 1); vis(c.l2, lvl == 2);
-    if (lvl == 0) { set_title(c.title, "Radios"); list_radios(c.m->lib_off[LIB_RADIOS]); }
+    if (lvl == 0) { set_title(c.title, "Input devices"); list_radios(c.m->lib_off[LIB_RADIOS]); }
     if (lvl == 1) { set_title(c.title, c.rName); list_models(c.m->lib_radio == c.radio ? c.m->lib_off[LIB_MODELS] : 0); }
     if (lvl == 2) set_title(c.title, c.mName);
     fx_reveal(lvl == 0 ? c.l0 : lvl == 1 ? c.l1 : c.l2, dir > 0 ? FX_FWD : FX_BACK);
@@ -63,7 +63,7 @@ void save_click(lv_event_t*) { cmd(LIB_SAVE, 0, 0); }
 void new_radio_kind(int i, void*) {
     static uint8_t kind; kind = (uint8_t)(i == 0 ? 1 : i == 1 ? 0 : 2);     // a lista sorrendje: beépített, USB, másolat
     if (kind == 0 && !(c.m->have_slow && c.m->flag(LF_CONNECTED))) { toast(LV_SYMBOL_WARNING "  No USB device is connected", WARN); return; }
-    textkb_open("New radio name", kind == 1 ? "BUILT-IN" : kind == 0 ? "USB PAD" : "RADIO", LINK_PROFILE_NAME - 1, [](bool ok, const char* t, void* u) {
+    textkb_open("New input device name", kind == 1 ? "BUILT-IN" : kind == 0 ? "USB PAD" : "DEVICE", LINK_PROFILE_NAME - 1, [](bool ok, const char* t, void* u) {
         if (!ok) return; char n[LINK_PROFILE_NAME]; clean(n, t); if (!n[0]) { toast("Name can't be empty", WARN); return; }
         home_profile_saved_new(); cmd(LIB_NEW_RADIO, 0, 0, *(uint8_t*)u, n);
     }, &kind);
@@ -82,18 +82,18 @@ void load_radio(lv_event_t*) {
                    [](bool ok, void*) { if (ok) cmd(LIB_LOAD_RADIO, c.radio, 0); }, nullptr);
 }
 void ren_radio(lv_event_t*) {
-    textkb_open("Rename radio", c.rName, LINK_PROFILE_NAME - 1, [](bool ok, const char* t, void*) {
+    textkb_open("Rename input device", c.rName, LINK_PROFILE_NAME - 1, [](bool ok, const char* t, void*) {
         if (!ok) return; char n[LINK_PROFILE_NAME]; clean(n, t); if (!n[0]) return;
         cmd(LIB_REN_RADIO, c.radio, 0, 0, n); strncpy(c.rName, n, LINK_PROFILE_NAME); set_text_if_changed(c.title, n); }, nullptr);
 }
 void bind_radio(lv_event_t*) {
     if (!(c.m->have_slow && c.m->flag(LF_CONNECTED))) { toast(LV_SYMBOL_WARNING "  Connect the USB device first", WARN); return; }
-    dialog_confirm("Bind to this device?", "When this USB device is plugged in, this radio and its last model load by themselves.", "Bind", ACC, false,
+    dialog_confirm("Bind to this device?", "When this USB device is plugged in, this input device and its last model load by themselves.", "Bind", ACC, false,
                    [](bool ok, void*) { if (ok) { cmd(LIB_BIND_RADIO, c.radio, 0); toast(LV_SYMBOL_OK "  Bound to the USB device", OK); } }, nullptr);
 }
 void del_radio(lv_event_t*) {
     char t[48]; snprintf(t, sizeof t, "Delete \"%s\"?", c.rName);
-    dialog_confirm(t, "The radio and ALL of its models are removed from the SD card. This can't be undone.", "Hold to delete", BAD, true,
+    dialog_confirm(t, "The input device and ALL of its models are removed from the SD card. This can't be undone.", "Hold to delete", BAD, true,
                    [](bool ok, void*) { if (!ok) return; cmd(LIB_DEL_RADIO, c.radio, 0); set_level(0, -1); }, nullptr);
 }
 void new_model_kind(int i, void*) {
@@ -106,7 +106,7 @@ void new_model_kind(int i, void*) {
     }, &copy);
 }
 void new_model(lv_event_t*) {
-    if (!active_radio()) { toast(LV_SYMBOL_WARNING "  Load this radio first", WARN); return; }
+    if (!active_radio()) { toast(LV_SYMBOL_WARNING "  Load this input device first", WARN); return; }
     choice_sheet_open("New model", NEW_MODEL, 2, 0, new_model_kind, nullptr);
 }
 void model_click(lv_event_t* e) {
@@ -159,37 +159,37 @@ void profiles_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)
     c.m = m; c.link = link; c.onBack = onBack;
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
-    c.title = make_title(c.page, "Radios", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
+    c.title = make_title(c.page, "Input devices", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
     lv_label_set_long_mode(c.title, LV_LABEL_LONG_DOT); lv_obj_set_width(c.title, 250);
 
     c.l0 = make_list(c.page, 50, CONTENT_H - 50);
     lv_obj_t* r = row_card(c.l0, "Save", "", &c.saveHint); lv_obj_set_width(c.saveHint, 280);
     c.saveBtn = pill_button(r, LV_SYMBOL_SAVE "  Save", 120, ACC); row_right(c.saveBtn); lv_obj_add_event_cb(c.saveBtn, save_click, LV_EVENT_CLICKED, nullptr);
-    r = row_card(c.l0, "New radio", "A set of controls, with its own models");
+    r = row_card(c.l0, "New input device", "A set of controls, with its own models");
     c.newRadio = pill_button(r, LV_SYMBOL_PLUS "  New", 120, ACC); row_right(c.newRadio);
-    lv_obj_add_event_cb(c.newRadio, [](lv_event_t*) { choice_sheet_open("New radio", NEW_RADIO, 3, 0, new_radio_kind, nullptr); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(c.newRadio, [](lv_event_t*) { choice_sheet_open("New input device", NEW_RADIO, 3, 0, new_radio_kind, nullptr); }, LV_EVENT_CLICKED, nullptr);
     item_rows(c.l0, c.rRow, c.rT, c.rH, c.rTag, radio_click);
     page_row(c.l0, &c.rPage, &c.rPageLbl, &c.rPrev, &c.rNext,
              [](lv_event_t*) { int o = c.m->lib_off[LIB_RADIOS]; if (o >= LINK_LIB_PAGE) list_radios((uint16_t)(o - LINK_LIB_PAGE)); },
              [](lv_event_t*) { int o = c.m->lib_off[LIB_RADIOS] + LINK_LIB_PAGE; if (o < c.m->lib_total[LIB_RADIOS]) list_radios((uint16_t)o); });
-    c.rEmpty = row_card(c.l0, "No radios on the SD card yet", "Save, or add a new radio");
+    c.rEmpty = row_card(c.l0, "No input devices on the SD card yet", "Save, or add a new one");
 
     c.l1 = make_list(c.page, 50, CONTENT_H - 50); vis(c.l1, false);
-    c.rInfo = row_card(c.l1, "Radio", ""); lv_obj_set_width(lv_obj_get_child(c.rInfo, 1), 400);
-    c.loadRRow = row_card(c.l1, "Load this radio", "With its last model");
+    c.rInfo = row_card(c.l1, "Input device", ""); lv_obj_set_width(lv_obj_get_child(c.rInfo, 1), 400);
+    c.loadRRow = row_card(c.l1, "Load this input device", "With its last model");
     c.loadR = pill_button(c.loadRRow, LV_SYMBOL_UPLOAD "  Load", 120, ACC); row_right(c.loadR); lv_obj_add_event_cb(c.loadR, load_radio, LV_EVENT_CLICKED, nullptr);
-    r = row_card(c.l1, "New model", "In this radio");
+    r = row_card(c.l1, "New model", "For this input device");
     c.newModel = pill_button(r, LV_SYMBOL_PLUS "  New", 120, ACC); row_right(c.newModel); lv_obj_add_event_cb(c.newModel, new_model, LV_EVENT_CLICKED, nullptr);
     item_rows(c.l1, c.mRow, c.mT, c.mH, c.mTag, model_click);
     page_row(c.l1, &c.mPage, &c.mPageLbl, &c.mPrev, &c.mNext,
              [](lv_event_t*) { int o = c.m->lib_off[LIB_MODELS]; if (o >= LINK_LIB_PAGE) list_models((uint16_t)(o - LINK_LIB_PAGE)); },
              [](lv_event_t*) { int o = c.m->lib_off[LIB_MODELS] + LINK_LIB_PAGE; if (o < c.m->lib_total[LIB_MODELS]) list_models((uint16_t)o); });
-    c.mEmpty = row_card(c.l1, "No models yet", "Load the radio, then add a model");
-    r = row_card(c.l1, "Rename radio", "Up to 15 characters");
+    c.mEmpty = row_card(c.l1, "No models yet", "Load the input device, then add a model");
+    r = row_card(c.l1, "Rename input device", "Up to 15 characters");
     c.renR = pill_button(r, LV_SYMBOL_EDIT "  Rename", 132, 0); row_right(c.renR); lv_obj_add_event_cb(c.renR, ren_radio, LV_EVENT_CLICKED, nullptr);
     r = row_card(c.l1, "Bind to USB device", "Loads by itself when plugged in");
     c.bindR = pill_button(r, "Bind", 120, 0); row_right(c.bindR); lv_obj_add_event_cb(c.bindR, bind_radio, LV_EVENT_CLICKED, nullptr);
-    r = row_card(c.l1, "Delete radio", "With all of its models");
+    r = row_card(c.l1, "Delete input device", "With all of its models");
     c.delR = pill_button(r, LV_SYMBOL_TRASH "  Delete", 132, BAD); row_right(c.delR); lv_obj_add_event_cb(c.delR, del_radio, LV_EVENT_CLICKED, nullptr);
 
     c.l2 = make_list(c.page, 50, CONTENT_H - 50); vis(c.l2, false);
@@ -206,7 +206,7 @@ void profiles_refresh() {
     const Model& m = *c.m; char b[80], nm[LINK_PROFILE_NAME + 1];
     if (c.level == 0) {
         if (m.have_slow && m.slow.radio) snprintf(b, sizeof b, "Into %s / %s", m.slow.radio_name, m.slow.model ? m.slow.prof_name : "a new model");
-        else snprintf(b, sizeof b, "Creates a radio and a model");
+        else snprintf(b, sizeof b, "Creates an input device and a model");
         set_text_if_changed(c.saveHint, b);
         int n = m.lib_n[LIB_RADIOS];
         for (int i = 0; i < LINK_LIB_PAGE; i++) {

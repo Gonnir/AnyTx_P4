@@ -562,7 +562,7 @@ function askName(title, initial, okLabel, fn, extra) {
 async function loadRadioOnDevice(rd) {
   await withBusy('', async () => {
     const r = await link.cmd(`RLOAD ${hex4(rd.id)}`, 15000); if (!r.ok) throw new Error(r.msg);
-    await readLive(); await refreshLib(); toast(`Radio "${rd.name}" is now running on the device`);
+    await readLive(); await refreshLib(); toast(`Input device "${rd.name}" is now running on the device`);
   });
 }
 async function loadModelOnDevice(rd, md) {
@@ -572,7 +572,7 @@ async function loadModelOnDevice(rd, md) {
   });
 }
 function renameRadio(rd) {
-  askName('Rename radio', rd.name, 'Rename', async n => {
+  askName('Rename input device', rd.name, 'Rename', async n => {
     const r = await link.cmd(`RREN ${hex4(rd.id)} ${n}`); if (!r.ok) throw new Error(r.msg);
     if (S.ctx.kind === 'stored' && S.ctx.r === rd.id) S.ctx.rname = n;
     await refreshLib();
@@ -586,7 +586,7 @@ function renameModel(rd, md) {
   });
 }
 function deleteRadio(rd) {
-  dialog('Delete radio?', h('p', null, `"${rd.name}" and its ${rd.models.length} model(s) will be removed from the SD card. A backup file is the only way to get them back.`),
+  dialog('Delete input device?', h('p', null, `"${rd.name}" and its ${rd.models.length} model(s) will be removed from the SD card. A backup file is the only way to get them back.`),
     [{ label: 'Cancel' }, { label: 'Delete', cls: 'bad', fn: () => { withBusy('', async () => {
       const r = await link.cmd(`RDEL ${hex4(rd.id)}`, 15000); if (!r.ok) throw new Error(r.msg);
       if (S.ctx.kind === 'stored' && S.ctx.r === rd.id || isActiveRadio(rd)) await readLive();
@@ -611,18 +611,18 @@ async function createRadio(name, bind, src) {
   const id = await sendRadio(0, vid, pid, name, rdict);
   await sendModel(id, 0, 'MODEL 1', mdict);
   await refreshLib();
-  toast(`Created radio "${name}"`);
+  toast(`Created input device "${name}"`);
 }
 function newRadioDialog() {
   const src = h('select', null,
     h('option', { value: 'blank' }, 'Empty (teach the controls on the device)'),
-    has('mid') ? h('option', { value: 'editor' }, 'Copy of what is in the editor (radio and model)') : null,
-    S.lib.radios.map(r => h('option', { value: r.id }, 'Copy of radio ' + r.name)));
+    has('mid') ? h('option', { value: 'editor' }, 'Copy of what is in the editor (input device and model)') : null,
+    S.lib.radios.map(r => h('option', { value: r.id }, 'Copy of input device ' + r.name)));
   const bind = h('input', { type: 'text', placeholder: 'e.g. 045E:028E (empty: not bound)', maxlength: 9 });
-  askName('New radio', '', 'Create', n => createRadio(n, bind.value.trim(), src.value), h('div', null,
+  askName('New input device', '', 'Create', n => createRadio(n, bind.value.trim(), src.value), h('div', null,
     h('label', { class: 'f', style: 'margin-top:10px' }, h('span', null, 'Start from'), src),
     h('label', { class: 'f' }, h('span', null, 'Bound USB controller'), bind),
-    h('p', { class: 'note' }, 'A radio is an input profile: the controls it has, their calibration and the trim buttons. Plugging in a bound USB controller loads its radio. The new radio gets one model.')));
+    h('p', { class: 'note' }, 'An input device holds the controls it has, their calibration and the trim buttons. Plugging in a bound USB controller loads its input device. The new input device gets one model.')));
 }
 async function createModel(rid, name, src) {
   let d = {};
@@ -633,7 +633,7 @@ async function createModel(rid, name, src) {
   toast(`Created "${name}"`);
 }
 function newModelDialog(rd, preset) {
-  if (!rd) { toast('Create a radio first'); return; }
+  if (!rd) { toast('Create an input device first'); return; }
   const src = h('select', null,
     h('option', { value: 'blank' }, 'Empty (no inputs or mixes)'),
     has('mid') ? h('option', { value: 'editor' }, 'Copy of the model in the editor') : null,
@@ -671,7 +671,7 @@ async function backupAll() {
     for (const rd of S.lib.radios) out.radios.push(await radioEntry(rd));
     downloadJSON(out, `AnyTx-backup-${stamp()}.json`);
     const nm = out.radios.reduce((a, r) => a + r.models.length, 0);
-    toast(`Backed up ${out.radios.length} radio(s), ${nm} model(s) and the settings${out.panel ? ', with the panel settings' : ''}`);
+    toast(`Backed up ${out.radios.length} input device(s), ${nm} model(s) and the settings${out.panel ? ', with the panel settings' : ''}`);
   });
 }
 async function downloadRadio(rd) {
@@ -687,7 +687,7 @@ function pickFile() {
     try {
       const j = JSON.parse(await file.text());
       if (j.format !== 'AnyTxCompanion') throw new Error('not an AnyTxCompanion file');
-      if ((j.version || 1) < 2 || !Array.isArray(j.radios) && !j.global) throw new Error('this backup is from before the radio / model library (version 1), it cannot be restored');
+      if ((j.version || 1) < 2 || !Array.isArray(j.radios) && !j.global) throw new Error('this backup is from before the input device / model library (version 1), it cannot be restored');
       restoreDialog(j, file.name);
     } catch (e) { toast('Could not open file: ' + e.message); }
   };
@@ -712,11 +712,11 @@ function restoreDialog(j, fname) {
   const pcb = h('input', { type: 'checkbox', checked: !!hasPanel, disabled: !hasPanel });
   const body = h('div', null,
     h('p', { class: 'note' }, `${fname} · saved ${j.saved ? new Date(j.saved).toLocaleString() : '?'}`),
-    rows.length ? h('table', null, h('tr', null, h('th'), h('th', null, 'Radio and its models'), h('th', null, 'USB'), h('th')), rows.map(r => r.row)) : h('p', null, 'No radios in this file.'),
+    rows.length ? h('table', null, h('tr', null, h('th'), h('th', null, 'Input device and its models'), h('th', null, 'USB'), h('th')), rows.map(r => r.row)) : h('p', null, 'No input devices in this file.'),
     h('label', { class: 'f row', style: 'margin-top:10px' }, gcb, h('span', null, 'Also restore device & link settings (mode, output, sound, safety, default home screen…)')),
     h('label', { class: 'f row' }, pcb, h('span', null, hasPanel ? 'Also restore the panel settings (brightness, theme, battery, menu animations)' : 'Panel settings: not in this backup')),
-    h('label', { class: 'f row' }, ow, h('span', null, 'Overwrite radios and models that already exist on the device (same number)')),
-    h('p', { class: 'note' }, 'With overwrite off, every radio is added as a new one. Each model brings its own home screen layout (if the backup has one).'));
+    h('label', { class: 'f row' }, ow, h('span', null, 'Overwrite input devices and models that already exist on the device (same number)')),
+    h('p', { class: 'note' }, 'With overwrite off, every input device is added as a new one. Each model brings its own home screen layout (if the backup has one).'));
   dialog('Restore from file', body, [{ label: 'Cancel' }, { label: 'Restore', cls: 'pri', fn: () => {
     if (!connected()) { toast('Connect to the board first'); return false; }
     withBusy('', async () => {
@@ -752,7 +752,7 @@ function restoreDialog(j, fname) {
         panelDone = true;
       }
       await readLive(); await refreshLib();
-      toast(`Restored ${nr} radio(s), ${nm} model(s)${gcb.checked ? ' and settings' : ''}${panelDone ? ', panel settings' : ''}${themeRestart ? ' – restart the panel for the theme' : ''}`);
+      toast(`Restored ${nr} input device(s), ${nm} model(s)${gcb.checked ? ' and settings' : ''}${panelDone ? ', panel settings' : ''}${themeRestart ? ' – restart the panel for the theme' : ''}`);
     });
   } }]);
 }
@@ -954,24 +954,24 @@ const keysFor = (pre, max, dest) => range(max).filter(n => { const v = S.cur[`${
 
 /* ─── panes ────────────────────────────────────────────────────────────── */
 const PANES = {
-  library:  { title: 'Radios & models', sub: 'The library on the SD card: radios (input profiles) and the models under each. Load, edit, copy, back up and restore.', fn: paneLibrary },
+  library:  { title: 'Input devices & models', sub: 'The library on the SD card: input devices (the controls you fly with) and the models under each. Load, edit, copy, back up and restore.', fn: paneLibrary },
   inputs:   { title: 'Inputs', sub: 'I1–I16: what a stick or switch gives the model. Several lines per input: the first line whose switch is on is used (EdgeTX Inputs).', fn: paneInputs, edit: true },
   mixes:    { title: 'Mixes', sub: 'Up to 64 lines that build each channel from inputs, sources and other channels (EdgeTX Mixes).', fn: paneMixes, edit: true },
   outputs:  { title: 'Outputs', sub: 'The final channels: limits (they scale, they do not clip), subtrim, direction, curve and failsafe (EdgeTX Outputs).', fn: paneOutputs, edit: true },
   curves:   { title: 'Curves', sub: 'CV1–CV16: 2–17 points, even or custom x, optionally smooth. Use them in lines as “Curve”; “!CV” mirrors the input.', fn: paneCurves, edit: true },
   gvars:    { title: 'Global variables', sub: 'GV1–GV9: a weight or offset can be a GV, a mix can use it as a source, an “Adjust GV” function changes it.', fn: paneGvars, edit: true },
-  trims:    { title: 'Trims', sub: 'T1–T8: the values and the step belong to the model, the buttons that move them to the radio.', fn: paneTrims, edit: true },
+  trims:    { title: 'Trims', sub: 'T1–T8: the values and the step belong to the model, the buttons that move them to the input device.', fn: paneTrims, edit: true },
   logic:    { title: 'Logic switches', sub: 'Conditions usable as a switch in lines, functions and sound triggers.', fn: paneLogic, edit: true },
   sf:       { title: 'Functions & timers', sub: 'Special functions, timers and telemetry alarms.', fn: paneSF, edit: true },
   model:    { title: 'Model settings', sub: 'Model ID and output.', fn: paneModel, edit: true },
-  controls: { title: 'Controls', sub: 'The sticks, pots and buttons this radio has, with their names and trims. Teach them on the device: System › Radio › Controls.', fn: paneControls, edit: true },
+  controls: { title: 'Controls', sub: 'The sticks, pots and buttons this input device has, with their names and trims. Teach them on the device: System › Input device › Controls.', fn: paneControls, edit: true },
   calib:    { title: 'Calibration', sub: 'Travel of each input axis. Easiest to learn on the device; fine-tune the numbers here.', fn: paneCalib, edit: true },
   sound:    { title: 'Sound', sub: 'DFPlayer voice module.', fn: paneSound },
   link:     { title: 'Device & link', sub: 'Input mode, output, CRSF line, safety.', fn: paneLink },
   pio:      { title: 'Panel I/O', sub: 'Buttons and pots wired straight to the panel’s JP1 pins: one pin, one button or pot.', fn: panePio },
   live:     { title: 'Live channels', sub: 'What the board is sending right now.', fn: paneLive },
 };
-const NAV = [['library'], ['Model'], ['inputs', 'mixes', 'outputs', 'curves', 'gvars', 'trims', 'logic', 'sf', 'model'], ['Radio'], ['controls', 'calib'], ['Device'], ['sound', 'link', 'pio'], ['Monitor'], ['live']];
+const NAV = [['library'], ['Model'], ['inputs', 'mixes', 'outputs', 'curves', 'gvars', 'trims', 'logic', 'sf', 'model'], ['Input device'], ['controls', 'calib'], ['Device'], ['sound', 'link', 'pio'], ['Monitor'], ['live']];
 
 function emptyMsg() {
   return h('div', { class: 'empty' }, connected() ? 'Reading from the device…' : 'Connect to the board (or open a backup file) to see settings here.');
@@ -980,7 +980,7 @@ function emptyMsg() {
 function paneLibrary() {
   const root = h('div');
   root.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px' },
-    h('button', { class: 'btn pri', disabled: !connected(), onclick: () => newRadioDialog() }, 'New radio'),
+    h('button', { class: 'btn pri', disabled: !connected(), onclick: () => newRadioDialog() }, 'New input device'),
     h('button', { class: 'btn', disabled: !connected(), onclick: backupAll }, 'Back up everything'),
     h('button', { class: 'btn', onclick: pickFile }, 'Restore from file…'),
     h('button', { class: 'btn', disabled: !connected(), onclick: async () => { await withBusy('', refreshLib); } }, 'Refresh')));
@@ -1006,7 +1006,7 @@ function paneLibrary() {
       h('h3', null, rd.name, isActiveRadio(rd) ? h('span', { class: 'badge' }, 'ACTIVE') : null,
         h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, rd.vid === MANUAL_VID ? 'not bound to a USB controller' : `USB ${hex4(rd.vid)}:${hex4(rd.pid)}`)),
       h('div', { class: 'tools' },
-        h('button', { class: 'btn sm', onclick: () => loadRadioOnDevice(rd) }, 'Load radio'),
+        h('button', { class: 'btn sm', onclick: () => loadRadioOnDevice(rd) }, 'Load input device'),
         h('button', { class: 'btn sm', onclick: () => newModelDialog(rd) }, 'New model'),
         h('button', { class: 'btn sm', onclick: () => renameRadio(rd) }, 'Rename'),
         h('button', { class: 'btn sm', onclick: () => downloadRadio(rd) }, 'Download'),
@@ -1014,7 +1014,7 @@ function paneLibrary() {
       tbl));
   }
   const nm = S.lib.radios.reduce((a, r) => a + r.models.length, 0);
-  root.append(h('p', { class: 'note' }, `${S.lib.radios.length} radio(s), ${nm} model(s) on the SD card. “Load” makes it the one the board runs (same as Model › Models on the device).`));
+  root.append(h('p', { class: 'note' }, `${S.lib.radios.length} input device(s), ${nm} model(s) on the SD card. “Load” makes it the one the board runs (same as Model › Models on the device).`));
   return root;
 }
 
@@ -1217,7 +1217,7 @@ function paneTrims() {
   }
   root.append(h('div', { class: 'card' }, F('Trim step % (model)', numIn(t[8], 1, 25, v => { put('trim', 8, v); renderPane(); })),
       h('button', { class: 'btn sm', style: 'margin-top:8px', onclick: () => { for (let k = 0; k < NTRIM; k++) put('trim', k, 0); renderPane(); } }, 'Centre all trims')),
-    g, h('p', { class: 'note' }, 'An input line uses a trim when its “Trim” is set; the trim of a taught stick is named after it. The buttons belong to the radio, so every model of this radio uses the same ones.'));
+    g, h('p', { class: 'note' }, 'An input line uses a trim when its “Trim” is set; the trim of a taught stick is named after it. The buttons belong to the input device, so every model of it uses the same ones.'));
   return root;
 }
 
@@ -1226,8 +1226,8 @@ const CTL_KINDS = [[1, 'Stick / axis'], [6, 'Panel pot'], [2, 'Button'], [7, 'Pa
 function paneControls() {
   if (!has('cal.0')) return emptyMsg();
   const root = h('div');
-  if (has('pio')) root.append(h('div', { class: 'card' }, FR('Use the buttons and pots wired to the panel’s JP1 pins with this radio', ctl('pio', 0, { t: 'chk' })),
-    h('p', { class: 'note' }, 'What each pin does is set under Device › Panel I/O. The built-in radio has this on.')));
+  if (has('pio')) root.append(h('div', { class: 'card' }, FR('Use the buttons and pots wired to the panel’s JP1 pins with this input device', ctl('pio', 0, { t: 'chk' })),
+    h('p', { class: 'note' }, 'What each pin does is set under Device › Panel I/O. The built-in input device has this on.')));
   const used = range(NCTL).filter(n => has(`ctl.${n}`) && +L(`ctl.${n}`)[0]);
   for (const n of used) {
     const k = `ctl.${n}`, v = S.cur[k].split(','), t = +v[0], i = +v[1], tr = +v[2], name = v.slice(3).join(',').trim();
@@ -1242,7 +1242,7 @@ function paneControls() {
   }
   const free = range(NCTL).find(n => !(has(`ctl.${n}`) && +L(`ctl.${n}`)[0]));
   root.append(h('div', { class: 'tools' }, h('button', { class: 'btn pri', disabled: free == null, onclick: () => { S.cur[`ctl.${free}`] = '1,0,0,CONTROL'; markDirty(); renderPane(); } }, 'Add a control'),
-    h('span', { class: 'note' }, `${used.length} of ${NCTL} controls. Mixes and inputs show these names; the device’s wizard (System › Radio › Controls) learns them by moving each one.`)));
+    h('span', { class: 'note' }, `${used.length} of ${NCTL} controls. Mixes and inputs show these names; the device’s wizard (System › Input device › Controls) learns them by moving each one.`)));
   return root;
 }
 function paneCalib() {
@@ -1547,7 +1547,7 @@ function ctxBar() {
   if (c.kind === 'stored') label = `Editing the saved ${c.rname} › ${c.mname}`;
   if (c.kind === 'file') label = `Editing a copy from a backup file: ${c.name} (not on the board)`;
   const bar = h('div', { class: 'ctxbar' }, h('span', { class: 't' }, label), h('span', { class: 'dirty', id: 'dirty' }), h('span', { class: 'spacer' }));
-  if (c.kind === 'live' && A && A.r) bar.append(h('label', { class: 'f row', title: 'Also save the live values into the active radio and model on the SD card' }, h('input', { type: 'checkbox', id: 'chkActive', checked: true }), h('span', null, 'Also save into the active radio and model')));
+  if (c.kind === 'live' && A && A.r) bar.append(h('label', { class: 'f row', title: 'Also save the live values into the active input device and model on the SD card' }, h('input', { type: 'checkbox', id: 'chkActive', checked: true }), h('span', null, 'Also save into the active input device and model')));
   if (c.kind !== 'none' && has('mid')) bar.append(h('button', { class: 'btn', disabled: !connected() || !S.lib.radios.length, onclick: () => newModelDialog(radioById(c.kind === 'stored' ? c.r : A && A.r) || S.lib.radios[0], 'editor') }, 'Save as new model…'));
   bar.append(h('button', { class: 'btn pri', id: 'bWrite', onclick: writeChanges }, 'Write to board'));
   return bar;

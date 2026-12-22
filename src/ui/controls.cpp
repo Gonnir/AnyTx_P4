@@ -202,8 +202,8 @@ void controls_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)
                        "The model's current inputs and mixes are replaced.", "Hold to create", WARN, true,
                        [](bool ok, void*) { if (ok) { controls_make_inputs(*c.m, *c.link); toast(LV_SYMBOL_OK "  Inputs and mixes created", OK); } }, nullptr);
     }, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t* n = make_label(c.list, "Controls belong to the radio profile (saved with it on the SD card), so every model of this "
-                                     "radio sees the same names and trim buttons.", F14, MUTED);
+    lv_obj_t* n = make_label(c.list, "Controls belong to the input device (saved with it on the SD card), so every model of this "
+                                     "input device sees the same names and trim buttons.", F14, MUTED);
     lv_obj_set_width(n, 452); lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_left(n, 6, 0);
 }
 

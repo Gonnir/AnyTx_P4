@@ -623,7 +623,7 @@ private:
             if (!parseHex(q, r) || !parseHex(q, vid) || !parseHex(q, pid)) { err("format"); return; }
             if (r && !_lib->radioExists(r)) { err("not found"); return; }
             _prd = RadioData(); cleanName(_pname, q);
-            if (!_pname[0]) snprintf(_pname, sizeof _pname, "RADIO");
+            if (!_pname[0]) snprintf(_pname, sizeof _pname, "DEVICE");
             _pr = r; _pvid = vid; _ppid = pid; _staging = 1;
             ok(); return;
         }

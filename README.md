@@ -58,13 +58,13 @@ mehetnek a kevésbé időkritikus extra gombok. A kettő egyszerre is működik.
   Pergésmentesítés: az első él azonnal érvényes, utána 15 ms-ig nem vált.
 - **Potméter**: két vége 3,3 V és GND, a csúszka a lábra (10 kΩ körüli potméter ajánlott). Kalibrálás: Start →
   min/max kitekerés → Next → középre → Save. Irány fordítható, holtsáv állítható. 3,3 V-nál többet ne kapjon a láb!
-- Beállítás: **System › Radio (input profile) › Panel I/O** (a lábak funkciója és kalibrációja a lapé).
-- Rádiónként kapcsolható: **System › Radio (input profile) › Panel buttons and pots**. A beépített rádión be van
+- Beállítás: **System › Input device › Panel I/O** (a lábak funkciója és kalibrációja a lapé).
+- Bemeneti eszközönként kapcsolható: **System › Input device › Panel buttons and pots**. A beépített bemeneti eszközön be van
   kapcsolva; kikapcsolva a panel-lábak 0 / nyugalmi értéket adnak.
 - Forrásként: bemenet- és keverősorban *Panel pots* / *Panel buttons* (a betanított nevükkel); trimgombnak a Trims
   oldalon; Special Function és hang trigger: *Panel button* / *Panel pot*.
 - A webes szerkesztőben: **Device › Panel I/O** (élő értékkel, „vedd az élő értéket min/közép/max-nak” gombokkal),
-  a *Controls* lapon a rádiónkénti kapcsoló, a forrás-, trim- és SF-listákban a panel lábai.
+  a *Controls* lapon a bemeneti eszközönkénti kapcsoló, a forrás-, trim- és SF-listákban a panel lábai.
 - A link-protokoll verziója 6 (a régi panel-firmware-rel nem keverhető, de itt egy chipen fut minden).
 
 ### ADS1115 (4 további potméter I2C-n)
@@ -80,11 +80,11 @@ a címe nem ütközik velük). A Panel I/O lábaiból egyet sem foglal.
 | ADDR | GND → 0x48 (bármelyik 0x48–0x4B jó, a firmware megkeresi) |
 | A0–A3 | a potméterek csúszkái (a potméterek két vége 3V3 és GND) |
 
-- Beállítás: **System › Input › Panel I/O**, a lista alján „ADS1115” rész: állapot (*Found at 0x48* /
+- Beállítás: **System › Input device › Panel I/O**, a lista alján „ADS1115” rész: állapot (*Found at 0x48* /
   *Not found* / *Not used*), és A0–A3 egyenként *Off* vagy *Pot / axis*, kalibrálással, iránnyal, holtsávval –
   ugyanúgy, mint a JP1-es potméterek (a nyers tartomány itt 0..32767, 3,3 V ≈ 26400).
-- Forrásként: *Panel pot* → *ADS A0..A3*; SF és hang trigger potméterként is. Ugyanaz a rádiónkénti
-  ki/be kapcsoló vonatkozik rá (System › Radio (input profile) › Panel buttons and pots).
+- Forrásként: *Panel pot* → *ADS A0..A3*; SF és hang trigger potméterként is. Ugyanaz a bemeneti eszközönkénti
+  ki/be kapcsoló vonatkozik rá (System › Input device › Panel buttons and pots).
 - Időzítés: a chip egyszerre egy bemenetet mér (860 minta/s), egy külön háttértaszk (core 0) sorban
   végigjárja a bekapcsoltakat: bemenetenként ~1,3 ms, tehát 1 bemenet ~1,3 ms, 4 bemenet ~5 ms frissítés.
   A motor 2 kHz-es ciklusa sosem vár az I2C-re. Ezért botra a JP1 IO49–52 a jobb, az ADS másodlagos
@@ -94,7 +94,7 @@ a címe nem ütközik velük). A Panel I/O lábaiból egyet sem foglal.
 - Webes szerkesztő: **Device › Panel I/O** alján az ADS1115 rész, élő értékkel és állapottal.
 
 **A második, kiegészítő RP2040** (potméterek/gombok) ugyanúgy illeszthető, mint eddig:
-a TX-e az **IO31**-re, közös GND, és a System › Input › Input device legyen *Pot/Btn UART*.
+a TX-e az **IO31**-re, közös GND, és a System › Input device › Input type legyen *Pot/Btn UART*.
 A csomagformátum változatlan (115200 8N1, `AA 55 n_pot n_btn …`). Ugyanide köthető egy ELRS-vevő CRSF-je
 (*ELRS repeater*) vagy SBUS (*SBUS input*).
 
@@ -124,12 +124,12 @@ Linux: `/dev/input/js*`, macOS: HID gamepad), illesztőprogram nélkül. A webes
   kérdezhető le: a késleltetés ~1–2 ms a PC felé.
 - USB azonosító: VID 0x1209 / PID 0x0007 (pid.codes teszt-azonosító, saját használatra).
 - A „Full speed” USB-C (napló, feltöltés) ettől független, továbbra is működik.
-- Vissza: Output type = CRSF vagy PPM (újraindul, a USB host újra elindul). Modellenként is választható (lásd *Rádiók és modellek*).
+- Vissza: Output type = CRSF vagy PPM (újraindul, a USB host újra elindul). Modellenként is választható (lásd *Bemeneti eszközök és modellek*).
 
 ## Tárolás: SD-kártya vagy belső flash
 
-- **Van SD-kártya** (FAT32): a beállítások, a rádiók és a modellek a kártyán vannak:
-  `/anytx/settings.bin`, `/anytx/r/RRRR/radio.bin` és `/anytx/r/RRRR/MMMM.bin` (rádiónként egy mappa).
+- **Van SD-kártya** (FAT32): a beállítások, a bemeneti eszközök és a modellek a kártyán vannak:
+  `/anytx/settings.bin`, `/anytx/r/RRRR/radio.bin` és `/anytx/r/RRRR/MMMM.bin` (bemeneti eszközönként egy mappa).
   Számítógépen menthetők, másolhatók. Első induláskor, ha a kártyán még nincs AnyTx-adat, de a belső flash-en van,
   egyszer átmásolja őket (a belső példány tartalék marad).
 - **Nincs kártya**: a belső flash LittleFS-partíciója (`default_16MB.csv`, „spiffs” címke).
@@ -199,14 +199,14 @@ Alul négy fül:
   kimenet-szerkesztő: *Mixes* (a csatorna keverősorai), név, irány, alsó / felső határ, subtrim, kimeneti görbe,
   failsafe (és a pillanatnyi érték rögzítése), *Reset*.
 - **Model** – ami a modellel együtt mentődik:
-  - *Active model*: **Models** (rádiók és modellek az SD-kártyán), Setup wizard, Model settings (kimenet, Model ID);
+  - *Active model*: **Models** (bemeneti eszközök és modellek az SD-kártyán), Setup wizard, Model settings (kimenet, Model ID);
   - *Mixing*: **Inputs**, **Mixes**, **Curves**, **Global variables**, **Trims**;
   - *Switches and functions*: Logic switches, Special functions, Timers;
   - *Telemetry and screen*: Telemetry, Find model, Home screen.
-- **System** – ami a készüléké, illetve a rádióé:
+- **System** – ami a készüléké, illetve a bemeneti eszközé:
   - *Radio link*: ELRS Setup (élő paraméterfa a modulból), Output setup, Wireless;
-  - *Radio (input profile)*: **Controls** (betanító varázsló), Calibration, a panelgombok / potok be-ki kapcsolója,
-    Panel I/O, Input device, USB options;
+  - *Input device*: **Controls** (betanító varázsló), Calibration, a panelgombok / potok be-ki kapcsolója,
+    Panel I/O, Input type, USB options;
   - *Sound and alerts*: **Sound setup** (hang, hangerő, Events, Triggers, Beeps), Safety;
   - *Display and power*: Display, Battery;
   - *System*: Flight log, Input info, Device (tárhely, újraindítás, safe mode, gyári visszaállítás).
@@ -278,36 +278,36 @@ A szerkesztőben a pontok húzhatók; pontszám-váltáskor a görbe újramintav
 - Súlyként / eltolásként ±GVn (egy tizedesnél kerekítve %-ban), keverősor- és logikai-kapcsoló-forrásként a saját értéke.
 - Speciális funkció: **Adjust GV** – értékre állít, egy forrást követ, vagy minden aktiváláskor léptet.
 
-**Trims (Model › Mixing › Trims)** – T1–T8 értéke és a lépés a modellé. A trimgombokat a rádió adja (a betanításkor
-vagy a Trims oldalon), így a rádió minden modellje ugyanazokat a gombokat használja. A kezdőképernyő
+**Trims (Model › Mixing › Trims)** – T1–T8 értéke és a lépés a modellé. A trimgombokat a bemeneti eszköz adja (a betanításkor
+vagy a Trims oldalon), így a bemeneti eszköz minden modellje ugyanazokat a gombokat használja. A kezdőképernyő
 trim-kijelzője a T1–T4-et mindig, a T5–T8-at csak akkor mutatja, ha gombjuk van, a vezérlő nevével.
 
-### Rádiók és modellek (Model › Models)
+### Bemeneti eszközök és modellek (Model › Models)
 
 A könyvtár az SD-kártyán van (`/r/RRRR/radio.bin` és `/r/RRRR/MMMM.bin`), gyakorlatilag korlátlan számú bejegyzéssel.
-- **Rádió (input-profil)**: a betanított vezérlők (név, fajta, trim), a kalibráció, a trimgombok és a panelgombok
+- **Bemeneti eszköz (Input device)**: a betanított vezérlők (név, fajta, trim), a kalibráció, a trimgombok és a panelgombok
   be-ki kapcsolója. Lehet **USB-eszközhöz kötve** (VID:PID), **beépített** (a panel saját gombjai és potjai,
-  külső bemenet nélkül), vagy **kézi** (a futó rádió másolata).
+  külső bemenet nélkül), vagy **kézi** (a futó bemeneti eszköz másolata).
 - **Modell**: minden egyéb (inputs, mixes, outputs, curves, GV-k, trimek, logikai kapcsolók, funkciók, időzítők,
   telemetria-riasztások, Model ID, kimenet), és a saját kezdőképernyője.
-- Üres könyvtárnál induláskor létrejön a **BUILT-IN** rádió egy *MODEL 1*-gyel.
-- Egy kötött USB-vezérlő bedugásakor betöltődik a rádiója, a legutóbb használt modelljével. Ha a vezérlőhöz nincs
-  kötött rádió, a futó marad.
+- Üres könyvtárnál induláskor létrejön a **BUILT-IN** bemeneti eszköz egy *MODEL 1*-gyel.
+- Egy kötött USB-vezérlő bedugásakor betöltődik a bemeneti eszköze, a legutóbb használt modelljével. Ha a vezérlőhöz nincs
+  kötött bemeneti eszköz, a futó marad.
 - A modell kimenete (*Model settings › Output*: Device default / CRSF / PPM / USB joystick) eltérhet a futótól:
   ilyenkor a betöltés elment és újraindít; azonos kimenetnél nincs újraindítás.
-- Mentés: *Save* a Models oldalon, vagy a webes szerkesztő *Also save into the active radio and model* kapcsolója.
+- Mentés: *Save* a Models oldalon, vagy a webes szerkesztő *Also save into the active input device and model* kapcsolója.
 
-**Webes szerkesztő (AnyTxCompanion).** *Radios & models*: a könyvtár (betöltés, szerkesztés, másolás, átnevezés,
-törlés, új rádió USB-kötéssel, letöltés, teljes mentés és visszaállítás – a modellek kezdőképernyőjével). A *Model*
+**Webes szerkesztő (AnyTxCompanion).** *Input devices & models*: a könyvtár (betöltés, szerkesztés, másolás, átnevezés,
+törlés, új bemeneti eszköz USB-kötéssel, letöltés, teljes mentés és visszaállítás – a modellek kezdőképernyőjével). A *Model*
 csoport lapjai: Inputs, Mixes, Outputs, Curves (grafikonnal), Global variables, Trims, Logic switches, Functions & timers,
-Model settings; a *Radio* csoport: Controls (a betanított vezérlők nevei, fajtája, trimje; a panelgombok kapcsolója)
+Model settings; az *Input device* csoport: Controls (a betanított vezérlők nevei, fajtája, trimje; a panelgombok kapcsolója)
 és Calibration. Egy mentett modell a futó megzavarása nélkül is szerkeszthető (*Edit* a modell sorában). A régi
 (1-es verziójú, profilos) mentésfájlok nem tölthetők vissza.
-- Companion-protokoll (2-es verzió): rádió-kulcsok `pio tbtn ctl.N cal.N`; modell-kulcsok `mid tso pout trim in.N.name
+- Companion-protokoll (2-es verzió): bemeneti-eszköz-kulcsok `pio tbtn ctl.N cal.N`; modell-kulcsok `mid tso pout trim in.N.name
   ex.N mx.N out.N out.N.name cv.N cv.N.name gv.N gv.N.name sf.N ta.N ls.N tm.N`; könyvtár-parancsok `RLIST MLIST RGET MGET
   RBEGIN/RSET/REND MBEGIN/MSET/MEND RLOAD MLOAD RDEL MDEL RREN MREN`, kezdőképernyő `HGET/HBEGIN/HDATA/HEND/HDEL rrrr mmmm`.
 
-### Betanító varázsló (System › Radio › Controls)
+### Betanító varázsló (System › Input device › Controls)
 
 Minden botot, potot, gombot és trimgombot egyszer kell betanítani: *Teach a control* → mozgasd meg (a tengelyt
 végig, a gombot nyomd meg) → név → van-e trimje (ha igen, a fel- és lefelé gombot is meg kell nyomni) → következő.
@@ -494,7 +494,7 @@ a virtuális gombok és tengelyek beállítása, a csúszkák állása.
   és az alapot kapja.
 - *Models › Save as new*: az új modell a mostani elrendezést kapja. Modell törlésekor az elrendezése is törlődik.
 - Mentett modell nélkül minden az alapelrendezésbe megy.
-- Fájlok: `/anytx/home.bin` (alap) és `/anytx/home/RRRRMMMM.bin` (modellenként, a rádió és a modell számával).
+- Fájlok: `/anytx/home.bin` (alap) és `/anytx/home/RRRRMMMM.bin` (modellenként, a bemeneti eszköz és a modell számával).
 - **Oldalak**: új oldal, oldalanként a widgetek sorrendje (fel / le), törlés, új widget, az oldal törlése.
 - **Widgetek**: Gimbals (botok + trimek + AETR), Trims only (CH1–4 és minden csatorna, amelynek trim-gombja van),
   Timer (ív, választható), Timer (compact) – egy vékony sor, Timer (large) – nagyon nagy számok, messziről is olvasható,
@@ -585,16 +585,16 @@ sim/run_tests.sh
 - Egységtesztek ASan/UBSan alatt: akku, enkóder, link-protokoll, panel-beállítások, hang, logikai kapcsolók, telemetria,
   **`test_model`** (az EdgeTX-görbék, az érvényesség, a GV-hivatkozás és a háromrétegű keverő: első aktív bemenet-sor,
   trim, Add / Multiply / Replace, delay, slow, toggle, min / max skálázás, subtrim, irány, failsafe, trimgombok, alapmodellek)
-  és **`test_bools`** (a könyvtár: rádió és modell mentése / betöltése / lapozása / átnevezése / kötése / törlése, a sérült
+  és **`test_bools`** (a könyvtár: bemeneti eszköz és modell mentése / betöltése / lapozása / átnevezése / kötése / törlése, a sérült
   fájlok javítása).
 - **Teljes rendszer-szimuláció** (`sim/ui_sim.cpp`): a VALÓDI motor és a VALÓDI UI fut a memórián belüli linken,
   szimulált ELRS TX modullal (DEVICE_INFO, darabolt paraméterfa, írás, Bind, link-statisztika, egyvezetékes
   visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 666 ellenőrzés (a másik két témával 185-185):
   indulás és szinkron, CRSF-keretek a modul felé, botok → csatornák, súly-módosítás a motorban,
-  ELRS-fa és írás, timer, a rádiók és modellek könyvtára (beépített rádió, új / másolt / törölt rádió és modell, USB-kötés), a betanító varázsló, a bemenetek / keverősorok / kimenetek / görbék / GV-k szerkesztői, mentés, gázzár, failsafe, valamint a kezdőképernyő-szerkesztő
+  ELRS-fa és írás, timer, a bemeneti eszközök és modellek könyvtára (beépített bemeneti eszköz, új / másolt / törölt bemeneti eszköz és modell, USB-kötés), a betanító varázsló, a bemenetek / keverősorok / kimenetek / görbék / GV-k szerkesztői, mentés, gázzár, failsafe, valamint a kezdőképernyő-szerkesztő
   (4 virtuális gomb, átnevezés, reteszelő mód, második oldal 6 widgettel, átrendezés), Virt 1 → CH5 forrásként
   (lenyomva +100%, elengedve vissza), Virt 3 mint trim-fel gomb (2 koppintás = +2), reteszelő gomb a motorig,
-  lapozás húzással, modellenkénti kezdőképernyő (új modell örököl, alap mentése / visszaállítása, modellváltás), nagy virtuális gombok, 6 állású kapcsoló (CH6 pontosan a hat állásban) és csúszka (CH7, húzás nem lapoz), Panel I/O (potméter kalibrálása, gomb pergéssel, trim panel-gombbal, rádiónkénti ki/be), valamint a webes szerkesztő parancsai a Wi-Fi-csatornán át (pin.N, pio, panel-források, élő LP-sor), és az ADS1115 (hiányzó chip, megtalálás 0x49-en, kalibrálás, CH11 forrásként, kihúzás menet közben). A webes oldal JS-ét jsdom alatt is teszteltem (`test/web/*.js`: könyvtár, mentés / visszaállítás, a három réteg, görbék, GV-k, logikai kapcsolók, telemetria). ASan/UBSan alatt is hibátlan. A `test_home` az elrendezés-fájl tisztítását ellenőrzi.
+  lapozás húzással, modellenkénti kezdőképernyő (új modell örököl, alap mentése / visszaállítása, modellváltás), nagy virtuális gombok, 6 állású kapcsoló (CH6 pontosan a hat állásban) és csúszka (CH7, húzás nem lapoz), Panel I/O (potméter kalibrálása, gomb pergéssel, trim panel-gombbal, bemeneti eszközönkénti ki/be), valamint a webes szerkesztő parancsai a Wi-Fi-csatornán át (pin.N, pio, panel-források, élő LP-sor), és az ADS1115 (hiányzó chip, megtalálás 0x49-en, kalibrálás, CH11 forrásként, kihúzás menet közben). A webes oldal JS-ét jsdom alatt is teszteltem (`test/web/*.js`: könyvtár, mentés / visszaállítás, a három réteg, görbék, GV-k, logikai kapcsolók, telemetria). ASan/UBSan alatt is hibátlan. A `test_home` az elrendezés-fájl tisztítását ellenőrzi.
   Képernyőképeket ment mindhárom témával (`sim/shots/`).
 
 ## Amit NEM tudtam ellenőrizni (nem futott valódi lapon)
@@ -630,8 +630,8 @@ esptool.py --chip esp32p4 -b 921600 write_flash 0x0 bin/anytx_jc4880p443_rev3_fa
 esptool.py --chip esp32p4 -b 921600 write_flash 0x10000 bin/anytx_jc4880p443_rev1_update.bin   # P4 rev 1.x
 esptool.py --chip esp32p4 -b 921600 write_flash 0x10000 bin/anytx_jc4880p443_rev3_update.bin   # P4 rev 3.x
 ```
-(A böngészős esptool-js-ben: a fájl mellé a cím 0x10000.) A rádiók és modellek az SD-kártyán vannak, ezeket a gyári
-kép sem törli. A webes szerkesztő mentése (Radios & models › Back up everything) a panel beállításait és a kezdőképernyőket is
+(A böngészős esptool-js-ben: a fájl mellé a cím 0x10000.) A bemeneti eszközök és modellek az SD-kártyán vannak, ezeket a gyári
+kép sem törli. A webes szerkesztő mentése (Input devices & models › Back up everything) a panel beállításait és a kezdőképernyőket is
 tartalmazza – Wi-Fi-n át (a panelhez kapcsolódva) készítve.
 Képernyőképek a szimulátorból: `docs/screens/`.
 

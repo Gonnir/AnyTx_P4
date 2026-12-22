@@ -542,7 +542,7 @@ uint16_t Engine::newRadio(const char* name, uint8_t kind) {
     if (!storeAvailable()) return 0;
     if (kind == RADIO_USB && !_vid) return 0;                           // nincs csatlakoztatott eszköz
     char nm[LIB_NAME];
-    if (!sanitizeName(name, nm, sizeof nm)) snprintf(nm, sizeof nm, kind == RADIO_BUILTIN ? "BUILT-IN" : kind == RADIO_USB ? "USB %04X:%04X" : "RADIO", _vid, _pid);
+    if (!sanitizeName(name, nm, sizeof nm)) snprintf(nm, sizeof nm, kind == RADIO_BUILTIN ? "BUILT-IN" : kind == RADIO_USB ? "USB %04X:%04X" : "DEVICE", _vid, _pid);
     RadioData* rd = new RadioData();
     if (kind == RADIO_MANUAL) *rd = _cfg->cfg.rd;
     if (kind == RADIO_BUILTIN) rd->panel_io_on = true;                    // a saját gombok / potok
