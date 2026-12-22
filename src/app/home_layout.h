@@ -45,6 +45,7 @@ enum HomeWidget : uint8_t {
     HW_IMAGE,        // választott kép az SD images mappájából (egy nagy gomb méretében), mellette a preset neve (ui/model_image.h)
     HW_TELEM,        // 1-3 telemetria-szenzor egy sorban (wstart = 1. TS_* szenzor, tsens = 2. és 3.; 0: nincs; shared/telem.h)
     HW_GPS,          // a modell utolsó GPS-pozíciója QR-kóddal (ui/gpslog.h), 2 egység
+    HW_STICK,        // egy bot a trimjeivel és 4 választott csatorna sávja (wcfg), 2 egység
     HW_COUNT
 };
 inline bool home_is_virt(uint8_t t) { return t == HW_VIRT || t == HW_VIRT_BIG; }
@@ -55,7 +56,7 @@ inline const char* home_widget_name(uint8_t w) {
                                              "Virtual buttons", "Model info", "Big virtual buttons",
                                              "Virtual axis 1", "Virtual axis 2", "Virtual axis 3", "Virtual axis 4",
                                              "Virtual axis 5", "Virtual axis 6", "Virtual axis 7", "Virtual axis 8",
-                                             "Timer (compact)", "Timer (large)", "Model image", "Telemetry", "Model position" };
+                                             "Timer (compact)", "Timer (large)", "Model image", "Telemetry", "Model position", "Stick + channels" };
     return w < HW_COUNT ? N[w] : "?";
 }
 
@@ -80,6 +81,8 @@ struct HomeLayout {
     char     img_name[HOME_IMG_MAX][HOME_IMG_NAME] = {};
     // A telemetria-widget (HW_TELEM) 2. és 3. szenzora (az 1. a wstart); 0 = nincs. A végén: a régebbi fájlokban 0.
     uint8_t  tsens[HOME_MAX_PAGES][HOME_MAX_WIDGETS][2] = {};
+    // A botos widgetek (HW_GIMBALS, HW_STICK) beállítása, 8 hely (home_cfg_*). A végén: a régebbi fájlokban 0 = alap.
+    uint8_t  wcfg[HOME_MAX_PAGES][HOME_MAX_WIDGETS][8] = {};
 };
 #define HOME_DEF_VIRT_COUNT 4
 #define HOME_V3_BASE offsetof(HomeLayout, img_name)   // a képhelyek nélküli v3-as fájl mérete
@@ -101,6 +104,32 @@ struct HomeLayoutV2 {
 };
 #define HOME_V1_SIZE offsetof(HomeLayoutV2, vax_kind)
 
+// ─── A botos widgetek beállítása (wcfg) ──────────────────────────────────────
+// Csatorna-hely: 0 = alap, 1..16 = CH1..CH16, + HCFG_INV: a mutatott állás fordítva. Trim-hely: 0 = alap, 1..8 = T1..T8, 9 = nincs.
+//   HW_GIMBALS: 0 bal X, 1 bal Y, 2 jobb X, 3 jobb Y (alap CH4, CH3, CH1, CH2 - Mode 2); 4..7 a trimjeik (alap T4, T3, T1, T2)
+//   HW_STICK:   0 X, 1 Y (alap CH1, CH2); 2, 3 a trimjeik (alap T1, T2); 4..7 a sávok csatornái (alap CH5..CH8)
+#define HCFG_INV       0x80
+#define HCFG_TRIM_NONE 9
+inline bool home_has_cfg(uint8_t t) { return t == HW_GIMBALS || t == HW_STICK; }
+inline bool home_cfg_is_trim(uint8_t t, int k) { return t == HW_GIMBALS ? k >= 4 : (k == 2 || k == 3); }
+inline int  home_cfg_default(uint8_t t, int k) {
+    static const uint8_t G[8] = { 3, 2, 0, 1, 3, 2, 0, 1 }, S[8] = { 0, 1, 0, 1, 4, 5, 6, 7 };
+    return t == HW_GIMBALS ? G[k & 7] : S[k & 7];
+}
+inline bool home_cfg_byte_ok(uint8_t t, int k, uint8_t b) {
+    if (home_cfg_is_trim(t, k)) return b <= HCFG_TRIM_NONE;
+    return (b & 0x7F) <= 16;
+}
+inline int home_cfg_ch(const HomeLayout& l, int p, int i, int k, bool* inv) {      // a csatorna (0..15); inv: fordítva
+    uint8_t b = l.wcfg[p][i][k]; int c = b & 0x7F;
+    if (inv) *inv = (b & HCFG_INV) != 0;
+    return c >= 1 && c <= 16 ? c - 1 : home_cfg_default(l.w[p][i], k);
+}
+inline int home_cfg_trim(const HomeLayout& l, int p, int i, int k) {               // a trim (0..7), -1: nincs
+    uint8_t b = l.wcfg[p][i][k];
+    if (b == HCFG_TRIM_NONE) return -1;
+    return b >= 1 && b <= 8 ? b - 1 : home_cfg_default(l.w[p][i], k);
+}
 inline int home_page_widgets(const HomeLayout& l, int p) {
     int n = 0; while (n < HOME_MAX_WIDGETS && l.w[p][n] != HW_NONE) n++; return n;
 }
@@ -120,7 +149,7 @@ inline void home_sanitize(HomeLayout& l) {
     if (l.pages < 1) l.pages = 1;
     if (l.pages > HOME_MAX_PAGES) l.pages = HOME_MAX_PAGES;
     for (int p = 0; p < HOME_MAX_PAGES; p++) {
-        uint8_t t[HOME_MAX_WIDGETS] = {}, c[HOME_MAX_WIDGETS] = {}, s[HOME_MAX_WIDGETS] = {}, x[HOME_MAX_WIDGETS][2] = {}; int n = 0;
+        uint8_t t[HOME_MAX_WIDGETS] = {}, c[HOME_MAX_WIDGETS] = {}, s[HOME_MAX_WIDGETS] = {}, x[HOME_MAX_WIDGETS][2] = {}, g[HOME_MAX_WIDGETS][8] = {}; int n = 0;
         if (p < l.pages) for (int i = 0; i < HOME_MAX_WIDGETS; i++) if (l.w[p][i] > HW_NONE && l.w[p][i] < HW_COUNT) {
             t[n] = l.w[p][i];
             if (home_is_virt(t[n])) {
@@ -131,10 +160,12 @@ inline void home_sanitize(HomeLayout& l) {
             } else if (t[n] == HW_TELEM) {
                 s[n] = l.wstart[p][i] < TS_COUNT ? l.wstart[p][i] : 0;
                 for (int k = 0; k < 2; k++) x[n][k] = l.tsens[p][i][k] < TS_COUNT ? l.tsens[p][i][k] : 0;
+            } else if (home_has_cfg(t[n])) {
+                for (int k = 0; k < 8; k++) g[n][k] = home_cfg_byte_ok(t[n], k, l.wcfg[p][i][k]) ? l.wcfg[p][i][k] : 0;
             }
             n++;
         }
-        memcpy(l.w[p], t, sizeof t); memcpy(l.wcount[p], c, sizeof c); memcpy(l.wstart[p], s, sizeof s); memcpy(l.tsens[p], x, sizeof x);
+        memcpy(l.w[p], t, sizeof t); memcpy(l.wcount[p], c, sizeof c); memcpy(l.wstart[p], s, sizeof s); memcpy(l.tsens[p], x, sizeof x); memcpy(l.wcfg[p], g, sizeof g);
     }
     for (int i = 0; i < HOME_VIRT_MAX; i++) {
         l.virt_name[i][HOME_VIRT_NAME - 1] = 0;
@@ -230,7 +261,7 @@ inline int home_widget_units(const HomeLayout& l, int p, int i, int trimCount) {
     uint8_t t = l.w[p][i];
     switch (t) {
         case HW_NONE: return 0;
-        case HW_GIMBALS: case HW_TIMER: case HW_TIMER_HUGE: case HW_LINK: case HW_CH_ALL: case HW_IMAGE: case HW_GPS: return 2;
+        case HW_GIMBALS: case HW_STICK: case HW_TIMER: case HW_TIMER_HUGE: case HW_LINK: case HW_CH_ALL: case HW_IMAGE: case HW_GPS: return 2;
         case HW_TRIMS: return trimCount <= 4 ? 1 : 2;
         case HW_VIRT: case HW_VIRT_BIG: {
             int f, c; home_virt_range(l, p, i, &f, &c); if (c > 8) c = 8;
@@ -259,11 +290,13 @@ inline void home_widget_swap(HomeLayout& l, int p, int i, int j) {
     t = l.wcount[p][i]; l.wcount[p][i] = l.wcount[p][j]; l.wcount[p][j] = t;
     t = l.wstart[p][i]; l.wstart[p][i] = l.wstart[p][j]; l.wstart[p][j] = t;
     for (int k = 0; k < 2; k++) { t = l.tsens[p][i][k]; l.tsens[p][i][k] = l.tsens[p][j][k]; l.tsens[p][j][k] = t; }
+    for (int k = 0; k < 8; k++) { t = l.wcfg[p][i][k]; l.wcfg[p][i][k] = l.wcfg[p][j][k]; l.wcfg[p][j][k] = t; }
 }
 inline void home_widget_remove(HomeLayout& l, int p, int idx) {
     for (int k = idx; k < HOME_MAX_WIDGETS - 1; k++) home_widget_swap(l, p, k, k + 1);
     l.w[p][HOME_MAX_WIDGETS - 1] = HW_NONE; l.wcount[p][HOME_MAX_WIDGETS - 1] = 0; l.wstart[p][HOME_MAX_WIDGETS - 1] = 0;
     l.tsens[p][HOME_MAX_WIDGETS - 1][0] = l.tsens[p][HOME_MAX_WIDGETS - 1][1] = 0;
+    memset(l.wcfg[p][HOME_MAX_WIDGETS - 1], 0, 8);
 }
 
 // A kint lévő gomb-widgetek által használt Virt-ek (bitmaszk).

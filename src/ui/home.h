@@ -51,6 +51,10 @@ int       home_dbg_widget_type(int page, int idx);
 bool      home_dbg_image(int* w, int* h, const char** err, int nth = 0);   // az n-edik képes widget képének mérete / a hiba oka
 int       home_dbg_image_loaded();                                       // hány kép van betöltve (gyorsítótár)
 lv_obj_t* home_dbg_image_hint();
+bool        home_dbg_stick_dot(int p, int i, int which, int* x, int* y);   // a bot pöttye a párna közepéhez képest (which: 0 bal / egyetlen, 1 jobb)
+int         home_dbg_stick_bar(int p, int i, int k);                       // a "Stick + channels" k. sávjának értéke (-999: nincs)
+const char* home_dbg_stick_cap(int p, int i, int k);
+lv_obj_t*   home_dbg_image_sub();                                          // a képes widget alcíme (a bemenet)
 lv_obj_t* home_dbg_stat(int i);   // az első Link stats widget i. értéke
 lv_obj_t* home_dbg_timer_btn();
 int       home_dbg_timer();

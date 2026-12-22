@@ -51,7 +51,7 @@ int main() {
     HomeLayout ax; ax.vax_kind[0] = VAX_SW6; ax.vax_value[0] = 13; ax.vax_kind[1] = VAX_SPRING; ax.vax_value[1] = 70; ax.vax_kind[2] = 9; home_sanitize(ax);
     CHECK(ax.vax_value[0] == 20); CHECK(ax.vax_value[1] == 0); CHECK(ax.vax_kind[2] == VAX_SLIDER);
     CHECK(vax_sw6_value(0) == -100 && vax_sw6_value(5) == 100 && vax_sw6_pos(-60) == 1 && vax_sw6_pos(100) == 5);
-    CHECK(strcmp(home_widget_name(HW_VAX1 + 2), "Virtual axis 3") == 0 && HW_COUNT == HW_GPS + 1 && strcmp(home_widget_name(HW_TIMER_HUGE), "Timer (large)") == 0);
+    CHECK(strcmp(home_widget_name(HW_VAX1 + 2), "Virtual axis 3") == 0 && HW_COUNT == HW_STICK + 1 && strcmp(home_widget_name(HW_STICK), "Stick + channels") == 0 && strcmp(home_widget_name(HW_TIMER_HUGE), "Timer (large)") == 0);
 
     // képes widgetek: saját képhely, megosztott hely szétválasztása, hibás név, régi (rövidebb) v3-as fájl
     {   HomeLayout im; im.w[0][0] = HW_IMAGE; im.w[0][1] = HW_IMAGE; im.w[0][2] = HW_TIMER;
@@ -122,6 +122,12 @@ int main() {
         home_widget_remove(t, 0, 0); CHECK(t.w[0][0] == HW_NONE && t.tsens[0][0][1] == 0);
         home_virt_grid(true, 1, &cols, &rows); CHECK(cols == 1 && rows == 1);
     }
+    // a botos widgetek beállítása: a widgettel együtt mozog, a hibás bájt alapra áll
+    { HomeLayout l; l.w[0][0] = HW_TIMER; l.w[0][1] = HW_STICK; l.wcfg[0][1][0] = 3 | HCFG_INV; l.wcfg[0][1][2] = 12; l.wcfg[0][1][4] = 40;
+      home_sanitize(l); bool inv; CHECK(home_cfg_ch(l, 0, 1, 0, &inv) == 2 && inv && home_cfg_trim(l, 0, 1, 2) == 0 && home_cfg_ch(l, 0, 1, 4, nullptr) == 4);
+      home_widget_swap(l, 0, 0, 1); CHECK(l.w[0][0] == HW_STICK && home_cfg_ch(l, 0, 0, 0, &inv) == 2 && inv);
+      l.wcfg[0][0][3] = HCFG_TRIM_NONE; CHECK(home_cfg_trim(l, 0, 0, 3) == -1 && home_cfg_trim(l, 0, 0, 2) == 0);
+      HomeLayout g; CHECK(home_cfg_ch(g, 0, 0, 0, nullptr) == 3 && home_cfg_ch(g, 0, 0, 2, nullptr) == 0 && home_cfg_trim(g, 0, 0, 5) == 2); }
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

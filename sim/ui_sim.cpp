@@ -1055,6 +1055,8 @@ int main(int argc, char** argv) {
         CHECK(ok && iw > 0 && ih > 0 && iw <= 211 && ih <= 162 && (iw == 211 || ih == 162));   // a 2 egységes widget képdoboza: 211 x 162
         CHECK(abs(iw * 200 - ih * 300) <= 300);
         snap("91_model_image_png");
+        { lv_obj_t* sub = ui::home_dbg_image_sub(); printf("    image widget: '%s' / '%s'\n", lv_label_get_text(ui::home_dbg_image_sub()) ? lv_label_get_text(sub) : "", model.slow.radio_name);
+          CHECK(sub && strstr(lv_label_get_text(sub), model.slow.radio_name) && model.slow.radio_name[0]); }
         // 2) JPEG, szóközzel és nagybetűs kiterjesztéssel a nevében; a PNG felszabadul
         pick(1);
         ok = ui::home_dbg_image(&iw, &ih, &ie);
@@ -1672,6 +1674,53 @@ int main(int argc, char** argv) {
         CHECK(!file_exists("/tmp/anytx_sim_fs/r/0003/radio.bin") && model.slow.radio == 0);
         lib_cmd(LIB_LOAD_RADIO, 2, 0); step(2000); CHECK(model.slow.radio == 2);
         ui::profiles_close(); ui::goto_tab(ui::TAB_HOME); step(300);
+    }
+
+    if (full) {
+        printf("[38] stick widgets: Gimbals with chosen channels / trims / reversed, and Stick + channels\n");
+        HomeLayout& L = homeStore.layout();
+        ui::goto_tab(ui::TAB_HOME); ui::home_rebuild(); ui::home_dbg_goto(0); step(300);
+        int gp = -1, gi = -1; for (int p = 0; p < L.pages && gp < 0; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++) if (L.w[p][i] == HW_GIMBALS) { gp = p; gi = i; break; }
+        CHECK(gp >= 0);
+        sim_pad_axis(0, 16384); step(500);                                   // CH1 (aileron) ~ +50 %
+        int x, y, ch1 = model.chPercent(0);
+        if (gp >= 0) {
+            CHECK(ui::home_dbg_stick_dot(gp, gi, 1, &x, &y) && x > 10);           // alap: a jobb bot X-e a CH1
+            // a szerkesztőben: a bal bot X-e legyen a CH1
+            ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_home_cfg_button()); step(300);
+            { lv_obj_t* e = ui::homecfg_dbg_btn("edit", gp); CHECK(e); if (e) tap_obj(e); step(300); }
+            { lv_obj_t* we = ui::homecfg_dbg_btn("wedit", gi); CHECK(we); if (we) tap_obj(we); step(300); }
+            choose("Left stick X channel", 0); step(200);
+            choose("Right stick X trim", 0); step(200);                       // a jobb X trimje: nincs
+            snap("D2_gimbals_setup");
+            CHECK(L.wcfg[gp][gi][0] == 1 && L.wcfg[gp][gi][6] == HCFG_TRIM_NONE);
+            ui::homecfg_close(); ui::goto_tab(ui::TAB_HOME); ui::home_dbg_goto(gp); step(500);
+            CHECK(ui::home_dbg_stick_dot(gp, gi, 0, &x, &y) && x > 10);
+            L.wcfg[gp][gi][0] = 1 | HCFG_INV; ui::home_rebuild(); ui::home_dbg_goto(gp); step(400);   // fordítva
+            CHECK(ui::home_dbg_stick_dot(gp, gi, 0, &x, &y) && x < -10);
+            printf("    gimbals: left X = CH1 reversed -> dot x %d (CH1 %d%%)\n", x, ch1);
+            memset(L.wcfg[gp][gi], 0, 8); ui::home_rebuild(); step(200);
+        }
+        // Stick + channels az 1. oldal elejére
+        for (int i = HOME_MAX_WIDGETS - 1; i > 0; i--) home_widget_swap(L, 0, i, i - 1);
+        L.w[0][0] = HW_STICK; memset(L.wcfg[0][0], 0, 8); L.wcount[0][0] = L.wstart[0][0] = 0;
+        home_sanitize(L); ui::home_rebuild(); ui::home_dbg_goto(0); step(500);
+        CHECK(ui::home_dbg_stick_dot(0, 0, 0, &x, &y) && x > 10);               // alap: X = CH1
+        printf("    stick bars: %d %d %d %d (CH5..8 %d %d %d %d) caps '%s'\n", ui::home_dbg_stick_bar(0, 0, 0), ui::home_dbg_stick_bar(0, 0, 1), ui::home_dbg_stick_bar(0, 0, 2), ui::home_dbg_stick_bar(0, 0, 3),
+               model.chPercent(4), model.chPercent(5), model.chPercent(6), model.chPercent(7), ui::home_dbg_stick_cap(0, 0, 0));
+        for (int k = 0; k < 4; k++) CHECK(ui::home_dbg_stick_bar(0, 0, k) == model.chPercent((uint8_t)(4 + k)));
+        CHECK(!strncmp(ui::home_dbg_stick_cap(0, 0, 0), "CH5", 3));
+        L.wcfg[0][0][4] = 1; L.wcfg[0][0][0] = 2 | HCFG_INV; ui::home_rebuild(); ui::home_dbg_goto(0); step(400);   // 1. sáv: CH1; X: CH2 fordítva
+        CHECK(ui::home_dbg_stick_bar(0, 0, 0) == model.chPercent(0) && !strncmp(ui::home_dbg_stick_cap(0, 0, 0), "CH1", 3));
+        { int x2, y2; CHECK(ui::home_dbg_stick_dot(0, 0, 0, &x2, &y2)); int c2 = model.chPercent(1); CHECK(c2 == 0 ? abs(x2) <= 1 : (x2 < 0) == (c2 > 0)); }
+        snap("D3_stick_widget");
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_home_cfg_button()); step(300);
+        { lv_obj_t* e = ui::homecfg_dbg_btn("edit", 0); if (e) tap_obj(e); step(300); lv_obj_t* we = ui::homecfg_dbg_btn("wedit", 0); CHECK(we); if (we) tap_obj(we); step(300); }
+        choose("Bar 4 channel", 15); step(200); CHECK((L.wcfg[0][0][7] & 0x7F) == 16);
+        snap("D4_stick_setup");
+        ui::homecfg_close();
+        home_widget_remove(L, 0, 0); home_sanitize(L); ui::goto_tab(ui::TAB_HOME); ui::home_rebuild(); step(300);
+        sim_pad_axis(0, 0); step(300);
     }
 
     printf("\n%d checks, %d failures\n", checks, fails);

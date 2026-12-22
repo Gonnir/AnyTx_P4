@@ -508,7 +508,9 @@ a virtuális gombok és tengelyek beállítása, a csúszkák állása.
 - Mentett modell nélkül minden az alapelrendezésbe megy.
 - Fájlok: `/anytx/home.bin` (alap) és `/anytx/home/RRRRMMMM.bin` (modellenként, a bemeneti eszköz és a modell számával).
 - **Oldalak**: új oldal, oldalanként a widgetek sorrendje (fel / le), törlés, új widget, az oldal törlése.
-- **Widgetek**: Gimbals (botok + trimek + AETR), Trims only (CH1–4 és minden csatorna, amelynek trim-gombja van),
+- **Widgetek**: Gimbals (két bot + trimek + a 4 csatorna értéke; ✎: tengelyenként a csatorna, fordítva, a trim),
+  **Stick + channels** (egy bot a két trimjével, mellette 4 választott csatorna sávja; ✎: a bot csatornái fordíthatóan, a trimjei,
+  a 4 sáv csatornája), Trims only (CH1–4 és minden csatorna, amelynek trim-gombja van),
   Timer (ív, választható), Timer (compact) – egy vékony sor, Timer (large) – nagyon nagy számok, messziről is olvasható,
   All timers, Link stats (9 érték), Link summary (LQ, RSSI, SNR, TX power),
   Channels 1-8 / 5-12 / 9-16 / All channels, Virtual buttons, Big virtual buttons
@@ -548,7 +550,8 @@ Mindhárom téma (Neon square, Midnight, Blue light) megmaradt; a betűk a sűr�
 
 A kép **a modellé**: a **Model › Models › a modell sora › Picture** mezőben kell kiválasztani (ugyanott, ahol a
 modell átnevezhető). A **Model image** widget (Model › Home screen › Add widget) mindig a betöltött modell képét mutatja,
-mellette a modell nevével; modellváltáskor a kép is vált.
+mellette a modell nevével (*MODEL*), alatta a bemenettel (a bemeneti eszköz neve és a bemenet fajtája); modellváltáskor
+a kép is vált.
 
 1. másold a képeket az SD-kártya **`/anytx/images/`** mappájába (a mappát a firmware indításkor létrehozza);
 2. Model › Models › a modell › **Picture** › válaszd ki a fájlt (a lista elején a *No picture* kiveszi a képet).
@@ -563,6 +566,14 @@ jelennek meg). A kép az oldalarány megtartásával belesimul a 211×132-es ker
 kb. **211×132** (vagy 422×264) méretnél születik. A kitömörített képek a PSRAM-ban vannak (képenként ~110 KB).
 Ha a választott fájl hiányzik, a widget kiírja a nevét, és 5 másodpercenként újra keresi. Egy már látszó kép
 **cseréje** (ugyanazzal a névvel) a Picture listából újra kiválasztva, vagy újraindítás után látszik.
+
+**Botos widgetek beállítása** (Model › Home screen › oldal › a widget ✎ gombja):
+- *Gimbals*: a bal és a jobb bot X és Y tengelye egy-egy választott csatornát mutat (alapból Mode 2: CH4 / CH3, CH1 / CH2),
+  mindegyik **fordítható** (csak a kép, a csatorna nem változik), és mindegyikhez választható trim (T1–T8 vagy nincs).
+  A két bot között a négy csatorna neve és értéke.
+- *Stick + channels*: egy bot (alapból CH1 / CH2, fordítható, a T1 / T2 trimmel), mellette 4 választott csatorna
+  (alapból CH5–CH8) névvel, sávval és értékkel. 2 egység magas.
+- A beállítás az elrendezéssel együtt mentődik (modellenként).
 
 ### Menüváltási effektek ("glitch scan")
 
@@ -602,7 +613,7 @@ sim/run_tests.sh
   fájlok javítása).
 - **Teljes rendszer-szimuláció** (`sim/ui_sim.cpp`): a VALÓDI motor és a VALÓDI UI fut a memórián belüli linken,
   szimulált ELRS TX modullal (DEVICE_INFO, darabolt paraméterfa, írás, Bind, link-statisztika, egyvezetékes
-  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 690 ellenőrzés (a másik két témával 186-186):
+  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 721 ellenőrzés (a másik két témával 186-186):
   indulás és szinkron, CRSF-keretek a modul felé, botok → csatornák, súly-módosítás a motorban,
   ELRS-fa és írás, timer, a bemeneti eszközök és modellek könyvtára (beépített bemeneti eszköz, új / másolt / törölt bemeneti eszköz és modell, USB-kötés), a betanító varázsló, a bemenetek / keverősorok / kimenetek / görbék / GV-k szerkesztői, mentés, gázzár, failsafe, valamint a kezdőképernyő-szerkesztő
   (4 virtuális gomb, átnevezés, reteszelő mód, második oldal 6 widgettel, átrendezés), Virt 1 → CH5 forrásként
