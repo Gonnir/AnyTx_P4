@@ -10,32 +10,82 @@
 #include <lvgl.h>
 #include <Arduino_GFX_Library.h>
 #include <esp_heap_caps.h>
+#include <driver/spi_master.h>
+#include <driver/gpio.h>
 #include "board_pins.h"
 #include "blit.h"
 #include "../display.h"
 #include "../i2c_bus.h"
 #include "../../app/panel_prefs.h"
 
-static Arduino_GFX* g_panel = nullptr;
+static Arduino_AXS15231B* g_panel = nullptr;
 static uint16_t*    g_frame = nullptr;         // natív 320x480 RGB565, PSRAM
 static uint16_t*    g_tmp   = nullptr;         // az elforgatás munkapuffere, belső RAM
 static const int    BAND_H  = 40;              // az LVGL sávpuffer magassága (480x40 pixel, 37,5 KB)
 
 // teljesítménymérő: 2 másodpercenként egy sor a naplóban
-static uint32_t perfT0 = 0, perfFrames = 0, perfFlushUs = 0, perfPixels = 0;
+static uint32_t perfT0 = 0, perfFrames = 0, perfFlushUs = 0, perfPixels = 0, perfCopyUs = 0;
+
+// ── A teljes képkocka kiküldése ──
+// A könyvtár 2 KB-os darabokat másol és mindegyiket kivárja. Itt két nagyobb darab váltja egymást: amíg az egyiket a DMA küldi,
+// a másikba már másolódik a PSRAM-ból a következő, a várakozás alatt pedig a többi taszk fut. A két darab helye a g_tmp
+// (a képkocka küldésekor szabad), így nem kell hozzá külön belső RAM.
+static spi_device_handle_t g_qspi = nullptr;
+static const int PUSH_ROWS = 24;               // 320 * 24 * 2 = 15360 bájt; a busz határa (max_transfer_sz) 16392
+static bool push_begin() {
+    spi_device_interface_config_t c = {};
+    c.command_bits = 8; c.address_bits = 24; c.mode = 0; c.clock_speed_hz = LCD_QSPI_HZ; c.spics_io_num = -1;
+    c.flags = SPI_DEVICE_HALFDUPLEX; c.queue_size = 2;
+    if (spi_bus_add_device(SPI2_HOST, &c, &g_qspi) != ESP_OK) { g_qspi = nullptr; return false; }
+    int khz = 0; spi_device_get_actual_freq(g_qspi, &khz);
+    Serial.printf("display: QSPI clock %d kHz (asked %d)\n", khz, LCD_QSPI_HZ / 1000);
+    return true;
+}
+// Másolás a két bájt cseréjével (a panel a felső bájtot várja elöl). A maszkot az asm elrejti a fordító elől: különben felismeri a
+// cserét, és szavanként a __bswapsi2 könyvtári függvényt hívja, ami az S3-on ötször lassabb.
+static void swap_copy(uint32_t* dst, const uint32_t* src, int words) {
+    uint32_t m = 0x00FF00FFu; asm("" : "+r"(m));
+    for (int k = 0; k < words; k++) { uint32_t v = src[k]; dst[k] = ((v & m) << 8) | ((v >> 8) & m); }
+}
+static void push_frame() {
+    if (!g_qspi) { g_panel->draw16bitRGBBitmap(0, 0, g_frame, BLIT_NATIVE_W, BLIT_NATIVE_H); return; }
+    g_panel->startWrite(); g_panel->writeAddrWindow(0, 0, BLIT_NATIVE_W, BLIT_NATIVE_H); g_panel->endWrite();
+    static spi_transaction_ext_t tr[2];
+    const int PX = BLIT_NATIVE_W * PUSH_ROWS, N = BLIT_NATIVE_H / PUSH_ROWS;
+    static_assert(BLIT_NATIVE_H % PUSH_ROWS == 0 && 2 * PUSH_ROWS * BLIT_NATIVE_W <= SCREEN_W * BAND_H, "a ket darab nem fer a g_tmp-be");
+    spi_device_acquire_bus(g_qspi, portMAX_DELAY);
+    gpio_set_level((gpio_num_t)PIN_LCD_CS, 0);
+    spi_transaction_t* done;
+    for (int i = 0; i < N; i++) {
+        if (i >= 2) spi_device_get_trans_result(g_qspi, &done, portMAX_DELAY);     // a két darabbal korábbi puffer felszabadult
+        uint32_t t = micros();
+        const uint32_t* src = (const uint32_t*)(g_frame + (size_t)i * PX); uint32_t* dst = (uint32_t*)(g_tmp + (i & 1) * PX);
+        swap_copy(dst, src, PX / 2);
+        perfCopyUs += micros() - t;
+        spi_transaction_ext_t& x = tr[i & 1]; x = {};
+        x.base.flags = SPI_TRANS_MODE_QIO;
+        if (i == 0) { x.base.cmd = 0x32; x.base.addr = 0x003C00; }                 // az első darab viszi a parancsot, a többi folytatja
+        else x.base.flags |= SPI_TRANS_VARIABLE_CMD | SPI_TRANS_VARIABLE_ADDR | SPI_TRANS_VARIABLE_DUMMY;
+        x.base.tx_buffer = dst; x.base.length = (size_t)PX * 16;
+        spi_device_queue_trans(g_qspi, &x.base, portMAX_DELAY);
+    }
+    for (int i = 0; i < 2; i++) spi_device_get_trans_result(g_qspi, &done, portMAX_DELAY);
+    gpio_set_level((gpio_num_t)PIN_LCD_CS, 1);
+    spi_device_release_bus(g_qspi);
+}
 
 static void flush_cb(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
     blit_region_rotated(g_frame, (const uint16_t*)px, g_tmp, a->x1, a->y1, a->x2, a->y2);
     perfPixels += (uint32_t)((a->x2 - a->x1 + 1) * (a->y2 - a->y1 + 1));
     if (lv_display_flush_is_last(d)) {
         uint32_t t = micros();
-        g_panel->draw16bitRGBBitmap(0, 0, g_frame, BLIT_NATIVE_W, BLIT_NATIVE_H);
+        push_frame();
         perfFlushUs += micros() - t; perfFrames++;
         uint32_t now = millis();
         if (now - perfT0 >= 2000) {
-            Serial.printf("display: %u frames in %u ms, %u us/frame QSPI, %u px/frame rendered\n",
-                          (unsigned)perfFrames, (unsigned)(now - perfT0), (unsigned)(perfFlushUs / perfFrames), (unsigned)(perfPixels / perfFrames));
-            perfT0 = now; perfFrames = perfFlushUs = perfPixels = 0;
+            Serial.printf("display: %u frames in %u ms, %u us/frame QSPI (copy %u), %u px/frame rendered\n",
+                          (unsigned)perfFrames, (unsigned)(now - perfT0), (unsigned)(perfFlushUs / perfFrames), (unsigned)(perfCopyUs / perfFrames), (unsigned)(perfPixels / perfFrames));
+            perfT0 = now; perfFrames = perfFlushUs = perfPixels = perfCopyUs = 0;
         }
     }
     lv_display_flush_ready(d);
@@ -76,15 +126,16 @@ bool display_grab(uint16_t* dst, int y1, int y2) {
 }
 
 void display_begin() {
-    Arduino_DataBus* bus = new Arduino_ESP32QSPI(PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2, PIN_LCD_D3);
+    Arduino_DataBus* bus = new Arduino_ESP32QSPI(PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2, PIN_LCD_D3, true);   // true: a busz csak a parancs idejére foglalt
     g_panel = new Arduino_AXS15231B(bus, GFX_NOT_DEFINED, 0, false, BLIT_NATIVE_W, BLIT_NATIVE_H);
     if (!g_panel->begin(LCD_QSPI_HZ)) Serial.println("display: panel begin failed");
     g_frame = (uint16_t*)heap_caps_calloc((size_t)BLIT_NATIVE_W * BLIT_NATIVE_H, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     const size_t band = (size_t)SCREEN_W * BAND_H * 2;
     void* buf = heap_caps_malloc(band, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    g_tmp = (uint16_t*)heap_caps_malloc(band, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    g_tmp = (uint16_t*)heap_caps_aligned_alloc(16, band, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     if (!g_frame || !buf || !g_tmp) { Serial.println("display: out of memory for the frame / band buffers"); abort(); }
-    g_panel->draw16bitRGBBitmap(0, 0, g_frame, BLIT_NATIVE_W, BLIT_NATIVE_H);
+    if (!push_begin()) Serial.println("display: fast QSPI path unavailable");
+    push_frame();
     ledcAttach(PIN_LCD_BL, 5000, 8);
     backlight_set(0);                               // az első képkocka után kapcsol be (main.cpp)
 

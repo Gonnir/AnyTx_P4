@@ -116,8 +116,11 @@ static HomeStore homeStore;
 // ── motor-taszk: 2 kHz-es ütemezés (0,5 ms-os esp_timer ébreszti), így 500 Hz-es ELRS-nél is pontos ──
 static TaskHandle_t engineTask = nullptr;
 static void engine_tick(void*) { if (engineTask) xTaskNotifyGive(engineTask); }
+#ifndef ANYTX_USB_HOST
+#define ANYTX_USB_HOST true      // false: a USB host nem indul, a port a PC-é marad (napló, feltöltés; platformio.ini: jc3248w535_pc)
+#endif
 static void engine_task(void*) {
-    engine_setup(&app->pipe.eng, true);
+    engine_setup(&app->pipe.eng, ANYTX_USB_HOST);
     esp_timer_handle_t t = nullptr;
     esp_timer_create_args_t a = {}; a.callback = engine_tick; a.name = "engine";
     esp_timer_create(&a, &t); esp_timer_start_periodic(t, 500);
@@ -163,7 +166,13 @@ static void ui_task(void*) {
     { char d[160]; snprintf(d, sizeof d, "%s/images", hal_fs_root()); mkdir(d, 0775); ui::home_set_image_dir(d); }   // modellképek (SD: /anytx/images)
     ui::gpslog_begin(hal_fs_root(), &prefs);                                       // utolsó GPS-pozíció + repülési napló (SD: /anytx/logs)
     ui::set_storage_info(sd_present() ? "SD card  -  /anytx  (settings and models)" : "Internal flash  -  no SD card inserted");
+    static uint32_t t0, tl; t0 = tl = millis();
+    ui::set_init_step([](const char* what) {
+        uint32_t n = millis(); if (n - tl >= 50) Serial.printf("ui: %s %u ms\n", what, (unsigned)(n - tl));
+        vTaskDelay(1); tl = millis();             // az IDLE0 is fut: különben a taszk-watchdog újraindítaná a lapot
+    });
     ui::init(&app->model, &app->anytx);
+    Serial.printf("ui: built in %u ms\n", (unsigned)(millis() - t0));
     battery_begin();
     hwinput_begin();
     lv_refr_now(nullptr);

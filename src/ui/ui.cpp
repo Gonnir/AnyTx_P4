@@ -954,6 +954,9 @@ void set_battery(bool present, uint32_t pack_mv, uint8_t level) {
 void set_prefs(PanelPrefs* p, void (*changed)()) { g.prefs = p; g.prefsChanged = changed; sound_set_prefs(p, changed); fx_enable(p ? p->menu_fx != 0 : true); }
 void set_wifi(WifiCtl* w) { g.wifi = w; }
 void set_restart(void (*fn)()) { g.restartFn = fn; }
+static void (*g_initStep)(const char*) = nullptr;
+void set_init_step(void (*fn)(const char*)) { g_initStep = fn; }
+static void init_step(const char* what) { if (g_initStep) g_initStep(what); }
 void init(Model* m, LinkClient* link) {
     g.m = m; g.link = link;
     g.scr = lv_screen_active();
@@ -963,33 +966,38 @@ void init(Model* m, LinkClient* link) {
     else { lv_obj_set_style_bg_color(g.scr, col(BG1), 0); lv_obj_set_style_bg_grad_color(g.scr, col(BG0), 0); lv_obj_set_style_bg_grad_dir(g.scr, LV_GRAD_DIR_VER, 0); }
     lv_obj_remove_flag(g.scr, LV_OBJ_FLAG_SCROLLABLE);
     g.content = make_plain(g.scr, 0, BAR_H, SW, CONTENT_H);
-    home_build(g.content, m, link, open_homecfg); home_set_find_cb(open_find); build_channels(g.content); build_edit(g.content);
+    // Az építés alatt nincs stílusfrissítés: különben minden egyes stílushívás újraszámolná az elemet (az S3-on ez 10 mp fölötti
+    // indulás). A végén egyetlen frissítés fut le az egész fán. Az oldalak között a hívó (main.cpp) szóhoz juttatja a többi taszkot.
+    lv_obj_enable_style_refresh(false);
+    home_build(g.content, m, link, open_homecfg); home_set_find_cb(open_find); build_channels(g.content); build_edit(g.content); init_step("home");
     srcpick_init(m);
-    curve_build(g.content, m, link, curves_back);
-    inputs_build(g.content, m, link, inputs_back);
-    gvars_build(g.content, m, link, gvars_back);
-    controls_build(g.content, m, link, controls_back);
-    build_settings(g.content);
-    cal_build(g.content, m, link, cal_back);
-    wizard_build(g.content, m, link, wizard_back);
-    timers_build(g.content, m, link, timers_back);
-    sf_build(g.content, m, link, sf_back);
-    sound_build(g.content, m, link, sound_back);
-    telem_build(g.content, m, link, telem_back);
-    logic_build(g.content, m, link, logic_back);
-    findmodel_build(g.content, m, find_back);
-    mixes_build(g.content, m, link, mixes_back); mixes_set_curve_opener(open_curve_from_mix);
-    profiles_build(g.content, m, link, profiles_back);
-    elrs_build(g.content, m, link, elrs_back);
-    output_build(g.content, m, link, output_back);
-    if (g.wifi) wireless_build(g.content, g.wifi, wireless_back);
-    diag_build(g.content, m, link, diag_back);
-    homecfg_build(g.content, homecfg_back);
-    pio_build(g.content, m, link, pio_back);
+    curve_build(g.content, m, link, curves_back); init_step("curve");
+    inputs_build(g.content, m, link, inputs_back); init_step("inputs");
+    gvars_build(g.content, m, link, gvars_back); init_step("gvars");
+    controls_build(g.content, m, link, controls_back); init_step("controls");
+    build_settings(g.content); init_step("settings");
+    cal_build(g.content, m, link, cal_back); init_step("cal");
+    wizard_build(g.content, m, link, wizard_back); init_step("wizard");
+    timers_build(g.content, m, link, timers_back); init_step("timers");
+    sf_build(g.content, m, link, sf_back); init_step("sf");
+    sound_build(g.content, m, link, sound_back); init_step("sound");
+    telem_build(g.content, m, link, telem_back); init_step("telem");
+    logic_build(g.content, m, link, logic_back); init_step("logic");
+    findmodel_build(g.content, m, find_back); init_step("findmodel");
+    mixes_build(g.content, m, link, mixes_back); mixes_set_curve_opener(open_curve_from_mix); init_step("mixes");
+    profiles_build(g.content, m, link, profiles_back); init_step("profiles");
+    elrs_build(g.content, m, link, elrs_back); init_step("elrs");
+    output_build(g.content, m, link, output_back); init_step("output");
+    if (g.wifi) wireless_build(g.content, g.wifi, wireless_back); init_step("wireless");
+    diag_build(g.content, m, link, diag_back); init_step("diag");
+    homecfg_build(g.content, homecfg_back); init_step("homecfg");
+    pio_build(g.content, m, link, pio_back); init_step("pio");
     learn_init(m);
-    build_thr_warn(g.content); build_overlay(g.content);
-    build_statusbar(g.scr);
-    build_tabbar(g.scr);
+    build_thr_warn(g.content); build_overlay(g.content); init_step("thr_warn");
+    lv_obj_enable_style_refresh(true); lv_obj_refresh_style(g.scr, LV_PART_ANY, LV_STYLE_PROP_ANY); init_step("styles");
+    lv_obj_update_layout(g.scr); init_step("layout");
+    build_statusbar(g.scr); init_step("statusbar");
+    build_tabbar(g.scr); init_step("tabbar");
     nav_init([]() { return g.overlay && !lv_obj_has_flag(g.overlay, LV_OBJ_FLAG_HIDDEN); }, []() { if (g.tab != TAB_HOME) goto_tab(TAB_HOME); });
     goto_tab(TAB_HOME);
 }

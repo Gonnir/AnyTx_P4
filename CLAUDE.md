@@ -16,13 +16,20 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
 - Mindhárom firmware fordul. Az S3-on a statikus adatok 12,8 KB-tal túllógtak a belső RAM-on, ezért a nagy, nem időkritikus
   objektumok (memóriagyűrű, Model, LinkClient, WifiManager, hanglista, HomeCtx, a két Companion) a PSRAM-ban jönnek létre
   (`src/app/psram.h`). Statikus belső RAM: S3 150 KB / 320 KB, P4 rev3 152 KB (volt 290 KB). A napló 2 mp-enként írja a
-  szabad és a legkisebb szabad memóriát (`mem: ...`); a System › Device oldalra még nincs kirakva. Vason még semmi sincs mérve.
+  szabad és a legkisebb szabad memóriát (`mem: ...`); a System › Device oldalra még nincs kirakva.
 - Ellenőrzések: ui_sim p4: 721 / 0 hiba (téma 1), 186 / 0 (téma 0 és 2); egységtesztek ASan alatt zöldek; 4 webes teszt zöld.
 - **2. fázis és a 3. fázis rajzi része előrehozva, kész (szimulátorban):** minden képernyő 480×320-ra igazítva. A képernyőkód a P4
   képpontjaiban számol, a függőleges méret `SY()`-n megy át (S3: 3/4), a betűméretek, oszlopszámok, sávok a lapprofilból jönnek
   (`form_*.h`); új elemnél is így írd. A kezdőképernyő widgetjei az egységmagasságból (`hy()`, `LOW`). Az S3 alap-oldala: botok,
   időzítő, link-sor (5 egység); egy P4-es, 7 egységes oldal az S3-on görgethető. ui_sim mindkét profillal: 721 / 0 (téma 1), 186 / 0
   (téma 0 és 2); a P4 képei képpontra változatlanok. Hátravan a 3. fázisból: P4 <-> S3 modellcsere tesztje.
+- **Első futás S3-vason (2026-12-22, COM4):** az `env:jc3248w535_pc` próbaváltozattal (a USB-C végig soros port, USB host nincs; az éles
+  `jc3248w535` a portot hostnak veszi el, ott a COM port eltűnik). Kijelző, SD (8 GB) és motor elindul, 1 perc alatt nincs újraindulás.
+  Javítva: a felület építése 12 mp fölött volt, a taszk-watchdog újraindította (most az építés alatt nincs stílusfrissítés, és
+  oldalanként szóhoz jut az IDLE0); a képkocka küldése 60 -> 18,6 ms (saját átlapolt DMA, `push_frame()`), 11 -> 35 kép/mp.
+  Mérve, Wi-Fi és USB nélkül: belső szabad 77 KB (min. 77 KB, legnagyobb blokk 37 KB), PSRAM 6,9 MB; a QSPI órajele ténylegesen 40 MHz.
+  Nyitott: a felület építése még 6,8 mp (ennyi ideig sötét a képernyő; az oldalakat megnyitáskor kellene építeni), a 48 KB-os
+  memória-kapu Wi-Fivel nincs mérve, érintés / hang / CRSF nincs kipróbálva.
 - Az S3-on a Panel I/O menü még a P4 lábneveit írja (IO28, IO49...): az 1. fázis dolga.
 - Következő: **1. fázis** (váltható USB-port, RP2040 I/O-bővítő, AUX / PPM közös láb az S3-on, a hiányzó panel-lábak elrejtése
   a menüben és a webes szerkesztőben). Az S3-as firmware addig csak fordítási próba, ne kerüljön kiadásba.
