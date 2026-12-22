@@ -164,11 +164,9 @@ std::string g_root;
 CrsfPort& hal_crsf_port() { return g_port; }
 AuxPort&  hal_aux_port()  { return g_aux; }
 AuxPort&  hal_iox_port()  { return BOARD_IOX_UART0 ? g_iox_own : g_aux; }
-void hal_ppm_in_begin(int, void (*)()) {}
-void hal_ppm_timer_start(uint32_t, uint32_t (*)(void*), void*) {}
-void hal_ppm_timer_stop() {}
-void hal_ppm_pin_begin(int) {}
-void hal_ppm_pin_write(int, bool) {}
+void hal_ppm_in_begin(int, void (*)(uint32_t)) {}
+void hal_ppm_out_begin(int, bool, int (*)(void*, uint32_t*), void*) {}
+void hal_ppm_out_end() {}
 void hal_crit_enter() {} void hal_crit_exit() {} void hal_crit_enter_isr() {} void hal_crit_exit_isr() {}
 void hal_led(uint8_t, uint8_t, uint8_t) {}
 // Panel I/O: a teszt állítja a lábak szintjét / ADC-értékét (sim_pio_set)

@@ -5,8 +5,7 @@
 //          félduplexben a TX láb kimeneti meghajtóját csak adás idejére kapcsoljuk be, egylábas módban
 //          a GPIO-mátrix az UART RX jelét is a TX lábról veszi (így látszik a saját visszhang, mint az RP2040-en).
 //  AUX:    UART2, PIN_AUX_RX (SBUS: 100000 8E2 fordítva; CRSF aux és Pot/Btn: 8N1).
-//  PPM ki: gptimer riasztás (1 µs felbontás), az előző riasztáshoz képest ütemezve.
-//  PPM be: GPIO felfutó él megszakítás.
+//  PPM ki: RMT (1 µs felbontás).   PPM be: MCPWM capture. Az éleket mindkettőnél a hardver időzíti.
 //  Watchdog: ESP-IDF task watchdog a motor taszkján. Újraindítás-őr: __NOINIT_ATTR szavak.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "log.h"
@@ -15,7 +14,11 @@
 #include "driver/uart.h"
 #include "driver/gpio.h"
 #include "esp_private/gpio.h"      // gpio_func_sel
-#include "driver/gptimer.h"
+#include "driver/mcpwm_cap.h"
+#include "driver/rmt_tx.h"
+#include "driver/rmt_encoder.h"
+#include "soc/soc_caps.h"
+#include "freertos/semphr.h"
 #include "esp_rom_gpio.h"
 #include "soc/uart_periph.h"
 #include "esp_task_wdt.h"
@@ -109,7 +112,7 @@ public:
         const int rx = fmt == AuxFormat::IOX_8N1 ? PIN_IOX_RX : PIN_AUX_RX;
         uart_set_pin(_u, UART_PIN_NO_CHANGE, rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
         if (sbus) uart_set_line_inverse(_u, UART_SIGNAL_RXD_INV);
-        else gpio_set_pull_mode((gpio_num_t)rx, GPIO_PULLUP_ONLY);   // nyitott bemenet ne zajongjon
+        gpio_set_pull_mode((gpio_num_t)rx, sbus ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);   // nyitott bemenet a nyugalmi szinten álljon (SBUS: alacsony)
         uart_set_rx_timeout(_u, 3);
         _inst = true;
     }
@@ -136,20 +139,6 @@ IoxUart0    g_iox_uart0;
 AuxPortEsp  g_aux_port;
 portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
 
-// ── PPM kimenet: gptimer ─────────────────────────────────────────────────────────
-gptimer_handle_t g_ppm_timer = nullptr;
-uint32_t (*g_ppm_cb)(void*) = nullptr;
-void* g_ppm_arg = nullptr;
-
-bool ppm_alarm(gptimer_handle_t t, const gptimer_alarm_event_data_t* e, void*) {
-    uint32_t d = g_ppm_cb ? g_ppm_cb(g_ppm_arg) : 0;
-    if (!d) return false;
-    gptimer_alarm_config_t a = {};
-    a.alarm_count = e->alarm_value + d;              // az előző riasztáshoz képest: nincs csúszás
-    gptimer_set_alarm_action(t, &a);
-    return false;
-}
-
 __NOINIT_ATTR uint32_t g_noinit[4];
 } // namespace
 
@@ -157,31 +146,72 @@ CrsfPort& hal_crsf_port() { return g_crsf_port; }
 AuxPort&  hal_aux_port()  { return g_aux_port; }
 AuxPort&  hal_iox_port()  { if (BOARD_IOX_UART0) return g_iox_uart0; return g_aux_port; }
 
-void hal_ppm_in_begin(int pin, void (*isr)()) {
-    pinMode(pin, INPUT_PULLUP);
-    attachInterrupt(digitalPinToInterrupt(pin), isr, RISING);
+// ── PPM bemenet: az MCPWM időmérője jegyzi az éleket, a megszakítás késése nem számít ──
+static void (*g_ppm_edge)(uint32_t) = nullptr;
+static uint32_t g_cap_hz = 80000000;
+static bool ppm_captured(mcpwm_cap_channel_handle_t, const mcpwm_capture_event_data_t* e, void*) {
+    static uint32_t prev = 0;
+    const uint32_t d = e->cap_value - prev; prev = e->cap_value;
+    if (g_ppm_edge) g_ppm_edge((uint32_t)(((uint64_t)d * 1000000 + g_cap_hz / 2) / g_cap_hz));
+    return false;
+}
+void hal_ppm_in_begin(int pin, void (*edge)(uint32_t)) {
+    static mcpwm_cap_timer_handle_t t = nullptr; static mcpwm_cap_channel_handle_t ch = nullptr;
+    g_ppm_edge = edge;
+    if (ch) return;
+    gpio_set_pull_mode((gpio_num_t)pin, GPIO_PULLUP_ONLY);
+    mcpwm_capture_timer_config_t tc = {}; tc.group_id = 0; tc.clk_src = MCPWM_CAPTURE_CLK_SRC_DEFAULT;
+    if (mcpwm_new_capture_timer(&tc, &t) != ESP_OK) { Log.println("ppm in: no capture timer"); return; }
+    mcpwm_capture_timer_get_resolution(t, &g_cap_hz);
+    mcpwm_capture_channel_config_t cc = {}; cc.gpio_num = pin; cc.prescale = 1; cc.flags.pos_edge = 1;
+    if (mcpwm_new_capture_channel(t, &cc, &ch) != ESP_OK) { Log.println("ppm in: no capture channel"); return; }
+    gpio_set_pull_mode((gpio_num_t)pin, GPIO_PULLUP_ONLY);
+    mcpwm_capture_event_callbacks_t cb = {}; cb.on_cap = ppm_captured;
+    mcpwm_capture_channel_register_event_callbacks(ch, &cb, nullptr);
+    mcpwm_capture_channel_enable(ch); mcpwm_capture_timer_enable(t); mcpwm_capture_timer_start(t);
 }
 
-void hal_ppm_timer_start(uint32_t first_us, uint32_t (*cb)(void*), void* arg) {
-    hal_ppm_timer_stop();
-    g_ppm_cb = cb; g_ppm_arg = arg;
-    gptimer_config_t c = {};
-    c.clk_src = GPTIMER_CLK_SRC_DEFAULT; c.direction = GPTIMER_COUNT_UP; c.resolution_hz = 1000000;
-    if (gptimer_new_timer(&c, &g_ppm_timer) != ESP_OK) { g_ppm_timer = nullptr; return; }
-    gptimer_event_callbacks_t cbs = {}; cbs.on_alarm = ppm_alarm;
-    gptimer_register_event_callbacks(g_ppm_timer, &cbs, nullptr);
-    gptimer_enable(g_ppm_timer);
-    gptimer_alarm_config_t a = {}; a.alarm_count = first_us;
-    gptimer_set_alarm_action(g_ppm_timer, &a);
-    gptimer_start(g_ppm_timer);
+// ── PPM kimenet: az RMT adja ki a keretet; a taszk csak a következőt készíti elő (a pár tíz µs-os váltás a szinkronszünetbe esik) ──
+namespace {
+struct PpmOut { rmt_channel_handle_t ch; rmt_encoder_handle_t enc; int (*frame)(void*, uint32_t*); void* arg; volatile bool run; TaskHandle_t task; SemaphoreHandle_t done; } g_ppm = {};
+void ppm_task(void*) {
+    uint32_t us[PPM_FRAME_SEGS]; rmt_symbol_word_t sym[PPM_FRAME_SEGS / 2 + 4];
+    rmt_transmit_config_t tx = {};
+    while (g_ppm.run) {
+        const int n = g_ppm.frame(g_ppm.arg, us);
+        if (n <= 0) { vTaskDelay(pdMS_TO_TICKS(5)); continue; }
+        uint16_t half[2 * (PPM_FRAME_SEGS / 2 + 4)]; bool lev[2 * (PPM_FRAME_SEGS / 2 + 4)]; int h = 0;
+        for (int i = 0; i < n; i++) {
+            uint32_t d = us[i];
+            while (d > 30000) { half[h] = 20000; lev[h++] = !(i & 1); d -= 20000; }       // egy szakasz legfeljebb 32767 µs
+            half[h] = (uint16_t)d; lev[h++] = !(i & 1);
+        }
+        if (h & 1) { half[h] = 1000; lev[h] = lev[h - 1]; half[h - 1] -= 1000; h++; }        // a szinkronszünet kettévágva
+        for (int i = 0; i < h; i += 2) { sym[i / 2].duration0 = half[i]; sym[i / 2].level0 = lev[i]; sym[i / 2].duration1 = half[i + 1]; sym[i / 2].level1 = lev[i + 1]; }
+        if (rmt_transmit(g_ppm.ch, g_ppm.enc, sym, (h / 2) * sizeof sym[0], &tx) != ESP_OK) { vTaskDelay(pdMS_TO_TICKS(5)); continue; }
+        rmt_tx_wait_all_done(g_ppm.ch, 200);
+    }
+    xSemaphoreGive(g_ppm.done);
+    vTaskDelete(nullptr);
 }
-void hal_ppm_timer_stop() {
-    if (!g_ppm_timer) return;
-    gptimer_stop(g_ppm_timer); gptimer_disable(g_ppm_timer); gptimer_del_timer(g_ppm_timer);
-    g_ppm_timer = nullptr;
 }
-void hal_ppm_pin_begin(int pin) { gpio_reset_pin((gpio_num_t)pin); gpio_set_direction((gpio_num_t)pin, GPIO_MODE_OUTPUT); }
-void hal_ppm_pin_write(int pin, bool level) { gpio_set_level((gpio_num_t)pin, level ? 1 : 0); }
+void hal_ppm_out_begin(int pin, bool invert, int (*frame)(void*, uint32_t*), void* arg) {
+    hal_ppm_out_end();
+    rmt_tx_channel_config_t c = {};
+    c.gpio_num = (gpio_num_t)pin; c.clk_src = RMT_CLK_SRC_DEFAULT; c.resolution_hz = 1000000;
+    c.mem_block_symbols = SOC_RMT_MEM_WORDS_PER_CHANNEL; c.trans_queue_depth = 1; c.flags.invert_out = invert;
+    rmt_copy_encoder_config_t ec = {};
+    if (rmt_new_tx_channel(&c, &g_ppm.ch) != ESP_OK || rmt_new_copy_encoder(&ec, &g_ppm.enc) != ESP_OK || rmt_enable(g_ppm.ch) != ESP_OK) { Log.println("ppm out: RMT failed"); return; }
+    g_ppm.frame = frame; g_ppm.arg = arg;
+    if (!g_ppm.done) g_ppm.done = xSemaphoreCreateBinary();
+    g_ppm.run = true;
+    if (xTaskCreatePinnedToCore(ppm_task, "ppm", 3072, nullptr, 6, &g_ppm.task, 1) != pdPASS) { g_ppm.run = false; g_ppm.task = nullptr; Log.println("ppm out: no task"); }
+}
+void hal_ppm_out_end() {
+    if (g_ppm.task) { g_ppm.run = false; xSemaphoreTake(g_ppm.done, pdMS_TO_TICKS(300)); g_ppm.task = nullptr; }
+    if (g_ppm.ch) { rmt_disable(g_ppm.ch); rmt_del_channel(g_ppm.ch); g_ppm.ch = nullptr; }
+    if (g_ppm.enc) { rmt_del_encoder(g_ppm.enc); g_ppm.enc = nullptr; }
+}
 
 void IRAM_ATTR hal_crit_enter()     { portENTER_CRITICAL(&g_mux); }
 void IRAM_ATTR hal_crit_exit()      { portEXIT_CRITICAL(&g_mux); }

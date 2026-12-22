@@ -46,7 +46,6 @@ LinkServer        g_link;         // a kezelőfelület kapcsolata (egyben a hang
 HIDReportMap      g_hid_map;
 HIDReportMap      g_hid_saved;    // a kiválasztott interfész leírója
 PPMOut            g_ppm_out;
-PPMOut*           PPMOut::_self = nullptr;
 Library           g_library;
 UsbDiag           g_diag;
 Companion&        g_companion = *psram_new<Companion>();        // AnyTxCompanion, kizárólagos: USB-soros adapter a CRSF-UART-on
@@ -227,6 +226,10 @@ static void timeLoop(uint32_t start) {
     w.crsf = g_run_out == OutputMode::CRSF; w.module = g_crsf.deviceFound();
     w.rc = t.frames; w.rc_min = t.frames ? t.gap_min : 0; w.rc_max = t.gap_max; w.rc_avg = t.frames ? t.gap_sum / t.frames : 0;
     w.sent = t.sent; w.echo_ok = t.echo_ok; w.rx_frames = g_crsf.rxFrames(); w.rx_bad = g_crsf.rxBad();
+    if (g_cfg.cfg.mode != DeviceMode::USB_INPUT) {        // soros / PPM bemenet: elfogadott keretek ebben az ablakban
+        static uint32_t f0 = 0, b0 = 0; const uint32_t f = g_input.frames(), b = g_input.sbusBad();
+        w.in_mode = deviceModeName(g_cfg.cfg.mode); w.in_frames = f - f0; w.in_bad = b - b0; f0 = f; b0 = b;
+    }
     g_timing = w; w = EngineTiming{};
 }
 

@@ -59,7 +59,10 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   A kódban a USB joystick kimenet és a USB-vezérlő a P4-en is ugyanazt a (High speed) portot használja, így együtt nem futnak.
 - **P4-vason is fut (2026-12-22, COM5, chip v3.2, a Full speed USB-C-n)**: update csomag az app0-ra (0x10000), a beállítások megmaradtak. Motor
   2000 kör/mp, kerettáv 3,4-4,6 ms, belső szabad 109 KB, a USB host elindul. Időzítések a README végén.
-- Következő az 1. fázisból: AUX (SBUS) és PPM az S3-vason; a szabad memória a System › Device oldalra.
+- **1. fázis, SBUS és PPM: kész, S3-vason a láb saját jelével mérve (2026-12-22)**; valódi vevővel, és a P4-vason a PPM / SBUS még nem.
+  SBUS: `src/engine/sbus.h` (újraszinkronizálás, SBUS2-zárójel), a skála a CRSF-é. PPM: az éleket hardver időzíti (ki: RMT, be: MCPWM
+  capture; HAL: `hal_ppm_out_begin` / `hal_ppm_in_begin`), N csatorna = N + 1 impulzus. Teszt: `sim/test_ppm_sbus.cpp`. Napló: `input: ...`.
+- Következő az 1. fázisból: a szabad memória a System › Device oldalra; utána a memória-kapu Wi-Fivel.
 
 ## Gyakorlati parancsok
 

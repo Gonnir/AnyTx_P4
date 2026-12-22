@@ -5,6 +5,7 @@
 #include "mixes.h"
 #include "hid_parser.h"
 #include "iox_link.h"
+#include "sbus.h"
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  Unified input model
@@ -65,13 +66,15 @@ struct InputState {
 extern volatile uint16_t g_ppm_raw[PPM_MAX_CH];
 extern volatile uint8_t  g_ppm_count;
 extern volatile bool     g_ppm_updated;
-void ppm_isr();
+void ppm_isr(uint32_t dt_us);       // egy felfutó él, az előző óta eltelt idővel
 
 class InputManager {
 public:
     void begin(DeviceMode mode);
     void update();     // Core0: serial-input timeouts (no-op in USB mode)
     void pollAux();
+    uint32_t frames() const { return _frames; }
+    uint32_t sbusBad() const { return _sbus.bad; }
     const IoxLink& iox() const { return _iox; }    // Core0: SBUS / ELRS-RX serial + PPM
 
     // Lock-free read. Safe from either core, never blocks.
@@ -157,7 +160,8 @@ private:
     bool                _cal_bypass = false;
     bool                _force_raw  = false;
 
-    uint8_t _sbus_buf[SBUS_FRAME_LEN] = {}; uint8_t _sbus_len = 0;
+    SbusParser _sbus; uint32_t _aux_at = 0;        // az utolsó soros bájt ideje (SBUS: keretek közti csend)
+    uint32_t   _frames = 0;                       // elfogadott SBUS / PPM / ELRS-vevő keretek
     uint8_t _crsf_buf[64] = {};             uint8_t _crsf_len = 0;
     uint8_t _cdc_buf[64]  = {};             uint8_t _cdc_len  = 0;
 

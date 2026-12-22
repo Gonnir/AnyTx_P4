@@ -41,15 +41,16 @@ CrsfPort& hal_crsf_port();
 AuxPort&  hal_aux_port();
 AuxPort&  hal_iox_port();      // az RP2040 I/O-bővítő bemenete; ha ugyanaz, mint az AUX, a kettő kizárja egymást
 
-// ── PPM bemenet: felfutó él megszakítás, a ppm_isr()-t hívja ──────────────────────
-void hal_ppm_in_begin(int pin, void (*isr)());
-
-// ── PPM kimenet: hardveres időzítő, a PPMOut::tick() ütemezi (ppm_out.h) ─────────
-// A callback mikroszekundumban adja vissza, mikor jöjjön a következő hívás (0 = állj).
-void hal_ppm_timer_start(uint32_t first_us, uint32_t (*cb)(void*), void* arg);
-void hal_ppm_timer_stop();
-void hal_ppm_pin_begin(int pin);
-void hal_ppm_pin_write(int pin, bool level);
+// ── PPM ──────────────────────────────────────────────────────────────────────────
+// Mindkét irányt hardver időzíti: szoftveres (megszakításból mért / kapcsolt) éleknél a többi feladat +-40 µs-ot, azaz +-8 %-ot
+// ugráltatott a csatornákon.
+// Bemenet: minden felfutó élnél az előző óta eltelt idővel (µs) hívja az edge()-et, megszakításból.
+void hal_ppm_in_begin(int pin, void (*edge)(uint32_t dt_us));
+// Kimenet: a frame() egy keretet ad: felváltva aktív / nyugalmi szakaszok hossza µs-ban (páros számú, az utolsó a szinkronszünet);
+// 0 = most csend legyen. Keretenként hívódik, a motorétól különböző taszkból.
+static const int PPM_FRAME_SEGS = 2 * 17;
+void hal_ppm_out_begin(int pin, bool invert, int (*frame)(void* arg, uint32_t us[PPM_FRAME_SEGS]), void* arg);
+void hal_ppm_out_end();
 
 // ── USB joystick (OutputMode::USB_JOY): HID-eszköz a nagysebességű USB-C porton ─────────────
 bool hal_joy_begin();                                   // egyszer, induláskor (a USB host helyett)

@@ -130,6 +130,23 @@ Egy **Waveshare RP2040-Zero** a saját firmware-jével (`rp2040_io/`), mindkét 
 A csomagformátum változatlan (115200 8N1, `AA 55 n_pot n_btn …`). Ugyanide köthető egy ELRS-vevő CRSF-je
 (*ELRS repeater*) vagy SBUS (*SBUS input*).
 
+### SBUS és PPM
+
+| Jel | S3 | P4 |
+|---|---|---|
+| SBUS be (közvetlenül a vevőről, inverter nélkül) | IO14 | IO31 |
+| PPM be | IO14 | IO30 |
+| PPM ki (Output = PPM) | IO17 | IO32 |
+
+- A láb 3,3 V-os: 5 V-os PPM- vagy SBUS-jelhez feszültségosztó kell (pl. 10 kΩ + 20 kΩ). Közös GND mindig kell.
+- Az SBUS a CRSF skáláját használja (172 / 992 / 1811 = -100 / 0 / +100 %), kalibrálás nélkül 1:1 megy át. Aki a 2026-12-22 előtti
+  változatban SBUS-bemenetet kalibrált, kalibrálja újra.
+- PPM: 4-16 csatorna, felfutó éltől felfutó élig, 1000-2000 µs. Zavart keretet eldobunk, a csatornák nem csúsznak el.
+- S3-vason, a láb saját jelét visszaolvasva mérve: SBUS 647 / 647 keret hibátlan; PPM 8 csatorna µs-ra pontos (előtte +-40 µs ugrálás,
+  és az utolsó csatorna hiányzott). Valódi vevővel / másik rádióval még nincs kipróbálva.
+- Próba vevővel: 1. kösd be a fentiek szerint; 2. System › Input device › Input type = *SBUS input* (vagy PPM); 3. a naplóban
+  `input: SBUS In, ... frames, 0 bad`; 4. a csatornák -100…+100 % között mozognak; 5. a vevő failsafe-je a csatornákat failsafe-be teszi.
+
 ### USB
 - **„High speed” USB-C** = USB host a vezérlőnek (gamepad, Xbox 360/One, PS3/4/5, EdgeTX-rádió, T8L HID vagy CRSF-CDC).
   USB-C (apa) → USB-A (anya) OTG-adapterrel. A USB-hubokat az ESP-IDF kezeli, de hubbal nem próbáltam.
@@ -652,7 +669,7 @@ Ha a választott fájl hiányzik, a widget kiírja a nevét, és 5 másodpercenk
   (`src/hw/usb_host_esp.cpp`): HID (saját leíró-elemzővel), Xbox 360/One, PS3 engedélyező report, CDC-ACM.
 - CRSF: ESP32 UART1, hardveres polaritás-fordítás; félduplexben a TX meghajtó csak adás idejére él;
   egylábas módban a GPIO-mátrix a vételt is a TX lábról veszi (a saját visszhang kezelése az eredeti).
-- AUX: UART2; az SBUS most valódi 8E2-vel megy. PPM ki: gptimer; PPM be: GPIO-megszakítás.
+- AUX: UART2; az SBUS most valódi 8E2-vel megy. PPM ki: RMT; PPM be: MCPWM capture (az éleket hardver időzíti).
 - Watchdog: ESP-IDF task watchdog (5 s), és ha a USB-taszk leáll, a motor nem eteti (mint a Core1-figyelés).
   Safe mode és a 3 összeomlás utáni automatikus safe mode RTC-memóriával, változatlan logikával.
 - Új: az ELRS-paraméter írása után a motor visszaolvassa a mezőt (mint az elrs.lua) – a több darabban érkező

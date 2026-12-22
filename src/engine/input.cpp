@@ -11,25 +11,22 @@ static volatile uint16_t _ppm_stage[PPM_MAX_CH] = {};
 volatile uint16_t g_ppm_raw[PPM_MAX_CH] = {};
 volatile uint8_t  g_ppm_count   = 0;
 volatile bool     g_ppm_updated = false;
-static volatile uint32_t _ppm_last = 0;
 static volatile uint8_t  _ppm_idx  = 0;
+static volatile bool     _ppm_bad  = true;      // zavart vagy félbe kapott keret: a következő szinkronig eldobjuk (elcsúsznának a csatornák)
 
-void IRAM_ATTR ppm_isr() {
+void IRAM_ATTR ppm_isr(uint32_t dt) {
     hal_crit_enter_isr();
-    uint32_t now = micros();
-    uint32_t dt  = now - _ppm_last;
-    _ppm_last = now;
 
     if (dt > PPM_SYNC_US) {
-        if (_ppm_idx >= 4) {
+        if (_ppm_idx >= 4 && !_ppm_bad) {
             for (uint8_t i = 0; i < _ppm_idx; i++) g_ppm_raw[i] = _ppm_stage[i];
             g_ppm_count   = _ppm_idx;
             g_ppm_updated = true;
         }
-        _ppm_idx = 0;
+        _ppm_idx = 0; _ppm_bad = false;
     } else if (_ppm_idx < PPM_MAX_CH) {
         if (dt >= PPM_MIN_US && dt <= PPM_MAX_US) _ppm_stage[_ppm_idx++] = (uint16_t)dt;
-        else _ppm_idx = 0;
+        else _ppm_bad = true;
     }
     hal_crit_exit_isr();
 }
@@ -39,6 +36,7 @@ void InputManager::begin(DeviceMode mode) {
     _mode = mode;
     _work = InputState{};
     _seq  = 0;
+    _frames = 0;
     _present = false; _present_req = -1; _last_recv = 0; _last_present_ms = 0;
     publish();
 
@@ -46,7 +44,7 @@ void InputManager::begin(DeviceMode mode) {
     switch (mode) {
         case DeviceMode::SBUS_INPUT:
             port.begin(SBUS_BAUDRATE, AuxFormat::SBUS_8E2_INV);   // SBUS is inverted, 8E2
-            _aux = &port;
+            _aux = &port; _sbus.reset();
             break;
         case DeviceMode::ELRS_REPEATER:
             port.begin(CRSF_BAUDRATE, AuxFormat::UART_8N1);
@@ -237,6 +235,8 @@ void InputManager::pollAux() {
         // Bound the work done per call so a noisy line can never monopolise
         // the loop and trip the watchdog.
         uint16_t budget = 128;
+        const uint32_t now = millis();
+        if (_aux->available()) { if (_mode == DeviceMode::SBUS_INPUT && now - _aux_at >= 3) _sbus.gap(); _aux_at = now; }
         while (_aux->available() && budget--) {
             uint8_t b = (uint8_t)_aux->read();
             if (_mode == DeviceMode::SBUS_INPUT)          parseSBUSByte(b);
@@ -264,6 +264,7 @@ void InputManager::pollAux() {
         _work.failsafe    = false;
         _work.source      = InputSource::PPM;
         _last_recv        = millis();
+        _frames++;
         publish();
     }
 }
@@ -457,6 +458,7 @@ void InputManager::storeCRSFChannels(const uint8_t* p, InputSource src) {
     _work.failsafe    = false;
     _work.source      = src;
     _last_recv        = millis();
+    _frames++;
     publish();
 }
 
@@ -480,31 +482,20 @@ void InputManager::parseCDCByte(uint8_t b) {
 }
 
 // ─── SBUS ────────────────────────────────────────────────────────────────────
+// Az SBUS és a CRSF ugyanazt a skálát használja (172 / 992 / 1811 = -100 / 0 / +100 %), így kalibrálás nélkül 1:1 megy át.
 void InputManager::parseSBUSByte(uint8_t b) {
-    if (_sbus_len == 0 && b != SBUS_HEADER) return;
-    _sbus_buf[_sbus_len++] = b;
-
-    if (_sbus_len >= SBUS_FRAME_LEN) {
-        if (_sbus_buf[0] == SBUS_HEADER && _sbus_buf[24] == SBUS_FOOTER) {
-            const uint8_t* d = &_sbus_buf[1];
-            uint32_t bits = 0; int bpos = 0;
-            for (int i = 0; i < 16 && i < MAX_INPUT_AXES; i++) {
-                while (bpos < 11) { bits |= ((uint32_t)(*d++) << bpos); bpos += 8; }
-                uint16_t raw = bits & 0x7FF;      // 0..2047, centre 1024
-                bits >>= 11; bpos -= 11;
-                int32_t v = ((int32_t)raw - 1024) * 32;
-                _work.axes[i] = (int16_t)constrain(v, -32768, 32767);
-            }
-            _work.num_axes    = 16;
-            _work.num_buttons = 0;
-            _work.failsafe    = (_sbus_buf[23] & SBUS_FLAG_FAILSAFE) != 0;
-            _work.connected   = true;
-            _work.source      = InputSource::SBUS;
-            _last_recv        = millis();
-            publish();
-        }
-        _sbus_len = 0;
-    }
+    uint16_t ch[16]; uint8_t flags;
+    if (!_sbus.push(b, ch, flags)) return;
+    for (int i = 0; i < 16 && i < MAX_INPUT_AXES; i++)
+        _work.axes[i] = (int16_t)constrain(((int32_t)ch[i] - CRSF_CHANNEL_MID) * 40, -32768, 32767);
+    _work.num_axes    = 16;
+    _work.num_buttons = 0;
+    _work.failsafe    = (flags & SBUS_FLAG_FAILSAFE) != 0;
+    _work.connected   = true;
+    _work.source      = InputSource::SBUS;
+    _last_recv        = millis();
+    _frames++;
+    publish();
 }
 
 // ─── ELRS RECEIVER CRSF ──────────────────────────────────────────────────────

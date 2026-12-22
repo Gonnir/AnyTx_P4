@@ -212,6 +212,7 @@ static void ui_task(void*) {
                 Log.printf("engine: %u loops, longest gap %u us, busy avg %u max %u us\n", (unsigned)t.loops, (unsigned)t.gap_max, (unsigned)(t.loops ? t.busy_sum / t.loops : 0), (unsigned)t.busy_max);
                 if (t.crsf) Log.printf("crsf: module %s, RC gap %u / %u / %u us (min/avg/max, %u frames), echo %u of %u, rx %u ok %u bad\n", t.module ? "found" : "NOT FOUND",
                                        (unsigned)t.rc_min, (unsigned)t.rc_avg, (unsigned)t.rc_max, (unsigned)t.rc, (unsigned)t.echo_ok, (unsigned)t.sent, (unsigned)t.rx_frames, (unsigned)t.rx_bad);
+                if (t.in_mode) Log.printf("input: %s, %u frames, %u bad\n", t.in_mode, (unsigned)t.in_frames, (unsigned)t.in_bad);
                 const IoxLink& x = engine_iox();
                 if (x.frames()) Log.printf("expander: %s, %u frames, %u bad, buttons %04X, pots %u %u %u %u\n", x.ok() ? "ok" : "LOST", (unsigned)x.frames(), (unsigned)x.errors(),
                                            x.state().buttons, x.state().adc[0], x.state().adc[1], x.state().adc[2], x.state().adc[3]);
