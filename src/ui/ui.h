@@ -69,6 +69,7 @@ lv_obj_t* dbg_wifi_button();
 lv_obj_t* dbg_wifi_hint();
 lv_obj_t* dbg_diag_button();
 lv_obj_t* dbg_restart_button();
+lv_obj_t* dbg_usb_port_hint();
 lv_obj_t* dbg_safe_button();
 lv_obj_t* dbg_reset_button();
 lv_obj_t* dbg_cal_button();

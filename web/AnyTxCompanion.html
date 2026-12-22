@@ -193,7 +193,7 @@ svg.curve{width:100%;height:auto;aspect-ratio:200/120;background:var(--well);bor
 /* ═══════════════════════════════════════════════════════════════════════════
    AnyTx Companion - talks to the AnyTx firmware (companion.h) over Web Serial.
    Everything is a flat key=value dictionary, exactly as the firmware sends it:
-     global keys     mode out inv hd single autopol hidport raw stall ppm thr loss snd snd.ev snd.tg.N inact pin.N
+     global keys     mode out inv hd single autopol hidport usb raw stall ppm thr loss snd snd.ev snd.tg.N inact pin.N
      radio keys      pio tbtn ctl.N cal.N                        (the input profile: taught controls, trim buttons)
      model keys      mid tso pout trim in.N.name ex.N mx.N out.N out.N.name cv.N cv.N.name gv.N gv.N.name sf.N ta.N ls.N tm.N
    The library (SD card): RLIST / MLIST / RGET / MGET / RBEGIN…REND / MBEGIN…MEND / RLOAD / MLOAD / RDEL / MDEL / RREN / MREN.
@@ -215,12 +215,12 @@ let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
 /* ─── constants mirrored from config.h / shared/model_def.h / shared/logic.h ─────────── */
-const GLOBAL_KEYS = /^(mode|out|inv|hd|single|autopol|hidport|raw|stall|ppm|thr|loss|snd|snd\.ev|snd\.tg\.\d+|inact|pin\.\d+)$/;
+const GLOBAL_KEYS = /^(mode|out|inv|hd|single|autopol|hidport|usb|raw|stall|ppm|thr|loss|snd|snd\.ev|snd\.tg\.\d+|inact|pin\.\d+)$/;
 // a rádió (input-profil) kulcsai, és a modellé
 const isRadioKey = k => /^(pio|tbtn|ctl\.\d+|cal\.\d+)$/.test(k);
 const isModelKey = k => /^(mid|tso|pout|img|trim|in\.\d+\.name|ex\.\d+|mx\.\d+|out\.\d+(\.name)?|cv\.\d+(\.name)?|gv\.\d+(\.name)?|sf\.\d+|ta\.\d+|ls\.\d+|tm\.\d+)$/.test(k);
 const isProfileKey = k => isRadioKey(k) || isModelKey(k);
-const RESTART_KEYS = new Set(['mode', 'out', 'inv', 'hd', 'single', 'autopol', 'hidport']);
+const RESTART_KEYS = new Set(['mode', 'out', 'inv', 'hd', 'single', 'autopol', 'hidport', 'usb']);
 const NAME_LEN = 15, MANUAL_VID = 0xFFF0;
 const NCH = 16, NAX = 16, NSF = 12, NTM = 4, NTG = 6;
 const NIN = 16, NEXPO = 64, NMIXL = 64, NCV = 16, NPTS = 17, NTRIM = 8, NGV = 9, NCTL = 24, GV_REF = 1000;
@@ -1454,8 +1454,9 @@ function paneLink() {
     h('div', { class: 'card' }, h('h3', null, 'Input & output (restart needed)'), h('div', { class: 'grid' },
       F('Input mode', ctl('mode', 0, { t: 'sel', opts: DEVICE_MODES })),
       F('Output (device default)', ctl('out', 0, { t: 'sel', opts: ['CRSF (ELRS module)', 'PPM (trainer port)', 'USB joystick (to a PC)'] })),
+      has('usb') && F('USB port used by', ctl('usb', 0, { t: 'sel', opts: ['USB controller (input)', 'PC'] })),
       F('USB controller port', ctl('hidport', 0, { t: 'sel', opts: ['Port 1', 'Port 2'] }))),
-      h('p', { class: 'note' }, 'USB joystick: the High speed USB-C becomes a game controller on the PC (“AnyTx Joystick”, no driver needed). CH1–8 are the 8 axes, CH9–16 are buttons 1–8 (above +50%) and 9–16 (below −50%). USB controllers can’t be used as input then; use Panel I/O, the ADS1115, the Pot/Btn UART or the virtual controls. Bluetooth gamepad: use the ELRS module’s own “BLE Joystick” mode (ELRS Lua / ELRS Setup), with CRSF output. A profile can choose its own output (Model). Over the serial adapter this page needs CRSF output; over Wi-Fi it works in every mode.')),
+      h('p', { class: 'note' }, 'USB joystick: the USB-C (on the P4: the High speed one) becomes a game controller on the PC (“AnyTx Joystick”, no driver needed). CH1–8 are the 8 axes, CH9–16 are buttons 1–8 (above +50%) and 9–16 (below −50%). USB controllers can’t be used as input then; use Panel I/O, the ADS1115, the Pot/Btn UART or the virtual controls. Bluetooth gamepad: use the ELRS module’s own “BLE Joystick” mode (ELRS Lua / ELRS Setup), with CRSF output. A profile can choose its own output (Model). Over the serial adapter this page needs CRSF output; over Wi-Fi it works in every mode.')),
     h('div', { class: 'card' }, h('h3', null, 'CRSF line (restart needed)'), h('div', { class: 'grid' },
       FR('Inverted signal', ctl('inv', 0, { t: 'chk' })), FR('Half duplex', ctl('hd', 0, { t: 'chk' })),
       FR('Single pin (IO32 only)', ctl('single', 0, { t: 'chk' })), FR('Search polarity automatically', ctl('autopol', 0, { t: 'chk' })))),

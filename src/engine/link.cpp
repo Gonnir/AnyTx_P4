@@ -54,7 +54,7 @@ WireGlobal toWire(const AppConfig& c) {
     w.stall_recovery = c.stall_recovery; w.ppm_channels = c.ppm.channels; w.ppm_frame_us = c.ppm.frame_us;
     w.ppm_pulse_us = c.ppm.pulse_us; w.ppm_invert = c.ppm.invert; w.thr_check = c.thr_check; w.thr_ch = c.thr_ch;
     w.loss_action = (uint8_t)c.loss_action; w.loss_grace_ms = c.loss_grace_ms;
-    w.inact_enabled = c.inactivity.enabled; w.inact_minutes = c.inactivity.minutes;
+    w.inact_enabled = c.inactivity.enabled; w.inact_minutes = c.inactivity.minutes; w.usb_port = c.usb_port;
     return w;
 }
 
@@ -240,6 +240,12 @@ void LinkServer::service(const uint16_t ch[CRSF_NUM_CHANNELS], const InputState&
         scheduleReboot(false);
     }
 
+    // A USB-port szerepe is csak induláskor állítható be. Joystick kimenetnél a port mindenképp a PC-é: ott elég elmenteni.
+    if (!_reboot_pending && _cfg->cfg.usb_port != _boot_usb && _run_out != OutputMode::USB_JOY) {
+        _cfg->save();
+        scheduleReboot(false);
+    }
+
     if (_reboot_pending && (int32_t)(now - _reboot_at) >= 0) {
         pumpTx(true);                             // az EV_REBOOTING még kimegy
         _plat->reboot(_reboot_safe);
@@ -282,7 +288,7 @@ void LinkServer::sendSlow(bool force) {
     if (ls.valid)              fl |= LF_LINK_OK;
     if (_eng->safeMode())      fl |= LF_SAFE_MODE;
     if (_cfg->pendingSave())   fl |= LF_DIRTY;
-    s.out_state = 0;                                // (a régi Bluetooth-kimenet állapota volt)
+    s.usb_run = _run_usb;
     s.flags = fl; s.mode = (uint8_t)_cfg->cfg.mode; s.source = (uint8_t)_in.source; s.out_mode = (uint8_t)_run_out;   // a ténylegesen futó kimenet
     s.override_mask = _eng->overriddenChannelMask();
     s.radio = _eng->curRadio(); s.model = _eng->curModel();
@@ -520,7 +526,7 @@ uint8_t LinkServer::setGlobal(const WireGlobal& w) {
     if (!is_bool01(w.crsf_invert) || !is_bool01(w.crsf_half_duplex) || !is_bool01(w.crsf_single_pin) || !is_bool01(w.crsf_auto_pol) ||
         !is_bool01(w.force_raw_hid) || !is_bool01(w.stall_recovery) || !is_bool01(w.ppm_invert) || !is_bool01(w.thr_check) ||
         !is_bool01(w.inact_enabled)) return ERR_RANGE;
-    if (w.hid_port > 1 || w.thr_ch >= CRSF_NUM_CHANNELS || w.loss_action > (uint8_t)LinkLossAction::CUT_TX) return ERR_RANGE;
+    if (w.hid_port > 1 || w.usb_port > 1 || w.thr_ch >= CRSF_NUM_CHANNELS || w.loss_action > (uint8_t)LinkLossAction::CUT_TX) return ERR_RANGE;
     if (!in_range(w.ppm_channels, 2, PPM_OUT_MAX_CH) || !in_range(w.ppm_frame_us, 5000, 40000) ||
         !in_range(w.ppm_pulse_us, 100, 1000) || w.loss_grace_ms > 5000 || !in_range(w.inact_minutes, 1, 99)) return ERR_RANGE;
 
@@ -528,7 +534,9 @@ uint8_t LinkServer::setGlobal(const WireGlobal& w) {
 
     // Más bemeneti eszköz: a csatornák alapra állnak, és az eszköz újraindul (mint az eredetiben).
     if (w.mode != (uint8_t)c.mode) {
+        const uint8_t usb = c.usb_port;          // a port szerepe a lapé, nem a bemeneti eszközé
         _cfg->setDefaults((DeviceMode)w.mode);   // az új alapértékek érvényesek; a régi eszköz profilja nem töltődik vissza
+        c.usb_port = usb;
         _cfg->save();
         scheduleReboot(false);
         return ERR_NONE;
@@ -547,6 +555,7 @@ uint8_t LinkServer::setGlobal(const WireGlobal& w) {
     c.ppm.pulse_us = w.ppm_pulse_us; c.ppm.invert = w.ppm_invert; c.thr_check = w.thr_check; c.thr_ch = w.thr_ch;
     c.loss_action = (LinkLossAction)w.loss_action; c.loss_grace_ms = w.loss_grace_ms;
     c.inactivity.enabled = w.inact_enabled; c.inactivity.minutes = w.inact_minutes;
+    c.usb_port = w.usb_port;                      // service() ment és újraindít
 
     (void)out_chg;                                // ha a futó kimenet változik, service() ment és újraindít
     if (inv_chg) {

@@ -36,6 +36,9 @@
 #define BOARD_PANEL_GPIO  { 28, 29, 34, 49, 50, 51, 52 }
 #define BOARD_USB_SERIAL  "ANYTX-P4"        // a USB-joystick sorozatszáma
 #define BOARD_USB_PORT    "the high-speed USB-C port"
+#define BOARD_USB_SHARED  0                 // a vezérlő / joystick portja külön van a feltöltés és a napló portjától
+#define BOARD_LOG_UART0   0
+#define BOARD_BOOT_PIN    -1                // a feltöltés a másik porton mindig megy, nem kell PC-módba kényszeríteni
 
 // Kijelző: ST7701 MIPI-DSI, 2 adatsáv. A DSI PHY 2,5 V-ját a belső LDO 3-as csatornája adja.
 #define PIN_LCD_RST        5

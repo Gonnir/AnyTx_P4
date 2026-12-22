@@ -20,4 +20,6 @@ const struct JoyReport& sim_joy_report();
 uint32_t sim_joy_reports();
 uint32_t sim_elrs_rc_frames();
 int  sim_reboots();
+bool sim_usb_host();                                    // a USB-port a vezérlőé (fut a host)
+void sim_boot_button(bool down);
 extern uint32_t sim_ms;

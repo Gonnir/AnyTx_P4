@@ -10,9 +10,11 @@
 //  azonnal (legfeljebb 1 kHz-cel), változatlan állapotnál 100 ms-onként (életjel).
 //  A TinyUSB az Arduino-magé (USB.h / USBHID.h): P4-en a HS OTG-n (rhport 1) fut.
 // ═══════════════════════════════════════════════════════════════════════════════
+#include "log.h"
 #include <Arduino.h>
 #include <USB.h>
 #include <USBHID.h>
+#include <USBCDC.h>
 #include "tusb.h"
 #include "../engine/hal.h"
 #include "board_pins.h"
@@ -77,13 +79,18 @@ bool hal_joy_begin() {
     if (g_task) return true;
     USBHID::addDevice(&g_dev, sizeof DESC);
     g_hid.begin();
-    USB.VID(0x1209); USB.PID(0x0007);                    // pid.codes teszt-azonosító (saját, nem terjesztett eszközhöz)
+    if (BOARD_USB_SHARED) {                              // egyetlen port: a joystick mellett soros port is (napló, feltöltés)
+        USBCDC* cdc = new USBCDC(0);
+        cdc->setTxTimeoutMs(0); cdc->begin(115200);
+        Log.addPort(cdc);
+    }
+    USB.VID(0x1209); USB.PID(BOARD_USB_SHARED ? 0x0008 : 0x0007);                    // pid.codes teszt-azonosító (saját, nem terjesztett eszközhöz)
     USB.manufacturerName("AnyTx");
     USB.productName("AnyTx Joystick");
     USB.serialNumber(BOARD_USB_SERIAL);
     bool ok = USB.begin();
     xTaskCreatePinnedToCore(joy_task, "usbjoy", 3072, nullptr, 5, &g_task, 0);
-    Serial.printf("usb: joystick mode on " BOARD_USB_PORT " (%s)\n", ok ? "started" : "start FAILED");
+    Log.printf("usb: joystick mode on " BOARD_USB_PORT " (%s)\n", ok ? "started" : "start FAILED");
     return ok;
 }
 

@@ -4,9 +4,11 @@
 #include <SD.h>
 #include "../board.h"
 #include "board_pins.h"
+#include <soc/rtc_cntl_reg.h>
 
 const char* board_name() { return "ESP32-S3, JC3248W535"; }
-void board_early_init() {}
+// A USB-láb kapcsolója az RTC-tartományban van, a szoftveres újraindítást túléli: USB host után is a USB-Serial/JTAG-é legyen.
+void board_early_init() { CLEAR_PERI_REG_MASK(RTC_CNTL_USB_CONF_REG, RTC_CNTL_SW_HW_USB_PHY_SEL | RTC_CNTL_SW_USB_PHY_SEL | RTC_CNTL_USB_PAD_ENABLE); }
 void board_early_log() {}
 
 // ── SD: SPI3 (a kijelző az SPI2-n van) ──

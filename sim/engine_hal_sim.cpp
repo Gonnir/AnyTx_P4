@@ -185,6 +185,8 @@ void sim_joy_plug(bool pc) { g_joy_pc = pc; }
 bool sim_joy_started() { return g_joy_on; }
 const JoyReport& sim_joy_report() { return g_joy; }
 uint32_t sim_joy_reports() { return g_joy_n; }
+static bool g_host = false, g_boot_btn = false;                  // USB-port: host fut / a BOOT gomb nyomva
+bool hal_boot_button() { return g_boot_btn; }
 void hal_wdt_begin(uint32_t) {}
 void hal_wdt_feed() {}
 uint32_t hal_random32() { return 0x12345678u; }
@@ -198,7 +200,7 @@ void hal_fs_set_sd(bool) {}
 bool hal_fs_on_sd() { return false; }
 
 // ── USB host: a "verem" itt a szimulált gamepad ──────────────────────────────────
-bool     usbh_begin() { return true; }
+bool     usbh_begin() { g_host = true; return true; }
 bool     usbh_hid_set_report(uint8_t, uint8_t, uint8_t, uint8_t, const uint8_t*, uint16_t) { return true; }
 void     usbh_set_stall_recovery(bool) {}
 bool     usbh_xinput_active() { return false; }
@@ -214,12 +216,17 @@ static const uint8_t PAD_DESC[] = {
 static bool g_started = false;
 static bool g_pad = false; static int16_t g_axes[8] = {}; static uint16_t g_btn = 0; static uint32_t g_lastRpt = 0;
 
-void sim_pad_plug(bool on) {
+static bool g_plug = false;                                      // be van dugva; a motor csak host módban látja (g_pad)
+static void pad_sync() {
+    bool on = g_plug && g_host;
     if (on == g_pad) return;
     g_pad = on;
     if (on) { usbcb_mount(1, 0x1209, 0xA7A1); usbcb_hid_mount(1, 0, PAD_DESC, sizeof PAD_DESC); }
     else    { usbcb_hid_umount(1, 0); usbcb_umount(1); }
 }
+void sim_pad_plug(bool on) { g_plug = on; pad_sync(); }
+bool sim_usb_host() { return g_host; }
+void sim_boot_button(bool down) { g_boot_btn = down; }
 void sim_pad_axis(int i, int16_t v) { if (i >= 0 && i < 8) g_axes[i] = v; }
 void sim_pad_buttons(uint16_t b) { g_btn = b; }
 void sim_elrs_present(bool on) { g_port.elrs = on; }
@@ -231,11 +238,11 @@ int sim_reboots() { return g_reboots; }
 void sim_engine_begin(LinkIO* io, const char* fsdir) {
     g_root = fsdir;
     char cmd[256]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", fsdir); system(cmd);
-    engine_setup(io, false);
+    engine_setup(io);
     g_started = true;
 }
 // "Újraindítás": a mentett beállításokkal újra lefut az engine_setup (a tárhely megmarad)
-void sim_engine_reboot(LinkIO* io) { engine_setup(io, false); }
+void sim_engine_reboot(LinkIO* io) { g_host = g_joy_on = false; pad_sync(); engine_setup(io); pad_sync(); }
 void sim_engine_step() {
     if (!g_started) return;
     if (g_pad && sim_ms - g_lastRpt >= 4) {                       // 250 Hz-es reportok

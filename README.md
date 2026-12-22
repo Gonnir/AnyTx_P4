@@ -5,9 +5,9 @@ A motor (az RP2040-es `AnyTx.ino` logikája) és a kezelőfelület ugyanazon az 
 teljesen újra van tervezve a 480×800-as álló kijelzőre.
 
 > **Két lap, egy projekt (folyamatban).** Az S3-as lap (Guition JC3248W535, ESP32-S3, 480×320 fekvő) ugyanebből a
-> kódból épül. Most a **0. fázis** van kész: a két lap közös kódból fordul, a szimulátor mindkét képernyőméretre fut.
-> Az S3-as firmware még **nem használatra való**: a menü nincs a 320 px-es magassághoz igazítva, és a USB-port sem
-> váltható. Ez a leírás addig a P4-es lapra vonatkozik.
+> kódból épül. Az S3-on a felület a 480×320-as kijelzőre van igazítva, és a USB-port váltható (lásd *USB*).
+> Hátravan: az RP2040 I/O-bővítő, valamint a CRSF, a hang és a Wi-Fi kipróbálása az S3-as lapon. Ahol a leírás nem
+> említi az S3-at, ott a P4-es lapra vonatkozik.
 
 ## Felépítés
 
@@ -111,6 +111,29 @@ A csomagformátum változatlan (115200 8N1, `AA 55 n_pot n_btn …`). Ugyanide k
 - **„Full speed” USB-C** = USB-Serial/JTAG: feltöltés, soros napló, táp.
 - A lapon a két port VBUS-a közös 5 V-os sín: a vezérlő akkor kap tápot, ha a lap a másik USB-C-ről vagy
   a JP1 5 V-járól van táplálva. (Csak lítium-akkuról a host port 5 V-ja nem biztos.)
+
+### USB port: vezérlő vagy PC (System › Input device › USB port)
+
+| Beállítás | P4: „High speed” USB-C | S3: az egyetlen USB-C |
+|---|---|---|
+| **Input** (alap) | USB host: gamepad, EdgeTX-rádió, CRSF-CDC | ugyanaz; a PC ilyenkor nem látja a lapot (nincs COM port) |
+| **PC** | nincs USB-vezérlő | napló és feltöltés (USB-Serial/JTAG) |
+| Output type = *USB joystick* | joystick | joystick és mellette soros port (napló, feltöltés); PID 0x0008 |
+
+- A váltás ment és újraindul. A joystick kimenet mindig elviszi a portot; a sor felirata mutatja, ki használja éppen.
+- **Az S3 visszaszerzése a PC-nek** *Input* módból: a menüben *PC*; vagy *System › Device › Safe*; vagy a bekapcsolás
+  (RESET) **után** azonnal megnyomott és 2 mp-ig nyomva tartott BOOT gomb. Ha a BOOT már a RESET
+  alatt nyomva van, a chip letöltő módba lép: ilyenkor is lehet feltölteni.
+- Az S3-on a napló az UART0-n is megy (F1 csatlakozó: IO43 TX, IO44 RX, 115200).
+
+**Próbalépések az S3-hoz (vason még nincs kimérve, ad-e a USB-C hostként tápot):**
+
+| # | Lépés | Jó, ha | Ha nem |
+|---|---|---|---|
+| 1 | USB port = *Input*, a lapot az F1 VIN-ről (5 V) vagy akkuról tápláld, a USB-C-be semmi | elindul, a felirat *Gamepad, radio, CRSF* | tápellátás |
+| 2 | OTG-adapter a USB-C-be, a VBUS mérése multiméterrel, vezérlő nélkül | 4,75–5,25 V | a lap nem ad tápot: tápos OTG-adapter vagy hub kell |
+| 3 | Gamepad az adapterbe | a gamepad LED-je ég, *System › Input info* számlálói nőnek | 2. lépés, más adapter |
+| 4 | Botok mozgatása | a Channels oldal követi | *USB options › Raw HID* |
 
 ### USB joystick kimenet (PC-s szimulátorokhoz)
 
@@ -623,7 +646,7 @@ sim/run_tests.sh sim p4       # csak a szimuláció, a P4 profiljával
   fájlok javítása).
 - **Teljes rendszer-szimuláció** (`sim/ui_sim.cpp`): a VALÓDI motor és a VALÓDI UI fut a memórián belüli linken,
   szimulált ELRS TX modullal (DEVICE_INFO, darabolt paraméterfa, írás, Bind, link-statisztika, egyvezetékes
-  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 721 ellenőrzés (a másik két témával 186-186):
+  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 874 ellenőrzés (a másik két témával 230-230):
   indulás és szinkron, CRSF-keretek a modul felé, botok → csatornák, súly-módosítás a motorban,
   ELRS-fa és írás, timer, a bemeneti eszközök és modellek könyvtára (beépített bemeneti eszköz, új / másolt / törölt bemeneti eszköz és modell, USB-kötés), a betanító varázsló, a bemenetek / keverősorok / kimenetek / görbék / GV-k szerkesztői, mentés, gázzár, failsafe, valamint a kezdőképernyő-szerkesztő
   (4 virtuális gomb, átnevezés, reteszelő mód, második oldal 6 widgettel, átrendezés), Virt 1 → CH5 forrásként

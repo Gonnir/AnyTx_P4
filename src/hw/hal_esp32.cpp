@@ -9,6 +9,7 @@
 //  PPM be: GPIO felfutó él megszakítás.
 //  Watchdog: ESP-IDF task watchdog a motor taszkján. Újraindítás-őr: __NOINIT_ATTR szavak.
 // ═══════════════════════════════════════════════════════════════════════════════
+#include "log.h"
 #include <Arduino.h>
 #include <LittleFS.h>
 #include "driver/uart.h"
@@ -185,6 +186,11 @@ HalBootInfo hal_boot_info() {
     if (!cleared) { cleared = true; if (r == ESP_RST_POWERON || r == ESP_RST_BROWNOUT) { g_noinit[0] = g_noinit[1] = g_noinit[2] = g_noinit[3] = 0; } }
     return i;
 }
+bool hal_boot_button() {
+    if (BOARD_BOOT_PIN < 0) return false;
+    pinMode(BOARD_BOOT_PIN, INPUT_PULLUP); delayMicroseconds(50);
+    return digitalRead(BOARD_BOOT_PIN) == LOW;
+}
 uint32_t* hal_noinit_words() { hal_boot_info(); return g_noinit; }
 
 // ── Tárolás: SD-kártya (/sdcard/anytx), ha van; különben a belső flash LittleFS-partíciója ──
@@ -224,14 +230,14 @@ bool hal_fs_mount() {
                     }
                     closedir(d);
                 }
-                Serial.println("engine fs: settings and models copied from internal flash to the SD card");
+                Log.println("engine fs: settings and models copied from internal flash to the SD card");
             }
-            Serial.println("engine fs: settings and models on the SD card (/anytx)");
+            Log.println("engine fs: settings and models on the SD card (/anytx)");
             return true;
         }
     }
     g_root = "/littlefs";
-    Serial.printf("engine fs: internal flash %s, %u kB used of %u kB\n", lfs ? "mounted" : "MOUNT FAILED",
+    Log.printf("engine fs: internal flash %s, %u kB used of %u kB\n", lfs ? "mounted" : "MOUNT FAILED",
                   lfs ? (unsigned)(LittleFS.usedBytes() / 1024) : 0u, lfs ? (unsigned)(LittleFS.totalBytes() / 1024) : 0u);
     return lfs;
 }
@@ -309,7 +315,7 @@ static void ads_task(void*) {
             if (at) dev = i2c_dev(at);
             if (!dev) { s_ads_addr = 1; ads_forget(); vTaskDelay(pdMS_TO_TICKS(500)); continue; }
             s_ads_addr = at; fails = 0; ch = -1;
-            Serial.printf("ADS1115 found at 0x%02X\n", at);
+            Log.printf("ADS1115 found at 0x%02X\n", at);
         }
         int nx = ch; do { nx = (nx + 1) & 3; } while (!((mask >> nx) & 1u));
         // OS=1 (indít), MUX=1xx (AINx-GND), PGA=001 (±4,096 V), MODE=1 (egyszeri), DR=111 (860/s), komparátor ki
@@ -324,7 +330,7 @@ static void ads_task(void*) {
             int16_t v = (int16_t)raw; s_ads_val[nx] = v < 0 ? 0 : v; fails = 0; ch = nx;
             for (int k = 0; k < 4; k++) if (!((mask >> k) & 1u)) s_ads_val[k] = -1;
         } else if (++fails >= 5) {
-            Serial.println("ADS1115 lost");
+            Log.println("ADS1115 lost");
             i2c_master_bus_rm_device(dev); dev = nullptr; s_ads_addr = 1; ads_forget();
             vTaskDelay(pdMS_TO_TICKS(500));
         } else vTaskDelay(1);

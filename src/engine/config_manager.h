@@ -104,6 +104,7 @@ private:
         // hid_port out of range would match no interface at all, so no
         // controller would ever be adopted - a silent total failure.
         if (cfg.hid_port > 1) cfg.hid_port = 0;
+        if (cfg.usb_port > 1) cfg.usb_port = 0;
 
         // A modell és a rádió tartalmát a normModelData / normRadioData ellenőrzi (normConfigBools).
     }

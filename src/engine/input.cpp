@@ -39,6 +39,7 @@ void InputManager::begin(DeviceMode mode) {
     _mode = mode;
     _work = InputState{};
     _seq  = 0;
+    _present = false; _present_req = -1; _last_recv = 0; _last_present_ms = 0;
     publish();
 
     AuxPort& port = hal_aux_port();

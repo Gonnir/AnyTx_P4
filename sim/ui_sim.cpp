@@ -819,6 +819,40 @@ int main(int argc, char** argv) {
     }
 
     if (full) {
+        printf("[21b] USB port: Input / PC from the menu, restart, BOOT button, safe mode, joystick conflict\n");
+        auto hint = [] { return std::string(lv_label_get_text(ui::dbg_usb_port_hint())); };
+        auto reboot = [&] { sim_engine_reboot(&g_pipe->eng); step(2500); };
+        cl->commit(true); step(800);
+        ui::goto_tab(ui::TAB_SYSTEM); step(300);
+        CHECK(sim_usb_host() && model.slow.usb_run == 0 && model.global.usb_port == 0);
+        sim_pad_plug(true); step(600); CHECK(model.flag(LF_CONNECTED));
+        int rb = sim_reboots();
+        choose("USB port", 1); step(300); snap("79_usb_port_ask"); tap_obj(ui::dbg_dialog_ok()); step(1500);
+        CHECK(model.global.usb_port == 1 && sim_reboots() > rb);
+        reboot(); ui::goto_tab(ui::TAB_SYSTEM); step(300); rb = sim_reboots(); step(1000);
+        printf("    PC: '%s', host %d\n", hint().c_str(), sim_usb_host());
+        CHECK(!sim_usb_host() && model.slow.usb_run == 1 && model.global.usb_port == 1 && !model.flag(LF_CONNECTED));
+        CHECK(hint() == "PC: USB controllers are off"); CHECK(sim_reboots() == rb);      // nincs újraindítási hurok
+        lv_obj_scroll_to_view_recursive(ui::dbg_usb_port_hint(), LV_ANIM_OFF); step(200); snap("79_usb_port_pc");
+        choose("USB port", 0); step(300); tap_obj(ui::dbg_dialog_ok()); step(1500); CHECK(sim_reboots() > rb);
+        sim_boot_button(true); reboot(); sim_boot_button(false); rb = sim_reboots(); step(1000);
+        printf("    BOOT held: '%s'\n", hint().c_str());
+        CHECK(!sim_usb_host() && model.global.usb_port == 0 && hint() == "PC: BOOT was held" && sim_reboots() == rb);
+        reboot(); CHECK(sim_usb_host() && model.slow.usb_run == 0 && model.flag(LF_CONNECTED));
+        cl->command(CMD_REBOOT_SAFE, 0); step(1500); reboot();
+        printf("    safe mode: '%s', host %d\n", hint().c_str(), sim_usb_host());
+        CHECK(!sim_usb_host() && hint() == "PC: safe mode"); reboot(); CHECK(sim_usb_host());
+        // joystick kimenet: a port a PC-é, az Input választás mentődik, de nem indít újra
+        { WireGlobal g = model.global; g.out_mode = 2; cl->setGlobal(g); } step(1500); reboot(); rb = sim_reboots();
+        printf("    joystick: '%s', host %d\n", hint().c_str(), sim_usb_host());
+        CHECK(!sim_usb_host() && sim_joy_started() && hint() == "PC: USB joystick");
+        choose("USB port", 1); step(1200); CHECK(model.global.usb_port == 1 && sim_reboots() == rb);
+        choose("USB port", 0); step(1200); CHECK(model.global.usb_port == 0 && sim_reboots() == rb);
+        { WireGlobal g = model.global; g.out_mode = 0; cl->setGlobal(g); } step(1500); reboot();
+        CHECK(sim_usb_host() && !sim_joy_started() && model.flag(LF_CONNECTED));
+    }
+
+    if (full) {
         printf("[22] USB joystick output: choose it, restart, PC enumerates, channels -> HID report\n");
         ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_output_button()); step(400);
         cl->commit(true); step(800);                       // a profil (benne a panel I/O bekapcsolása) mentve: újraindítás után is él
@@ -828,6 +862,10 @@ int main(int argc, char** argv) {
         CHECK(model.global.out_mode == 2 && sim_reboots() > rb0);
         sim_engine_reboot(&g_pipe->eng); step(2500);
         CHECK(sim_joy_started()); CHECK(!model.flag(LF_MODULE));
+        // a gáz a hiányzó USB-vezérlőről jönne: nem tudni, alapállásban van-e -> tartva marad. Panel-potiról (CH7) viszont feloldható.
+        CHECK(!model.flag(LF_CONNECTED) && model.prof.panel_io && model.flag(LF_THR_WARN));
+        sim_pio_set(pgpio(3), 3800); { WireGlobal g = model.global; g.thr_ch = 6; cl->setGlobal(g); } step(600); CHECK(model.flag(LF_THR_WARN));
+        sim_pio_set(pgpio(3), 100); step(600); CHECK(!model.flag(LF_THR_WARN));
         printf("    before plugging in: pill '%s'\n", lv_label_get_text(ui::dbg_status_pill()));
         CHECK(!strcmp(lv_label_get_text(ui::dbg_status_pill()), "NO PC (USB)"));
         sim_joy_plug(true); step(800);
@@ -871,6 +909,7 @@ int main(int argc, char** argv) {
         printf("    after restart: '%s' running %s, default %s, out_sel %d\n", active().c_str(), ui::out_name(model.slow.out_mode), ui::out_name(model.global.out_mode), model.prof.out_sel);
         CHECK(model.slow.out_mode == 2 && model.global.out_mode == 0 && model.prof.out_sel == 3 && model.slow.model == qm && model.slow.radio == 2);
         CHECK(!strcmp(lv_label_get_text(ui::dbg_status_pill()), "NO PC (USB)"));
+        { WireGlobal g = model.global; g.thr_ch = 2; cl->setGlobal(g); } step(300);
         // 2. egy készülék-alapú (CRSF) modell betöltése a listából: újraindítás CRSF-fel
         ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_profiles_button()); step(800);
         int plane = -1; for (int i = 0; i < model.lib_n[LIB_MODELS]; i++) if (strstr(model.lib[LIB_MODELS][i].name, "PLANE")) plane = i;

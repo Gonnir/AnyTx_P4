@@ -93,6 +93,9 @@ struct PPMConfig {
     bool     invert   = false;    // false = positive pulses, true = negative
 };
 
+// A vezérlő-USB-port: HOST = USB-vezérlő (gamepad, EdgeTX-rádió, CRSF-CDC) a bemenet; PC = a port a számítógépé.
+enum class UsbPort : uint8_t { HOST = 0, PC = 1 };
+
 // ─── DEVICE MODES ────────────────────────────────────────────────────────────
 enum class DeviceMode : uint8_t {
     USB_INPUT = 0,     // Any USB controller: gamepad, Xbox, EdgeTX radio, T8L
@@ -565,6 +568,9 @@ struct AppConfig {
 
     // Az I2C-re kötött ADS1115 négy bemenete (a cím automatikusan: 0x48..0x4B közül az első). Hozzáfűzve.
     AdsPinCfg   ads[PANEL_ADS_CH];
+
+    // Kié a USB-port (UsbPort). Csak induláskor vált; a USB joystick kimenet, a safe mode és a BOOT gomb felülírja. Hozzáfűzve.
+    uint8_t     usb_port = (uint8_t)UsbPort::HOST;
 
 };
 // ── bool-mezők a fájlból ─────────────────────────────────────────────────────

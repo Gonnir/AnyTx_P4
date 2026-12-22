@@ -43,6 +43,7 @@ public:
     // Minden loop()-ban. ch = a kimenetre menő csatornák (override-ok után), in = a bemeneti pillanatkép.
     void service(const uint16_t ch[CRSF_NUM_CHANNELS], const InputState& in, uint32_t now);
     void setRunningOutput(OutputMode m) { _run_out = m; }
+    void setRunningUsb(UsbPort run, uint8_t configured) { _run_usb = (uint8_t)run; _boot_usb = configured; }
 
     // ── VoiceSink ─────────────────────────────────────────────────────────────
     void play(uint16_t track) override;
@@ -168,6 +169,7 @@ private:
 
     // ── Újraindítás / kalibráció ──────────────────────────────────────────────
     bool _reboot_pending = false, _reboot_safe = false; uint32_t _reboot_at = 0;
+    uint8_t _run_usb = 0, _boot_usb = 0;          // a USB-port tényleges szerepe, és az induláskori beállítás
     OutputMode _run_out = OutputMode::CRSF;       // az induláskor elindított kimenet
     void scheduleReboot(bool safe);
     bool _cal_bypass = false;

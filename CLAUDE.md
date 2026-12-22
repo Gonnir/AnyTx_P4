@@ -23,8 +23,7 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   (`form_*.h`); új elemnél is így írd. A kezdőképernyő widgetjei az egységmagasságból (`hy()`, `LOW`). Az S3 alap-oldala: botok,
   időzítő, link-sor (5 egység); egy P4-es, 7 egységes oldal az S3-on görgethető. ui_sim mindkét profillal: 721 / 0 (téma 1), 186 / 0
   (téma 0 és 2); a P4 képei képpontra változatlanok. Hátravan a 3. fázisból: P4 <-> S3 modellcsere tesztje.
-- **Első futás S3-vason (2026-12-22, COM4):** az `env:jc3248w535_pc` próbaváltozattal (a USB-C végig soros port, USB host nincs; az éles
-  `jc3248w535` a portot hostnak veszi el, ott a COM port eltűnik). Kijelző, SD (8 GB) és motor elindul, 1 perc alatt nincs újraindulás.
+- **Első futás S3-vason (2026-12-22, COM4):** egy azóta megszűnt próbaváltozattal (a USB-C végig soros port). Kijelző, SD (8 GB) és motor elindul, 1 perc alatt nincs újraindulás.
   Javítva: a felület építése 12 mp fölött volt, a taszk-watchdog újraindította (most az építés alatt nincs stílusfrissítés, és
   oldalanként szóhoz jut az IDLE0); a képkocka küldése 60 -> 18,6 ms (saját átlapolt DMA, `push_frame()`), 11 -> 35 kép/mp.
   Mérve, Wi-Fi és USB nélkül: belső szabad 77 KB (min. 77 KB, legnagyobb blokk 37 KB), PSRAM 6,9 MB; a QSPI órajele ténylegesen 40 MHz.
@@ -34,8 +33,16 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   csatorna-szerkesztő tétlen kezdőképernyőn előre. Új oldalnál: `x_build(nullptr, ...)` csak a mutatókat állítja be, az elemek a
   `if (!parent) return;` után jönnek. Bezáráskor az oldalak még nem bontódnak le. Belső szabad RAM: 82 KB (Wi-Fi és USB nélkül).
 - Az S3-on a Panel I/O menü még a P4 lábneveit írja (IO28, IO49...): az 1. fázis dolga.
-- Következő: **1. fázis** (váltható USB-port, RP2040 I/O-bővítő, AUX / PPM közös láb az S3-on, a hiányzó panel-lábak elrejtése
-  a menüben és a webes szerkesztőben). Az S3-as firmware addig csak fordítási próba, ne kerüljön kiadásba.
+- **1. fázis, váltható USB-port: kész (2026-12-22), S3-vason kipróbálva** (host indul, safe mode, joystick + TinyUSB soros port, vissza
+  PC-re; a COM port minden váltás után visszajön). `AppConfig.usb_port` (0 = Input / host, 1 = PC), link v16 (`WireGlobal.usb_port`,
+  `WireSlow.usb_run` = a tényleges szerep), Companion `usb=`. A döntés egy helyen: `engine_setup()`. Joystick kimenet, safe mode és
+  BOOT gomb mindig PC. A lapfüggő részek a `board_pins.h`-ban: `BOARD_USB_SHARED`, `BOARD_LOG_UART0`, `BOARD_BOOT_PIN`. A napló a
+  `Log` (`src/hw/log.h`), ne `Serial`. Belső szabad RAM futó hosttal 67 KB, PC-módban 82 KB (Wi-Fi nélkül).
+  Input módban a lap eltűnik a PC-ről: égetés előtt PC-módba kell tenni. A `jc3248w535_pc` környezet megszűnt.
+  Nyitott: valódi vezérlővel és a USB-C host-tápja nincs kipróbálva (README: próbatáblázat).
+- Javítva: a gáz-ellenőrzés USB-vezérlő nélkül, csak panel-potikkal sosem oldott fel (`g_thr_ok`).
+- Következő az 1. fázisból: RP2040 I/O-bővítő, AUX / PPM közös láb és CRSF az S3-on, a hiányzó panel-lábak elrejtése a menüben és a
+  webes szerkesztőben.
 
 ## Gyakorlati parancsok
 

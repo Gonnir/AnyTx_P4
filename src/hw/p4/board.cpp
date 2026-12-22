@@ -1,4 +1,5 @@
 // A Guition JC4880P443 (ESP32-P4) saját része: lásd hw/board.h
+#include "../log.h"
 #include <Arduino.h>
 #include <SD_MMC.h>
 #include "../board.h"
@@ -14,7 +15,7 @@ void board_early_init() {
     g_hp = hosted_mem_setup();                          // az ESP-Hosted DMA-pufferei a PSRAM-ba
     g_hb = hosted_bounce_setup();                       // az SDIO-átjáró belső pufferei, amíg van DMA-RAM
 }
-void board_early_log() { Serial.printf("hosted: %d allocator entry patched to PSRAM, %d/3 bounce buffers (Wi-Fi + SD)\n", g_hp, g_hb); }
+void board_early_log() { Log.printf("hosted: %d allocator entry patched to PSRAM, %d/3 bounce buffers (Wi-Fi + SD)\n", g_hp, g_hb); }
 
 // ── SD: SDMMC, 4 bit, a P4 natív slot-0 lábain; a kártya tápja a belső LDO 4-es csatornája ──
 bool board_sd_mount() {
@@ -31,7 +32,7 @@ fs::FS&  board_sd_fs() { return SD_MMC; }
 static i2c_master_dev_handle_t g_es = nullptr;
 static bool es_w(uint8_t r, uint8_t v) { uint8_t b[2] = { r, v }; return i2c_write(g_es, b, 2); }
 static bool es8311_init() {
-    if (!i2c_probe(ES8311_ADDR)) { Serial.println("audio: ES8311 not found"); return false; }
+    if (!i2c_probe(ES8311_ADDR)) { Log.println("audio: ES8311 not found"); return false; }
     g_es = i2c_dev(ES8311_ADDR, 100000);
     bool ok = es_w(0x00, 0x1F); delay(20);           // reset
     ok &= es_w(0x00, 0x00);
@@ -53,7 +54,7 @@ static bool es8311_init() {
     ok &= es_w(0x37, 0x08);                          // DAC EQ kikerülése
     ok &= es_w(0x32, 0xBF);                          // DAC hangerő 0 dB (a hangerőt a szoftver állítja)
     ok &= es_w(0x31, 0x00);                          // némítás ki
-    Serial.printf("audio: ES8311 %s\n", ok ? "ready" : "init FAILED");
+    Log.printf("audio: ES8311 %s\n", ok ? "ready" : "init FAILED");
     return ok;
 }
 

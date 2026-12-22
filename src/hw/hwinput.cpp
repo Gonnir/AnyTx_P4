@@ -1,5 +1,6 @@
 // Gombok (felhúzóval, GND-re húzva) és forgó enkóder. Az enkóder megszakítással megy, mert a loop() egy-egy köre a rajzolás alatt
 // akár 30-40 ms is lehet, és a gyors forgatás lépései elvesznének; a gombokat a loop() kérdezi le (20 ms-os szűréssel).
+#include "log.h"
 #include <Arduino.h>
 #include "hwinput.h"
 #include "hwinput_core.h"
@@ -37,7 +38,7 @@ void hwinput_begin() {
         attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), enc_isr, CHANGE);
         any = true;
     }
-    if (any) Serial.printf("HW input: buttons up=%d down=%d ok=%d back=%d, encoder A=%d B=%d SW=%d\n", PIN_BTN_UP, PIN_BTN_DOWN, PIN_BTN_OK, PIN_BTN_BACK, PIN_ENC_A, PIN_ENC_B, PIN_ENC_SW);
+    if (any) Log.printf("HW input: buttons up=%d down=%d ok=%d back=%d, encoder A=%d B=%d SW=%d\n", PIN_BTN_UP, PIN_BTN_DOWN, PIN_BTN_OK, PIN_BTN_BACK, PIN_ENC_A, PIN_ENC_B, PIN_ENC_SW);
 }
 
 void hwinput_poll() {

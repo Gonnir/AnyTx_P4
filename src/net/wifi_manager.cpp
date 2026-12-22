@@ -1,3 +1,4 @@
+#include "../hw/log.h"
 #include "wifi_manager.h"
 #include "companion_page.h"
 #include <esp_random.h>
@@ -61,7 +62,7 @@ void WifiManager::setMode(uint8_t m) {
     _mode = m; applyMode();
 }
 
-#define WLOG(msg) Serial.printf("[wifi] %s (internal heap %u, largest block %u)\n", msg, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL))
+#define WLOG(msg) Log.printf("[wifi] %s (internal heap %u, largest block %u)\n", msg, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL))
 void WifiManager::applyMode() {
     WLOG("applyMode start");
     stopServer();
@@ -169,7 +170,7 @@ WifiStatus WifiManager::status() {
 void WifiManager::staBegin(const char* why) {
     _t_try = millis();
     wl_status_t r = WiFi.begin(_sta_ssid, _sta_pass[0] ? _sta_pass : nullptr);
-    Serial.printf("[wifi] %s '%s' (begin -> %d)\n", why, _sta_ssid, (int)r);
+    Log.printf("[wifi] %s '%s' (begin -> %d)\n", why, _sta_ssid, (int)r);
 }
 
 // ── fő ciklus ────────────────────────────────────────────────────────────────

@@ -61,7 +61,7 @@ struct Sub { lv_obj_t *page = nullptr, *list = nullptr, *title = nullptr, *back 
 struct Sett {
     lv_obj_t *themeSel, *fx, *wifiRow, *wifiBtn, *wifiHint, *dispOpen, *dispHint, *batOpen, *batHint, *batNow, *batCells, *batWarn, *batCrit, *batCal, *bright, *dimMin, *dimLvl, *dimLvlRow, *logOpen, *logHint, *logMode, *logLs, *logLsRow, *logPer, *logNow, *findBtn, *findHint;
     lv_obj_t *modelOpen, *modelSetHint, *sndHint, *inBtn, *cvBtn, *gvBtn, *ctlBtn, *trimRow, *trimHint, *trimStep, *trimVal[TRIM_MAX], *trimLbl[TRIM_MAX], *trimSnd;
-    lv_obj_t *safetyRow, *usbRow, *safetyHint, *safetyOpen, *usbOpen, *deviceOpen, *thrChRow, *inactMinRow, *volRow, *storeHint, *modelHint, *devHint;
+    lv_obj_t *safetyRow, *usbRow, *usbPort, *usbPortHint, *safetyHint, *safetyOpen, *usbOpen, *deviceOpen, *thrChRow, *inactMinRow, *volRow, *storeHint, *modelHint, *devHint;
     lv_obj_t *page, *pageModel, *pageSys, *homeBtn, *pioBtn, *pioUse, *profOut, *mode, *outBtn, *modelId, *padPort, *rawHid, *diagBtn, *stall, *restartBtn, *safeBtn, *resetBtn, *loss, *grace, *thr, *thrCh, *inact, *inactMin, *calBtn, *wizBtn, *capBtn, *tmBtn, *sfBtn, *lsBtn, *mxBtn, *telBtn, *sndBtn, *profBtn, *devBtn, *elrsBtn;
 };
 struct Shell {
@@ -317,6 +317,38 @@ static void mode_changed(int i, void*) {
     g_pendingMode = i;
     dialog_confirm("Switch input device?", "Channels are reset and AnyTx restarts to re-plumb the receiver.", "Switch", WARN, false, mode_confirmed, nullptr);
 }
+// ── USB port: vezérlő (Input) vagy PC. A váltást a motor menti és újraindul. ──
+static const char* const USB_PORT_OPTS[] = { "Input", "PC" };
+static int g_pendingUsb = 0;
+static void usb_port_confirmed(bool ok, void*) {
+    if (!ok) { refresh_settings(); return; }
+    mut_global([&](WireGlobal& v) { v.usb_port = (uint8_t)g_pendingUsb; });
+    toast(LV_SYMBOL_REFRESH "  Restarting AnyTx", WARN);
+}
+static void usb_port_changed(int i, void*) {
+    if (i == g.m->global.usb_port) return;
+    if (g.m->slow.out_mode == 2) {                               // a port most a joystické: a kettő egyszerre nem megy
+        toast(i ? "Saved" : "Saved - the USB joystick output keeps the port", i ? OK : WARN);
+        mut_global([&](WireGlobal& v) { v.usb_port = (uint8_t)i; });
+        return;
+    }
+    g_pendingUsb = i;
+    dialog_confirm(i ? "Give the USB port to the PC?" : "Use the USB port for controllers?",
+                   i ? "AnyTx restarts. USB controllers can't be used as input until you switch back."
+                     : "AnyTx restarts and reads gamepads and radios on the " FORM_USB_PORT ".", "Save and restart", WARN, false, usb_port_confirmed, nullptr);
+}
+static void refresh_usb_port() {
+    Sett& s = g.sett; const Model& m = *g.m; const char* t; bool warn = false;
+    if (!choice_field_busy(s.usbPort)) choice_field_set(s.usbPort, m.global.usb_port ? 1 : 0);
+    if (m.slow.usb_run == 0)            t = "Gamepad, radio, CRSF";
+    else if (m.flag(LF_SAFE_MODE))      { t = "PC: safe mode"; warn = true; }
+    else if (m.slow.out_mode == 2)      { t = "PC: USB joystick"; warn = m.global.mode == 0; }
+    else if (m.global.usb_port == 0)    { t = "PC: BOOT was held"; warn = true; }
+    else if (m.global.mode == 0)        { t = "PC: USB controllers are off"; warn = true; }
+    else                                t = "Connected to a PC";
+    set_text_if_changed(s.usbPortHint, t);
+    lv_obj_set_style_text_color(s.usbPortHint, col(warn ? WARN : MUTED), 0);
+}
 static void capture_all_done(bool ok, void*) {
     if (!ok) return; capture_failsafe(0, LINK_NUM_CHANNELS); toast(LV_SYMBOL_OK "  Failsafe captured on all channels", OK);
 }
@@ -427,6 +459,8 @@ static void build_settings(lv_obj_t* parent) {
     open_row("Panel I/O", "Buttons and pots wired to JP1", &s.pioBtn, open_pio);
     r = add("Input type", "USB, SBUS, PPM, CRSF or UART");
     s.mode = choice_field_create(r, "Input type", MODE_OPTS, 5, 0, mode_changed, nullptr); right(s.mode);
+    r = row_card(list, "USB port", "", &s.usbPortHint); lv_obj_set_width(s.usbPortHint, 208); lv_label_set_long_mode(s.usbPortHint, LV_LABEL_LONG_DOT);
+    s.usbPort = choice_field_create(r, "USB port", USB_PORT_OPTS, 2, 0, usb_port_changed, nullptr); right(s.usbPort);
     s.usbRow = sub_row(list, "USB options", "Pad port, raw HID, stall recovery", g.subUsb, nullptr, &s.usbOpen);          // csak USB-kontrollernél
     sec("Sound and alerts");
     r = open_row("Sound setup", "", &s.sndBtn, open_sound);                     // a hang a készüléké (nem profilonként)
@@ -556,6 +590,7 @@ static void refresh_settings() {
     if (!num_field_busy(s.modelId)) num_field_set(s.modelId, g.m->prof.model_id);
     switch_set(s.pioUse, g.m->prof.panel_io != 0);
     if (!choice_field_busy(s.profOut)) choice_field_set(s.profOut, g.m->prof.out_sel <= 4 ? g.m->prof.out_sel : 0);
+    refresh_usb_port();
     if (!choice_field_busy(s.padPort)) choice_field_set(s.padPort, gl.hid_port ? 1 : 0);
     if (!choice_field_busy(s.rawHid)) choice_field_set(s.rawHid, gl.force_raw_hid ? 1 : 0);
     switch_set(s.stall, gl.stall_recovery);
@@ -1070,7 +1105,8 @@ void update() {
         else if (is_settings_tab(g.tab)) refresh_settings(); else if (g.tab == TAB_CHANNELS) refresh_channels();
     }
     { static uint32_t outT = 0;                                   // Output: a kapcsolat állapota (SLOW) nem lépteti a rev-et
-      if (g.inOutput && lv_tick_elaps(outT) > 250) { outT = lv_tick_get(); output_refresh(); } }
+      if (g.inOutput && lv_tick_elaps(outT) > 250) { outT = lv_tick_get(); output_refresh(); }
+      else if (g.tab == TAB_SYSTEM && g_built[PG_SETT] && lv_tick_elaps(outT) > 250) { outT = lv_tick_get(); refresh_usb_port(); } }
     prebuild_idle();
     learn_update();
     home_tick(); homecfg_update(); pio_update();
@@ -1167,6 +1203,7 @@ lv_obj_t* dbg_wifi_button() { return g.sett.wifiBtn; }
 lv_obj_t* dbg_wifi_hint() { return g.sett.wifiHint; }
 lv_obj_t* dbg_diag_button() { return g.sett.diagBtn; }
 lv_obj_t* dbg_restart_button() { return g.sett.restartBtn; }
+lv_obj_t* dbg_usb_port_hint() { return g.sett.usbPortHint; }
 lv_obj_t* dbg_safe_button() { return g.sett.safeBtn; }
 lv_obj_t* dbg_reset_button() { return g.sett.resetBtn; }
 lv_obj_t* dbg_capture_all_button() { return g.sett.capBtn; }

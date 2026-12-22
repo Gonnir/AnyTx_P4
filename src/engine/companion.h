@@ -470,6 +470,7 @@ private:
         line("single=%d", c.crsf_single_pin);
         line("autopol=%d", c.crsf_auto_pol);
         line("hidport=%u", c.hid_port);
+        line("usb=%u", c.usb_port);
         line("raw=%d", c.force_raw_hid);
         line("stall=%d", c.stall_recovery);
         line("ppm=%u,%u,%u,%d", c.ppm.channels, c.ppm.frame_us, c.ppm.pulse_us, c.ppm.invert);
@@ -503,6 +504,7 @@ private:
         if (!strcmp(key, "hd"))      { if (!one(0, 1, x)) return false; c.crsf_half_duplex = x; return true; }
         if (!strcmp(key, "single"))  { if (!one(0, 1, x)) return false; c.crsf_single_pin = x; return true; }
         if (!strcmp(key, "autopol")) { if (!one(0, 1, x)) return false; c.crsf_auto_pol = x; return true; }
+        if (!strcmp(key, "usb"))     { if (!one(0, 1, x)) return false; c.usb_port = x; return true; }
         if (!strcmp(key, "hidport")) { if (!one(0, 1, x)) return false; c.hid_port = x; return true; }
         if (!strcmp(key, "raw"))     { if (!one(0, 1, x)) return false; c.force_raw_hid = x; return true; }
         if (!strcmp(key, "stall"))   { if (!one(0, 1, x)) return false; c.stall_recovery = x; return true; }

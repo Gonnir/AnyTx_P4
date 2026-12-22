@@ -78,6 +78,7 @@ static volatile uint16_t g_new_vid = 0, g_new_pid = 0;
 static volatile bool     g_dev_new = false;
 static OutputMode g_run_out = OutputMode::CRSF;   // az induláskor elindított kimenet (a profilé, vagy a készülék alapértéke)
 static bool g_safe_mode = false;
+static bool g_usb_host  = false;   // a USB-port ebben a futásban a vezérlőé
 
 // ─── HID állapot (a USB-taszk írja) ──────────────────────────────────────────
 static volatile uint8_t  g_hid_addr = 0, g_hid_inst = 0;
@@ -104,11 +105,12 @@ static void ledUpdate(const InputState& in) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-void engine_setup(LinkIO* ui_link, bool start_usb) {
+void engine_setup(LinkIO* ui_link) {
     // Safe mode: a kezelőfelület kérésére (CMD_REBOOT_SAFE), vagy magától 3 egymás utáni összeomlás után.
     // Safe mode-ban a USB host nem indul el, a kezelőfelület és a beállítások viszont elérhetők.
     uint8_t crashes = 0;
     g_safe_mode = anytxBootSafeDecision(&crashes);
+    bool boot_btn = hal_boot_button();
     if (crashes) for (uint8_t i = 0; i < 3; i++) { ledSet(255, 0, 0); delay(100); ledSet(0, 0, 0); delay(100); }
     ledSet(0, 0, 20);
 
@@ -117,6 +119,7 @@ void engine_setup(LinkIO* ui_link, bool start_usb) {
     g_cfg.begin();
     g_library.begin();
 
+    g_mixer = decltype(g_mixer){};                      // a szimulált újraindításnál is tiszta állapot (lapon eleve az)
     g_input.begin(g_cfg.cfg.mode);
     g_input.setHIDMap(&g_hid_map);
     g_input.setCalibration(g_cfg.cfg.rd.cal);
@@ -139,6 +142,12 @@ void engine_setup(LinkIO* ui_link, bool start_usb) {
     g_run_out = effectiveOut(g_cfg.cfg);
     g_link.setRunningOutput(g_run_out);
 
+    // Kié a USB-port? Safe mode-ban és nyomott BOOT gombbal mindig a PC-é, és a joystick sem indul: a feltöltés nem zárulhat ki.
+    boot_btn |= hal_boot_button();
+    const bool usb_plain = g_safe_mode || boot_btn;
+    g_usb_host = !usb_plain && g_run_out != OutputMode::USB_JOY && g_cfg.cfg.usb_port == (uint8_t)UsbPort::HOST;
+    g_link.setRunningUsb(g_usb_host ? UsbPort::HOST : UsbPort::PC, g_cfg.cfg.usb_port);
+
     CrsfPort& port = hal_crsf_port();
     if (g_run_out == OutputMode::CRSF) {
         g_crsf.begin(port, CRSF_BAUDRATE, g_cfg.cfg.crsf_invert, g_cfg.cfg.crsf_half_duplex, g_cfg.cfg.crsf_single_pin);
@@ -148,7 +157,7 @@ void engine_setup(LinkIO* ui_link, bool start_usb) {
         g_companion.begin(g_comp_serial_io, &g_cfg, &g_library, &g_crsf, &g_engine, &g_link, g_ch, true, companionChanged);
         g_companion.setPanelLive(g_pio_raw, &g_pio_btn, &g_pio_ads);
     } else if (g_run_out == OutputMode::USB_JOY) {
-        hal_joy_begin();                               // a nagysebességű USB-C port HID joystick lesz (a USB host nem indul)
+        if (!usb_plain) hal_joy_begin();                               // a nagysebességű USB-C port HID joystick lesz (a USB host nem indul)
     } else {
         g_ppm_out.begin(PIN_PPM_OUT, g_cfg.cfg.ppm);   // a CRSF TX láb a trainer PPM-jelet adja
     }
@@ -158,7 +167,7 @@ void engine_setup(LinkIO* ui_link, bool start_usb) {
     g_engine.setSafeMode(g_safe_mode);
 
     usbh_set_stall_recovery(g_cfg.cfg.stall_recovery);
-    if (start_usb && !g_safe_mode && g_run_out != OutputMode::USB_JOY) usbh_begin();   // joystick módban a port eszköz
+    if (g_usb_host) usbh_begin();
 
     // 5 s-os ablak, mint az RP2040-en: egy nehéz eszköz felismerése plusz egy flash-mentés sokáig tarthat.
     hal_wdt_begin(5000);
@@ -175,7 +184,7 @@ static void handleDeviceChange() {
     // (pl. a beépített gombokat használó rádió).
     g_engine.onDeviceConnected(vid, pid);
     // A gázellenőrzést csak valóban új csatlakozásnál kapcsoljuk újra élesre (egy kis zavar után nyitva marad).
-    bool blip = (millis() - g_input.lastPresentMs()) < 3000;
+    bool blip = g_input.lastPresentMs() && (millis() - g_input.lastPresentMs()) < 3000;   // 0: még nem volt vezérlő
     if (!blip) g_thr_ok = !g_cfg.cfg.thr_check;
 }
 
@@ -183,7 +192,7 @@ static void handleDeviceChange() {
 // a watchdogot, így a lap újraindul (mint az RP2040-en a Core1-figyelés).
 static bool usbAlive() {
     static uint32_t last_beat = 0, last_ms = 0; static bool in_stall = false;
-    if (g_safe_mode) return true;
+    if (!g_usb_host) return true;
     uint32_t now = millis(), beat = usbh_heartbeat();
     if (beat != last_beat) { last_beat = beat; last_ms = now; in_stall = false; return true; }
     if (last_ms == 0) { last_ms = now; return true; }
@@ -255,7 +264,8 @@ void engine_loop() {
                          ? constrain(map((int32_t)tc.fs_value, -100, 100, CRSF_CHANNEL_MIN, CRSF_CHANNEL_MAX), (long)CRSF_CHANNEL_MIN, (long)CRSF_CHANNEL_MAX)
                          : (int32_t)CRSF_CHANNEL_MIN;
             int32_t d = (int32_t)g_ch[t] - rest; if (d < 0) d = -d;
-            if (in.connected && d <= span / 10) g_thr_ok = true;
+            // A panel saját potijaival USB-vezérlő nélkül is elfogadjuk; egy később bedugott vezérlő újra élesíti (handleDeviceChange).
+            if ((in.connected || in.panel_on) && d <= span / 10) g_thr_ok = true;
             else                                g_ch[t] = (uint16_t)rest;
         } else {
             g_thr_ok = true;

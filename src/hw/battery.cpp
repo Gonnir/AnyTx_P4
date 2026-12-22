@@ -1,3 +1,4 @@
+#include "log.h"
 #include <Arduino.h>
 #include "battery.h"
 #include "board_pins.h"
@@ -8,7 +9,7 @@ void battery_begin() {
     if (PIN_VBAT_ADC < 0) return;
     pinMode(PIN_VBAT_ADC, INPUT);
     analogSetPinAttenuation(PIN_VBAT_ADC, ADC_11db);       // ~0..3,1 V
-    Serial.printf("Battery: ADC pin %d, divider %u/%u ohm\n", PIN_VBAT_ADC, (unsigned)VBAT_R_TOP, (unsigned)VBAT_R_BOT);
+    Log.printf("Battery: ADC pin %d, divider %u/%u ohm\n", PIN_VBAT_ADC, (unsigned)VBAT_R_TOP, (unsigned)VBAT_R_BOT);
 }
 
 uint32_t battery_read_adc_mv() {

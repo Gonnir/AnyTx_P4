@@ -10,6 +10,7 @@
 //  Egyszerre egy játékeszközt kezelünk (mint az RP2040-es változat), de egy eszköz több interfészét is
 //  (a kétportos PS2-adapterek két HID-interfészt mutatnak, lásd AppConfig.hid_port).
 // ═══════════════════════════════════════════════════════════════════════════════
+#include "log.h"
 #include <Arduino.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -339,7 +340,7 @@ void client_task(void*) {
     cc.max_num_event_msg = 8;
     cc.async.client_event_callback = client_cb;
     cc.async.callback_arg = nullptr;
-    if (usb_host_client_register(&cc, &g_client) != ESP_OK) { Serial.println("usb: client register failed"); vTaskDelete(nullptr); }
+    if (usb_host_client_register(&cc, &g_client) != ESP_OK) { Log.println("usb: client register failed"); vTaskDelete(nullptr); }
     usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + CTRL_MAX, 0, &g_ctrl);
     for (;;) {
         g_beat++;
@@ -362,10 +363,10 @@ bool usbh_begin() {
     hc.skip_phy_setup = false;
     hc.intr_flags = ESP_INTR_FLAG_LEVEL1;
     hc.peripheral_map = 0;                      // 0 = az alapértelmezett: P4-en a nagysebességű (HS) OTG
-    if (usb_host_install(&hc) != ESP_OK) { Serial.println("usb: host install failed"); return false; }
+    if (usb_host_install(&hc) != ESP_OK) { Log.println("usb: host install failed"); return false; }
     xTaskCreatePinnedToCore(lib_task, "usb_lib", 4096, nullptr, 7, nullptr, 1);
     xTaskCreatePinnedToCore(client_task, "usb_cli", 6144, nullptr, 6, nullptr, 1);
-    Serial.println("usb: host started on " BOARD_USB_PORT);
+    Log.println("usb: host started on " BOARD_USB_PORT);
     return true;
 }
 

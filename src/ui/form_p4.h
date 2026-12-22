@@ -30,3 +30,6 @@
 #define HOME_PAD_BOT_PX  6
 #define HOME_DOTS_PX     18           // a lapjelző pontok sávja
 #define HOME_DEFAULT_PAGE HW_GIMBALS, HW_TIMER, HW_LINK, HW_CH5_12
+// A lapon olvasható nevek a feliratokban
+#define FORM_USB_PORT    "High speed USB-C"
+#define FORM_PIN_TX      "IO32"        // CRSF TX / egyvezetékes / PPM ki

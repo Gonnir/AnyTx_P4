@@ -23,7 +23,7 @@
 #include <stddef.h>
 #include <string.h>
 
-#define ANYTX_LINK_VERSION      15  // 15: a modell képe (WireSlow.model_img, WireLibItem.image, LIB_SET_IMAGE, WireProfCmd.name 48); 14: EdgeTX-modell (CS_EXPO, CS_INNAME, CS_OUTPUT, CS_CURVE, CS_TRIMS, CS_GVAR, 64 keverősor; a rádió: CS_CONTROL, CS_TRIMBTN; WireChannel és SF_DUAL_RATE kivéve, SF_ADJUST_GV), rádió / modell könyvtár (WireLibReq, WireLibItem); 13: szabad keverősorok (CS_MIXL), SF_SAY_VALUE; 12: logikai kapcsolók (CS_LOGIC, SRC_LOGIC, WireFast.ls_state); 11: szervó-végkitérés (WireChannel.lim_*, subtrim, slow_*), telemetria (MSG_TELEM); 10: 10: dual rate (WireChannel.dr_*, WireFast.dr_active, SF_DUAL_RATE); 9: a saját Bluetooth-kimenet kivéve (out 0..2, CMD 9 szabad); 8: Bluetooth kimenet (out 3, WireSlow.out_state, CMD_BT_FORGET); 7: 7: profilonkénti kimenet (WireProfileMeta.out_sel), WireSlow.out_mode = a futó kimenet; 6: ADS1115 (11 panel-hely, WireFast.ads_addr); 2: virtuális gombok (MSG_VIRT, SRC_VIRT, virtuális trim-gombok); 3: virtuális tengelyek (SRC_VAXIS); 4: 16 virtuális gomb; 5: panel I/O (SRC_PAXIS/PBTN, CS_PANELIO)
+#define ANYTX_LINK_VERSION      16  // 16: váltható USB-port (WireGlobal.usb_port, WireSlow.usb_run); 15: a modell képe (WireSlow.model_img, WireLibItem.image, LIB_SET_IMAGE, WireProfCmd.name 48); 14: EdgeTX-modell (CS_EXPO, CS_INNAME, CS_OUTPUT, CS_CURVE, CS_TRIMS, CS_GVAR, 64 keverősor; a rádió: CS_CONTROL, CS_TRIMBTN; WireChannel és SF_DUAL_RATE kivéve, SF_ADJUST_GV), rádió / modell könyvtár (WireLibReq, WireLibItem); 13: szabad keverősorok (CS_MIXL), SF_SAY_VALUE; 12: logikai kapcsolók (CS_LOGIC, SRC_LOGIC, WireFast.ls_state); 11: szervó-végkitérés (WireChannel.lim_*, subtrim, slow_*), telemetria (MSG_TELEM); 10: 10: dual rate (WireChannel.dr_*, WireFast.dr_active, SF_DUAL_RATE); 9: a saját Bluetooth-kimenet kivéve (out 0..2, CMD 9 szabad); 8: Bluetooth kimenet (out 3, WireSlow.out_state, CMD_BT_FORGET); 7: 7: profilonkénti kimenet (WireProfileMeta.out_sel), WireSlow.out_mode = a futó kimenet; 6: ADS1115 (11 panel-hely, WireFast.ads_addr); 2: virtuális gombok (MSG_VIRT, SRC_VIRT, virtuális trim-gombok); 3: virtuális tengelyek (SRC_VAXIS); 4: 16 virtuális gomb; 5: panel I/O (SRC_PAXIS/PBTN, CS_PANELIO)
 #define ANYTX_LINK_BAUD         921600
 #define ANYTX_LINK_SOF          0xA5
 #define ANYTX_LINK_MAX_PAYLOAD  255
@@ -234,7 +234,7 @@ struct WireSlow {
     uint8_t     model_id;
     uint8_t     elrs_count;                  // bejárt ELRS mezők száma
     uint8_t     elrs_total;                  // várt összes (0 = nincs bejárás)
-    uint8_t     out_state;                   // fenntartva (0); a régi Bluetooth-kimenet állapota volt
+    uint8_t     usb_run;                     // UsbPort: a USB-port tényleges szerepe ebben a futásban
     char        model_img[LINK_IMG_NAME];    // a betöltött modell képe ("": nincs)
 };
 
@@ -256,7 +256,7 @@ struct WireSF {                              // 16 bájt
 
 struct WireTimer { uint8_t enabled, kind; uint16_t start_s; uint8_t minute_call; };
 
-struct WireGlobal {                          // 22 bájt
+struct WireGlobal {                          // 23 bájt
     uint8_t  mode, out_mode;
     uint8_t  crsf_invert, crsf_half_duplex, crsf_single_pin, crsf_auto_pol;
     uint8_t  hid_port, force_raw_hid, stall_recovery;
@@ -264,6 +264,7 @@ struct WireGlobal {                          // 22 bájt
     uint8_t  thr_check, thr_ch;
     uint8_t  loss_action;   uint16_t loss_grace_ms;
     uint8_t  inact_enabled, inact_minutes;
+    uint8_t  usb_port;                       // UsbPort: 0 = USB-vezérlő (host), 1 = PC; újraindítás után él
 };
 
 struct WireSoundTrig { uint8_t type, index; int16_t threshold; uint8_t rising; uint16_t track; };
@@ -333,7 +334,7 @@ struct WireElrsWrite { uint8_t field_id, kind; int32_t value; char str[48]; };  
 static_assert(sizeof(WireFast)     == 168, "WireFast");
 static_assert(sizeof(WirePanelPin) == 9, "WirePanelPin");
 static_assert(sizeof(WireSF)       == 16, "WireSF");
-static_assert(sizeof(WireGlobal)   == 22, "WireGlobal");
+static_assert(sizeof(WireGlobal)   == 23, "WireGlobal");
 static_assert(sizeof(WireSound)    == 70, "WireSound");
 static_assert(sizeof(WireSlow)     <= ANYTX_LINK_MAX_PAYLOAD, "WireSlow");
 static_assert(sizeof(WireElrsParam)<= ANYTX_LINK_MAX_PAYLOAD, "WireElrsParam");

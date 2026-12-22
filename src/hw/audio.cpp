@@ -1,3 +1,4 @@
+#include "log.h"
 #include <Arduino.h>
 #include <FS.h>
 #include "board.h"
@@ -44,7 +45,7 @@ void task(void*) {
     auto start = [&](uint16_t track) -> bool {
         const char* name = g_idx ? g_idx->find(track) : nullptr;
         if (!name) {
-            Serial.printf("audio: no file for track %u\n", track);
+            Log.printf("audio: no file for track %u\n", track);
             if (g_beepFallback && g_beepLevel) tone.pattern(BEEP_ALERT, 0);   // SD / hangcsomag nélkül is hallatszik a riasztás
             return false;
         }
@@ -52,7 +53,7 @@ void task(void*) {
         src.f = board_sd_fs().open(path, FILE_READ);
         dec = SoundIndex::isMp3(name) ? static_cast<AudioStream*>(&mp3) : static_cast<AudioStream*>(&wav);
         if (!src.f || !dec->open(&src)) {
-            Serial.printf("audio: cannot play %s\n", path); src.f.close();
+            Log.printf("audio: cannot play %s\n", path); src.f.close();
             if (g_beepFallback && g_beepLevel) tone.pattern(BEEP_ALERT, 0);
             return false;
         }
@@ -93,14 +94,14 @@ void audio_begin(const SoundIndex* idx, const char* dir) {
 
     i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     cc.dma_desc_num = 6; cc.dma_frame_num = FR; cc.auto_clear = true;   // üresjáratban a DMA nullákat ad: csend, nincs zaj
-    if (i2s_new_channel(&cc, &g_tx, nullptr) != ESP_OK) { Serial.println("audio: i2s_new_channel failed"); return; }
+    if (i2s_new_channel(&cc, &g_tx, nullptr) != ESP_OK) { Log.println("audio: i2s_new_channel failed"); return; }
     i2s_std_config_t sc = {};
     sc.clk_cfg  = I2S_STD_CLK_DEFAULT_CONFIG(WAV_OUT_RATE);
     sc.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
     sc.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
     sc.gpio_cfg.mclk = (gpio_num_t)PIN_I2S_MCLK; sc.gpio_cfg.bclk = (gpio_num_t)PIN_I2S_BCLK; sc.gpio_cfg.ws = (gpio_num_t)PIN_I2S_LRCK;
     sc.gpio_cfg.dout = (gpio_num_t)PIN_I2S_DOUT; sc.gpio_cfg.din = I2S_GPIO_UNUSED;
-    if (i2s_channel_init_std_mode(g_tx, &sc) != ESP_OK || i2s_channel_enable(g_tx) != ESP_OK) { Serial.println("audio: i2s init failed"); return; }
+    if (i2s_channel_init_std_mode(g_tx, &sc) != ESP_OK || i2s_channel_enable(g_tx) != ESP_OK) { Log.println("audio: i2s init failed"); return; }
     delay(5);                                        // az MCLK már fut: a kodek most inicializálható
     board_codec_begin();
     // a verem a PSRAM-ban (16 KB belső RAM-ot spórol a Wi-Fi-nek): ez a taszk csak az SD-ről olvas és I2S-re ír,

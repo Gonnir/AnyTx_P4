@@ -7,6 +7,7 @@
 //  A kettőt a régi link-protokoll köti össze, memórián belüli csövön (hw/loopback_link.h).
 //  A motor a UI nélkül is teljes értékűen működik (ahogy az RP2040 a panel nélkül).
 // ═══════════════════════════════════════════════════════════════════════════════
+#include "hw/log.h"
 #include <Arduino.h>
 #include "hw/i2c_bus.h"
 #include "ui/fx.h"
@@ -116,11 +117,8 @@ static HomeStore homeStore;
 // ── motor-taszk: 2 kHz-es ütemezés (0,5 ms-os esp_timer ébreszti), így 500 Hz-es ELRS-nél is pontos ──
 static TaskHandle_t engineTask = nullptr;
 static void engine_tick(void*) { if (engineTask) xTaskNotifyGive(engineTask); }
-#ifndef ANYTX_USB_HOST
-#define ANYTX_USB_HOST true      // false: a USB host nem indul, a port a PC-é marad (napló, feltöltés; platformio.ini: jc3248w535_pc)
-#endif
 static void engine_task(void*) {
-    engine_setup(&app->pipe.eng, ANYTX_USB_HOST);
+    engine_setup(&app->pipe.eng);
     esp_timer_handle_t t = nullptr;
     esp_timer_create_args_t a = {}; a.callback = engine_tick; a.name = "engine";
     esp_timer_create(&a, &t); esp_timer_start_periodic(t, 500);
@@ -131,12 +129,12 @@ static void engine_task(void*) {
 }
 
 static void heap_log(const char* at) {
-    Serial.printf("heap (%s): internal free %u, largest %u, largest DMA %u, min ever %u; PSRAM free %u\n", at,
+    Log.printf("heap (%s): internal free %u, largest %u, largest DMA %u, min ever %u; PSRAM free %u\n", at,
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA),
                   (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     // a vermek legkisebb szabad tartaléka eddig (bájt): ha valamelyik 1-2 KB alá megy, a veremméretet növelni kell
-    Serial.printf("stack low-water: engine %u of 12288, ui %u of 16384\n",
+    Log.printf("stack low-water: engine %u of 12288, ui %u of 16384\n",
                   engineTask ? (unsigned)uxTaskGetStackHighWaterMark(engineTask) : 0u, (unsigned)uxTaskGetStackHighWaterMark(nullptr));
 }
 
@@ -148,7 +146,7 @@ static void ui_task(void*) {
     prefs_load();
 
     char dir[48] = "/";
-    if (sd_present()) { sd_scan(app->catalog, dir, sizeof dir); Serial.printf("SD: %d sound files in %s\n", app->catalog.count(), dir); }
+    if (sd_present()) { sd_scan(app->catalog, dir, sizeof dir); Log.printf("SD: %d sound files in %s\n", app->catalog.count(), dir); }
     ui::sound_set_catalog(&app->catalog);
     audio_begin(&app->catalog, dir);
     ui::sound_set_preview([](uint16_t t) { audio_play(t); });
@@ -168,12 +166,12 @@ static void ui_task(void*) {
     ui::set_storage_info(sd_present() ? "SD card  -  /anytx  (settings and models)" : "Internal flash  -  no SD card inserted");
     static uint32_t t0, tl; t0 = tl = millis();
     ui::set_init_step([](const char* what) {
-        uint32_t n = millis(); if (n - tl >= 50) Serial.printf("ui: %s %u ms\n", what, (unsigned)(n - tl));
+        uint32_t n = millis(); if (n - tl >= 50) Log.printf("ui: %s %u ms\n", what, (unsigned)(n - tl));
         vTaskDelay(1); tl = millis();             // az IDLE0 is fut: különben a taszk-watchdog újraindítaná a lapot
     });
-    ui::set_page_built([](int p, uint32_t ms) { Serial.printf("ui: page %d built in %u ms\n", p, (unsigned)ms); });
+    ui::set_page_built([](int p, uint32_t ms) { Log.printf("ui: page %d built in %u ms\n", p, (unsigned)ms); });
     ui::init(&app->model, &app->anytx);
-    Serial.printf("ui: built in %u ms\n", (unsigned)(millis() - t0));
+    Log.printf("ui: built in %u ms\n", (unsigned)(millis() - t0));
     battery_begin();
     hwinput_begin();
     lv_refr_now(nullptr);
@@ -188,8 +186,8 @@ static void ui_task(void*) {
         // körönként legfeljebb 40 ms-ig ezredmásodpercenként fordulunk a motorhoz.
         while (app->model.linked && !app->model.synced && !app->model.proto_mismatch && millis() - now < 40) { vTaskDelay(1); app->anytx.poll(); }
         { static uint8_t st = 0;                  // az indulás mérföldkövei a naplóban
-          if (st == 0 && app->model.linked) { st = 1; Serial.printf("link: up at %u ms\n", (unsigned)now); }
-          if (st == 1 && app->model.synced) { st = 2; Serial.printf("link: synced at %u ms\n", (unsigned)now); } }
+          if (st == 0 && app->model.linked) { st = 1; Log.printf("link: up at %u ms\n", (unsigned)now); }
+          if (st == 1 && app->model.synced) { st = 2; Log.printf("link: synced at %u ms\n", (unsigned)now); } }
         app->wifi.loop();
         hwinput_poll();
         if (battery_present()) {
@@ -206,7 +204,7 @@ static void ui_task(void*) {
             static uint32_t lastMem = 0;
             if (now - lastMem >= 2000) {
                 lastMem = now;
-                Serial.printf("mem: internal %u (min %u), PSRAM %u (min %u)\n",
+                Log.printf("mem: internal %u (min %u), PSRAM %u (min %u)\n",
                               (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                               (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
             }
@@ -231,16 +229,16 @@ void setup() {
     heap_caps_malloc_extmem_enable(512);
     board_early_init();
     app = psram_new<App>();
-    Serial.begin(115200);
+    Log.begin();
     delay(200);
     board_early_log();
-    Serial.printf("AnyTx (%s) starting\n", board_name());
-    Serial.printf("reset reason %d, chip rev %d, free internal %u, free PSRAM %u\n", (int)esp_reset_reason(), ESP.getChipRevision(),
+    Log.printf("AnyTx (%s) starting\n", board_name());
+    Log.printf("reset reason %d, chip rev %d, free internal %u, free PSRAM %u\n", (int)esp_reset_reason(), ESP.getChipRevision(),
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 
     // Az SD-t a motor előtt csatoljuk: ha van kártya, a beállítások és a modellek rajta vannak (/anytx).
     hal_fs_set_sd(sd_begin());
-    if (!sd_present()) Serial.println("SD: no card - settings in internal flash, no sounds");
+    if (!sd_present()) Log.println("SD: no card - settings in internal flash, no sounds");
     fsMount();                                 // a tároló a két taszk indulása előtt csatolva (a UI is olvas róla: home.bin)
 
     i2c_bus();                                 // a közös I2C-busz a taszkok előtt (érintés, kodek, ADS1115 osztozik rajta)

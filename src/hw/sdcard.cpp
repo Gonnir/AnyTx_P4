@@ -1,5 +1,6 @@
 // SD-kártya: a csatolás a lapé (hw/<lap>/board.cpp), a hangfájlok keresése közös.
 // Csatolási pont: /sdcard (a motor beállításai /sdcard/anytx alatt, a hangok /sdcard/SOUNDS/en (EdgeTX) vagy /sdcard/sounds alatt).
+#include "log.h"
 #include <Arduino.h>
 #include <FS.h>
 #include "board.h"
@@ -14,7 +15,7 @@ static bool g_ok = false;
 
 bool sd_begin() {
     g_ok = board_sd_mount();
-    if (g_ok) Serial.printf("SD: %llu MB card\n", (unsigned long long)(board_sd_bytes() / (1024 * 1024)));
+    if (g_ok) Log.printf("SD: %llu MB card\n", (unsigned long long)(board_sd_bytes() / (1024 * 1024)));
     return g_ok;
 }
 bool sd_present() { return g_ok; }
@@ -58,9 +59,9 @@ void sd_scan(SoundIndex& idx, char* dirOut, size_t dirLen) {
         for (auto& x : root) b.push_back(x.c_str());
         int n = sound_catalog::buildEdgeTx(idx, a.data(), (int)a.size(), b.data(), (int)b.size());
         snprintf(dirOut, dirLen, "%s", lang);
-        Serial.printf("SD: EdgeTX voice pack %s: %d of %d known sounds, %d own files (%lu ms)\n", lang, n, EDGETX_EN_COUNT,
+        Log.printf("SD: EdgeTX voice pack %s: %d of %d known sounds, %d own files (%lu ms)\n", lang, n, EDGETX_EN_COUNT,
                       idx.count() - n, (unsigned long)(millis() - t0));
-        if (strcmp(lang, "/SOUNDS/en")) Serial.println("SD: note - only the English pack's file names are mapped; other languages work where the file names match");
+        if (strcmp(lang, "/SOUNDS/en")) Log.println("SD: note - only the English pack's file names are mapped; other languages work where the file names match");
         return;
     }
     const char* dir = board_sd_fs().exists("/sounds") ? "/sounds" : "/";

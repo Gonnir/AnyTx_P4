@@ -56,6 +56,9 @@ void hal_joy_send(const JoyReport& r);                  // a legutóbbi állapot
 bool hal_joy_mounted();                                 // a PC felismerte (enumerálta) és nincs felfüggesztve
 
 
+// A BOOT gomb nyomva van (ahol a lapon értelme van): a USB-port ekkor a PC-é marad.
+bool hal_boot_button();
+
 // Rövid kritikus szakasz (a PPM-megszakítás és a motor közös adataihoz; mindkét magon biztonságos).
 void hal_crit_enter();
 void hal_crit_exit();

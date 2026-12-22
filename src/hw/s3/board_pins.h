@@ -38,6 +38,9 @@
 #define BOARD_PANEL_GPIO  { -1, -1, -1, 6, 7, 9, -1 }
 #define BOARD_USB_SERIAL  "ANYTX-S3"        // a USB-joystick sorozatszáma
 #define BOARD_USB_PORT    "the USB-C port"
+#define BOARD_USB_SHARED  1                 // egyetlen USB-C: vezérlő VAGY PC (napló, feltöltés, joystick)
+#define BOARD_LOG_UART0   1                 // a napló az UART0-n is megy (F1 csatlakozó: IO43 TX, IO44 RX)
+#define BOARD_BOOT_PIN    0                 // BOOT gomb: közvetlenül bekapcsolás után nyomva a port a PC-é marad
 
 // ── Kijelző: AXS15231B, QSPI ──
 #define PIN_LCD_CS    45     // strapping láb; a QSPI-busz használatakor ez rendben van

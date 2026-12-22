@@ -6,6 +6,7 @@
 //  - a flush a területet elforgatja és beírja a PSRAM-ban lévő natív képkockába (blit.h),
 //  - a frissítés végén a teljes képkocka egyetlen QSPI-átvitellel megy ki.
 // ═══════════════════════════════════════════════════════════════════════════════
+#include "../log.h"
 #include <Arduino.h>
 #include <lvgl.h>
 #include <Arduino_GFX_Library.h>
@@ -38,7 +39,7 @@ static bool push_begin() {
     c.flags = SPI_DEVICE_HALFDUPLEX; c.queue_size = 2;
     if (spi_bus_add_device(SPI2_HOST, &c, &g_qspi) != ESP_OK) { g_qspi = nullptr; return false; }
     int khz = 0; spi_device_get_actual_freq(g_qspi, &khz);
-    Serial.printf("display: QSPI clock %d kHz (asked %d)\n", khz, LCD_QSPI_HZ / 1000);
+    Log.printf("display: QSPI clock %d kHz (asked %d)\n", khz, LCD_QSPI_HZ / 1000);
     return true;
 }
 // Másolás a két bájt cseréjével (a panel a felső bájtot várja elöl). A maszkot az asm elrejti a fordító elől: különben felismeri a
@@ -83,7 +84,7 @@ static void flush_cb(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
         perfFlushUs += micros() - t; perfFrames++;
         uint32_t now = millis();
         if (now - perfT0 >= 2000) {
-            Serial.printf("display: %u frames in %u ms, %u us/frame QSPI (copy %u), %u px/frame rendered\n",
+            Log.printf("display: %u frames in %u ms, %u us/frame QSPI (copy %u), %u px/frame rendered\n",
                           (unsigned)perfFrames, (unsigned)(now - perfT0), (unsigned)(perfFlushUs / perfFrames), (unsigned)(perfCopyUs / perfFrames), (unsigned)(perfPixels / perfFrames));
             perfT0 = now; perfFrames = perfFlushUs = perfPixels = perfCopyUs = 0;
         }
@@ -128,13 +129,13 @@ bool display_grab(uint16_t* dst, int y1, int y2) {
 void display_begin() {
     Arduino_DataBus* bus = new Arduino_ESP32QSPI(PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2, PIN_LCD_D3, true);   // true: a busz csak a parancs idejére foglalt
     g_panel = new Arduino_AXS15231B(bus, GFX_NOT_DEFINED, 0, false, BLIT_NATIVE_W, BLIT_NATIVE_H);
-    if (!g_panel->begin(LCD_QSPI_HZ)) Serial.println("display: panel begin failed");
+    if (!g_panel->begin(LCD_QSPI_HZ)) Log.println("display: panel begin failed");
     g_frame = (uint16_t*)heap_caps_calloc((size_t)BLIT_NATIVE_W * BLIT_NATIVE_H, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     const size_t band = (size_t)SCREEN_W * BAND_H * 2;
     void* buf = heap_caps_malloc(band, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     g_tmp = (uint16_t*)heap_caps_aligned_alloc(16, band, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-    if (!g_frame || !buf || !g_tmp) { Serial.println("display: out of memory for the frame / band buffers"); abort(); }
-    if (!push_begin()) Serial.println("display: fast QSPI path unavailable");
+    if (!g_frame || !buf || !g_tmp) { Log.println("display: out of memory for the frame / band buffers"); abort(); }
+    if (!push_begin()) Log.println("display: fast QSPI path unavailable");
     push_frame();
     ledcAttach(PIN_LCD_BL, 5000, 8);
     backlight_set(0);                               // az első képkocka után kapcsol be (main.cpp)
@@ -145,9 +146,9 @@ void display_begin() {
     lv_display_set_flush_cb(d, flush_cb);
 
     g_tp = i2c_dev(TOUCH_I2C_ADDR);
-    if (!i2c_probe(TOUCH_I2C_ADDR)) Serial.println("touch: AXS15231B does not answer on I2C 0x3B");
+    if (!i2c_probe(TOUCH_I2C_ADDR)) Log.println("touch: AXS15231B does not answer on I2C 0x3B");
     lv_indev_t* in = lv_indev_create();
     lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(in, touch_cb);
-    Serial.println("display: AXS15231B 480x320 QSPI ready");
+    Log.println("display: AXS15231B 480x320 QSPI ready");
 }

@@ -8,6 +8,7 @@
 //  - Álló tájolás, nincs forgatás: a UI natívan 480x800-ra készült.
 //  - Az ST7701 inicializáló parancsai a gyártói driverben vannak (hw/st7701/, Apache-2.0, Espressif).
 // ═══════════════════════════════════════════════════════════════════════════════
+#include "../log.h"
 #include <Arduino.h>
 #include <lvgl.h>
 #include "esp_lcd_panel_ops.h"
@@ -45,7 +46,7 @@ static void gt_write8(uint16_t reg, uint8_t v) { uint8_t b[3] = { (uint8_t)(reg 
 
 static void touch_begin() {
     uint8_t addr = i2c_probe(0x5D) ? 0x5D : (i2c_probe(0x14) ? 0x14 : 0);
-    if (!addr) { Serial.println("touch: GT911 not found on I2C (0x5D / 0x14)"); return; }
+    if (!addr) { Log.println("touch: GT911 not found on I2C (0x5D / 0x14)"); return; }
     g_tp = i2c_dev(addr);
     uint8_t id[4] = {}, res[4] = {};
     gt_read(0x8140, id, 4);
@@ -53,7 +54,7 @@ static void touch_begin() {
         uint16_t w = res[0] | (res[1] << 8), h = res[2] | (res[3] << 8);
         if (w >= 100 && w <= 2000 && h >= 100 && h <= 2000) { g_tpw = w; g_tph = h; }
     }
-    Serial.printf("touch: GT911 '%c%c%c%c' at 0x%02X, %ux%u\n", id[0], id[1], id[2], id[3], addr, g_tpw, g_tph);
+    Log.printf("touch: GT911 '%c%c%c%c' at 0x%02X, %ux%u\n", id[0], id[1], id[2], id[3], addr, g_tpw, g_tph);
 }
 
 // Egy olvasás: 1 = új érintési pont, 0 = a vezérlő felengedést jelzett, -1 = nincs új minta.
@@ -109,7 +110,7 @@ void display_begin() {
     // DSI PHY táp
     esp_ldo_channel_handle_t ldo = nullptr;
     esp_ldo_channel_config_t lc = {}; lc.chan_id = LCD_DSI_LDO_CHAN; lc.voltage_mv = LCD_DSI_LDO_MV;
-    if (esp_ldo_acquire_channel(&lc, &ldo) != ESP_OK) Serial.println("display: LDO for the DSI PHY failed");
+    if (esp_ldo_acquire_channel(&lc, &ldo) != ESP_OK) Log.println("display: LDO for the DSI PHY failed");
 
     esp_lcd_dsi_bus_handle_t bus = nullptr;
     esp_lcd_dsi_bus_config_t bc = ST7701_PANEL_BUS_DSI_2CH_CONFIG();
@@ -146,5 +147,5 @@ void display_begin() {
     lv_indev_t* in = lv_indev_create();
     lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(in, touch_cb);
-    Serial.println("display: ST7701 480x800 MIPI-DSI ready");
+    Log.println("display: ST7701 480x800 MIPI-DSI ready");
 }

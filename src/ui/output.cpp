@@ -8,7 +8,7 @@
 namespace ui {
 
 static const char* const OUT_OPTS[]  = { "CRSF (ELRS)", "PPM trainer", "USB joystick" };
-static const char* const WIRE_OPTS[] = { "2 pin  TX/RX", "2 pin  1-wire", "1 pin  IO32" };
+static const char* const WIRE_OPTS[] = { "2 pin  TX/RX", "2 pin  1-wire", "1 pin  " FORM_PIN_TX };
 static const char* const POL_OPTS[]  = { "Positive", "Negative" };
 
 namespace {
@@ -51,7 +51,7 @@ void out_cb(int i, void*) {
         toast(c.m->prof.out_sel ? "Saved - the active profile keeps its own output" : "Saved", OK);
         return;
     }
-    dialog_confirm("Change output type?", i == 2 ? "AnyTx restarts as a USB joystick: plug the High speed USB-C into the PC. USB controllers can't be used as input in this mode."
+    dialog_confirm("Change output type?", i == 2 ? "AnyTx restarts as a USB joystick: plug the " FORM_USB_PORT " into the PC. USB controllers can't be used as input in this mode."
                                         : "The output type is saved and AnyTx restarts to apply it.", "Save and restart", WARN, false, out_done, nullptr);
 }
 void back_click(lv_event_t*) { output_close(); if (c.onBack) c.onBack(); }
@@ -88,11 +88,11 @@ void output_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()
     c.pulse = num_field_create(r, sPu, 300, [](int32_t v, void*) { mut([&](WireGlobal& g) { g.ppm_pulse_us = (uint16_t)v; }); }, nullptr); row_right(c.pulse);
     r = row_card(c.list, "PPM polarity", "Idle level of the signal"); c.cPol = r;
     c.pol = choice_field_create(r, "PPM polarity", POL_OPTS, 2, 0, [](int i, void*) { mut([&](WireGlobal& g) { g.ppm_invert = (uint8_t)i; }); }, nullptr); row_right(c.pol);
-    r = row_card(c.list, "Trainer port", "IO32 drives the radio's trainer input"); c.cNote = r;
+    r = row_card(c.list, "Trainer port", FORM_PIN_TX " drives the radio's trainer input"); c.cNote = r;
     // USB joystick
     auto info = [&](const char* t, const char* txt) { lv_obj_t* l; lv_obj_t* rr = row_card(c.list, t, "", &l); lv_obj_set_width(l, 410);
                                                       lv_label_set_long_mode(l, LV_LABEL_LONG_DOT); lv_label_set_text(l, txt); lv_obj_set_style_text_color(l, col(MUTED), 0); return rr; };
-    c.cJoyPort = info("USB port", "High speed USB-C to the PC - no driver needed");
+    c.cJoyPort = info("USB port", FORM_USB_PORT " to the PC - no driver needed");
     c.cJoyMap  = info("Axes", "CH1-8  ->  X, Y, Z, Rx, Ry, Rz, Slider, Dial");
     c.cJoyBtn  = info("Buttons", "CH9-16 above +50%  ->  1-8,  below -50%  ->  9-16");
     c.cJoyIn   = info("Inputs", "Panel I/O, ADS1115, Pot/Btn UART, virtual (no USB)");
@@ -118,7 +118,7 @@ void output_refresh() {
     if (!num_field_busy(c.pulse)) num_field_set(c.pulse, g.ppm_pulse_us);
     if (!choice_field_busy(c.pol)) choice_field_set(c.pol, g.ppm_invert ? 1 : 0);
     const Model& m = *c.m; char b[64];
-    if (joy) { if (m.flag(LF_MODULE)) snprintf(b, sizeof b, LV_SYMBOL_OK "  PC connected - \"AnyTx Joystick\""); else snprintf(b, sizeof b, "Not connected - plug the High speed USB-C into the PC"); }
+    if (joy) { if (m.flag(LF_MODULE)) snprintf(b, sizeof b, LV_SYMBOL_OK "  PC connected - \"AnyTx Joystick\""); else snprintf(b, sizeof b, "Not connected - plug the " FORM_USB_PORT " into the PC"); }
     else if (m.flag(LF_MODULE)) snprintf(b, sizeof b, LV_SYMBOL_OK "  ELRS module answering"); else snprintf(b, sizeof b, "No answer from the module - check wiring and polarity");
     set_text_if_changed(c.status, b);
     lv_obj_set_style_text_color(c.status, col(m.flag(LF_MODULE) ? OK : WARN), 0);
