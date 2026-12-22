@@ -26,6 +26,7 @@
 #include "../src/ui/findmodel.h"
 #include "../src/ui/mixes.h"
 #include "../src/ui/curve.h"
+#include "../src/ui/curvemini.h"
 #include "../src/ui/srcpick.h"
 #include "../src/ui/inputs.h"
 #include "../src/ui/gvars.h"
@@ -1526,6 +1527,26 @@ int main(int argc, char** argv) {
         printf("    CH1 %d%%, CH8 %d%% -> %d%% with CH8 += CH1 x 50%%\n", ch1, ch8, after);
         CHECK(ch8 == 0 && abs(after - ch1 / 2) <= 2);
         snap("C0_mix_edit");
+        // élő sáv a fejlécben, görbe-előnézet élő ponttal, koppintásra a CV2 szerkesztője, onnan vissza ide
+        CHECK(ui::mixes_dbg_bar_visible() && !ui::mixes_dbg_mini());
+        { char want[12]; int p8 = model.chPercent(7); snprintf(want, sizeof want, p8 ? "%+d%%" : "0%%", p8);
+          printf("    header bar '%s' (CH8 %d%%)\n", ui::mixes_dbg_bar_text(), p8); CHECK(!strcmp(ui::mixes_dbg_bar_text(), want)); }
+        { WireCurve cv = model.curve[1]; cv.points = 3; cv.type = 0; cv.smooth = 0; cv.y[0] = -100; cv.y[1] = 0; cv.y[2] = 40; cl->setCurve(1, cv); }
+        { WireMixLine l = model.mixl[k]; l.curve = { CURVE_CUSTOM, 2 }; cl->setMixLine((uint8_t)k, l); } step(400);
+        CHECK(ui::mixes_dbg_mini() != nullptr);
+        if (ui::mixes_dbg_mini()) {
+            const char* mt = ui::curve_mini_text(ui::mixes_dbg_mini()); printf("    curve preview: %s\n", mt);
+            char want[48]; int in1 = pct_of(model.fast.ch[0]); snprintf(want, sizeof want, "In %+d%%   >   Out %+d%%", in1, in1 * 40 / 100);
+            CHECK(strstr(mt, "In ") && abs(atoi(strstr(mt, "Out ") + 4) - in1 * 40 / 100) <= 1);
+            snap("C0b_mix_curve_preview");
+            tap_obj(ui::mixes_dbg_mini()); step(400);
+            CHECK(ui::curve_is_open() && ui::curve_dbg_index() == 1);
+            snap("C0c_curve_from_mix");
+            tap_obj(ui::curve_dbg_back()); step(400);
+            CHECK(!ui::curve_is_open() && ui::mixes_dbg_level() == 2 && ui::mixes_dbg_sel_line() == k && ui::mixes_dbg_mini());
+        }
+        { WireMixLine l = model.mixl[k]; l.curve = { CURVE_DIFF, 0 }; cl->setMixLine((uint8_t)k, l); } step(400);
+        CHECK(!ui::mixes_dbg_mini());
         // csak amíg a Button 5 nyomva
         choose_src("Mix switch", LSO_BUTTON, 4); step(300);
         CHECK(model.mixl[k].sw_type == LSO_BUTTON && model.mixl[k].sw_idx == 4);

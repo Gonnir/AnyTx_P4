@@ -637,7 +637,7 @@ static void telem_back() { g.inTelem = false; refresh_settings(); lv_obj_remove_
 static void open_telem() { g.inTelem = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); telem_open(); }
 static void logic_back() { g.inLogic = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_logic() { g.inLogic = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); logic_open(); }
-static bool g_mixFromEdit = false;
+static bool g_mixFromEdit = false, g_curveFromMix = false;
 static void mixes_back() {
     g.inMixes = false;
     if (g_mixFromEdit) { g_mixFromEdit = false; refresh_edit(); lv_obj_remove_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.edit.page, FX_BACK); return; }
@@ -647,8 +647,11 @@ static void open_mixes() { g.inMixes = true; g_mixFromEdit = false; lv_obj_add_f
 static void open_mixes_for(int ch) { g.inMixes = true; g_mixFromEdit = true; lv_obj_add_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN); mixes_open(ch); }
 static void inputs_back() { g.inInputs = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_inputs() { g.inInputs = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); inputs_open(); }
-static void curves_back() { g.inCurves = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_curves() { g.inCurves = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); curve_open(); }
+static void curves_back() {
+    if (g_curveFromMix) { g_curveFromMix = false; g.inCurves = false; g.inMixes = true; mixes_resume(); return; }   // vissza a keverősorhoz
+    g.inCurves = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
+static void open_curves() { g_curveFromMix = false; g.inCurves = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); curve_open(); }
+static void open_curve_from_mix(int idx) { g.inMixes = false; g.inCurves = true; g_curveFromMix = true; mixes_suspend(); curve_open(idx, true); }
 static void gvars_back() { g.inGvars = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_gvars() { g.inGvars = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); gvars_open(); }
 static void controls_back() { g.inControls = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
@@ -791,7 +794,7 @@ void goto_tab(int tab) {
     const int prevTab = g.tab;
     const bool deep = g.inEdit || g.inInputs || g.inCurves || g.inGvars || g.inControls || g.subOpen || g.inCal || g.inTimers || g.inSf || g.inSound || g.inTelem || g.inLogic || g.inMixes || g.inFind || g.inProfiles || g.inElrs || g.inOutput ||
                       g.inDiag || g.inWireless || g.inWizard || g.inHomeCfg || g.inPio;   // almenüből a saját fülére: "vissza" irány
-    g.tab = tab; g.inEdit = false; g.inInputs = false; g.inCurves = false; g.inGvars = false; g.inControls = false; g.inCal = false; g.inTimers = false; g.inSf = false; g.inSound = false; g.inTelem = false; g.inLogic = false; g.inMixes = false; g.inFind = false; g.inProfiles = false; g.inElrs = false; g.inOutput = false; g.inDiag = false; g.inWireless = false; g.inWizard = false; g.inHomeCfg = false; g.inPio = false; sub_close_all(); homecfg_close(); pio_close(); wizard_close(); wireless_close(); curve_close(); inputs_close(); gvars_close(); controls_close(); cal_close(); timers_close(); sf_close(); sound_close(); telem_close(); logic_close(); mixes_close(); findmodel_close(); profiles_close(); elrs_close(); output_close(); diag_close();
+    g_curveFromMix = false; g.tab = tab; g.inEdit = false; g.inInputs = false; g.inCurves = false; g.inGvars = false; g.inControls = false; g.inCal = false; g.inTimers = false; g.inSf = false; g.inSound = false; g.inTelem = false; g.inLogic = false; g.inMixes = false; g.inFind = false; g.inProfiles = false; g.inElrs = false; g.inOutput = false; g.inDiag = false; g.inWireless = false; g.inWizard = false; g.inHomeCfg = false; g.inPio = false; sub_close_all(); homecfg_close(); pio_close(); wizard_close(); wireless_close(); curve_close(); inputs_close(); gvars_close(); controls_close(); cal_close(); timers_close(); sf_close(); sound_close(); telem_close(); logic_close(); mixes_close(); findmodel_close(); profiles_close(); elrs_close(); output_close(); diag_close();
     lv_obj_add_flag(home_root(), LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g.chans.page, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN);  lv_obj_add_flag(g.sett.pageModel, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g.sett.pageSys, LV_OBJ_FLAG_HIDDEN);
     if (tab == TAB_MODEL) g.sett.page = g.sett.pageModel; else if (tab == TAB_SYSTEM) g.sett.page = g.sett.pageSys;   // ide térnek vissza a részképernyők
@@ -956,7 +959,7 @@ void init(Model* m, LinkClient* link) {
     telem_build(g.content, m, link, telem_back);
     logic_build(g.content, m, link, logic_back);
     findmodel_build(g.content, m, find_back);
-    mixes_build(g.content, m, link, mixes_back);
+    mixes_build(g.content, m, link, mixes_back); mixes_set_curve_opener(open_curve_from_mix);
     profiles_build(g.content, m, link, profiles_back);
     elrs_build(g.content, m, link, elrs_back);
     output_build(g.content, m, link, output_back);
@@ -978,7 +981,7 @@ void update() {
     nav_update();
     if (g.m->rev != g.seenRev) {                                   // a konfiguráció változott: a mezők frissítése
         g.seenRev = g.m->rev;
-        if (g.inMixes) mixes_refresh(); else if (g.inEdit) refresh_edit();
+        if (g.inMixes) mixes_refresh(); else if (g_curveFromMix && g.inCurves) curve_refresh(); else if (g.inEdit) refresh_edit();
         else if (g.inInputs) inputs_refresh(); else if (g.inCurves) curve_refresh(); else if (g.inGvars) gvars_refresh(); else if (g.inControls) controls_refresh();
         else if (g.inCal) cal_refresh(); else if (g.inTimers) timers_refresh(); else if (g.inSf) sf_refresh(); else if (g.inSound) sound_refresh(); else if (g.inTelem) telem_refresh(); else if (g.inLogic) logic_refresh(); else if (g.inProfiles) profiles_refresh(); else if (g.inElrs) elrs_refresh(); else if (g.inOutput) output_refresh(); else if (g.inWireless) wireless_refresh(); else if (g.inDiag) diag_refresh();
         else if (g.inPio) { pio_refresh(); refresh_settings(); }
@@ -1005,6 +1008,7 @@ void update() {
         if (g.tab == TAB_SYSTEM && now - fh >= 1000) { fh = now; char t[80];
             if (gpslog_logging()) snprintf(t, sizeof t, "Writing logs/%s, %lu rows", gpslog_file(), (unsigned long)gpslog_lines()); else snprintf(t, sizeof t, "Not recording now");
             set_text_if_changed(g.sett.logNow, t); } }
+    if (g.inMixes) mixes_update();
     if (g.inInputs) inputs_update();
     else if (g.inEdit && !g.inMixes) update_edit();
     else if (g.inCal) cal_update();

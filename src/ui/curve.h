@@ -9,7 +9,7 @@
 namespace ui {
 
 void curve_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)());
-void curve_open(int idx = -1);   // -1: a lista
+void curve_open(int idx = -1, bool direct = false);   // -1: a lista; direct: a Vissza a hívóhoz tér (nem a listára)
 void curve_close();
 bool curve_is_open();
 void curve_refresh();
@@ -22,5 +22,6 @@ lv_obj_t* curve_dbg_reset();
 lv_obj_t* curve_dbg_back();
 lv_obj_t* curve_dbg_next();
 int       curve_dbg_selected();
+int       curve_dbg_index();                         // a szerkesztett görbe (-1: a lista)
 
 } // namespace ui

@@ -1,5 +1,6 @@
 #include "mixes.h"
 #include "srcpick.h"
+#include "curvemini.h"
 #include "fx.h"
 #include "theme.h"
 #include "widgets.h"
@@ -25,6 +26,8 @@ struct Ctx {
     lv_obj_t *chPage = nullptr, *add = nullptr, *lineRow[MIXL_MAX] = {}; int lineIdx[MIXL_MAX] = {}, nLines = 0;
     lv_obj_t *edit = nullptr, *w = nullptr, *o = nullptr, *cv = nullptr, *mlt = nullptr, *swInv = nullptr, *trim = nullptr, *tgl = nullptr,
              *du = nullptr, *dd = nullptr, *su = nullptr, *sd = nullptr;
+    lv_obj_t *bar = nullptr, *mini = nullptr;
+    void (*openCurve)(int idx) = nullptr;
     int sel = -1, line = -1; bool open = false, direct = false; uint32_t sig = 0;
 } c;
 void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
@@ -57,11 +60,13 @@ void set_level(int lvl, int dir) {
     vis(c.list, lvl == 0); vis(c.chPage, lvl == 1); vis(c.edit, lvl == 2);
     char t[40], nm[16];
     if (lvl == 0) snprintf(t, sizeof t, "Mixes");
-    else snprintf(t, sizeof t, lvl == 1 ? "Mixes %s" : "%s  mix", c.m->outputName((uint8_t)c.sel, nm, sizeof nm));
+    else snprintf(t, sizeof t, lvl == 1 ? "%s" : "%s  mix", c.m->outputName((uint8_t)c.sel, nm, sizeof nm));
     set_title(c.title, t);
+    vis(c.bar, lvl > 0);                              // a csatorna élő kimenete a fejlécben
+    if (lvl > 0) live_bar_set(c.bar, c.m->chPercent((uint8_t)c.sel));
     if (lvl == 1) { build_ch(); lv_obj_scroll_to_y(c.chPage, 0, LV_ANIM_OFF); }
     if (lvl == 2) { build_edit(); lv_obj_scroll_to_y(c.edit, 0, LV_ANIM_OFF); }
-    else { lv_obj_clean(c.edit); c.w = c.o = c.cv = c.mlt = c.swInv = c.trim = c.tgl = c.du = c.dd = c.su = c.sd = nullptr; }   // a rejtett szerkesztő mezői ne maradjanak
+    else { lv_obj_clean(c.edit); c.w = c.o = c.cv = c.mlt = c.swInv = c.trim = c.tgl = c.du = c.dd = c.su = c.sd = c.mini = nullptr; }   // a rejtett szerkesztő mezői ne maradjanak
     fx_reveal(lvl == 0 ? c.list : lvl == 1 ? c.chPage : c.edit, dir > 0 ? FX_FWD : FX_BACK);
     mixes_refresh();
 }
@@ -111,7 +116,7 @@ void build_edit() {
     const WireMixLine& l = c.m->mixl[c.line];
     c.sig = line_sig(l);
     lv_obj_clean(c.edit);
-    c.w = c.o = c.cv = c.mlt = c.swInv = c.trim = c.tgl = c.du = c.dd = c.su = c.sd = nullptr;
+    c.w = c.o = c.cv = c.mlt = c.swInv = c.trim = c.tgl = c.du = c.dd = c.su = c.sd = c.mini = nullptr;
     lv_obj_t* r = row_card(c.edit, "Source", "Input, stick, switch, channel, GV");
     lv_obj_t* f = src_field_create(r, "Mix source", SRCK_MIX, nullptr, l.src_type, l.src_idx,
         [](uint8_t t, uint8_t i, void*) { mut([&](WireMixLine& x) { x.src_type = t; x.src_idx = i; }); }, nullptr);
@@ -134,6 +139,18 @@ void build_edit() {
     c.o = wr.num;
     CurveRows cr = curve_rows(c.edit, "Applied to the source", l.curve, [](WireCurveRef v, void*) { mut([&](WireMixLine& x) { x.curve = v; }); }, nullptr);
     c.cv = cr.val;
+    if (cr.val) {                                     // a görbe kicsiben, a forrás élő pontjával; CVn-re koppintva a szerkesztője
+        c.mini = curve_mini_create(c.edit, c.m);
+        lv_obj_set_style_bg_color(c.mini, col(SUBROW), 0);
+        curve_mini_set(c.mini, l.curve, src_live_value(*c.m, l.src_type, l.src_idx));
+        make_pressable(c.mini, SEL);
+        lv_obj_add_event_cb(c.mini, [](lv_event_t*) {
+            if (c.line < 0) return;
+            const WireCurveRef& r = c.m->mixl[c.line].curve;
+            int k = r.value < 0 ? -r.value : r.value;
+            if (r.type == CURVE_CUSTOM && k >= 1 && k <= CURVE_MAX && c.openCurve) c.openCurve(k - 1);
+        }, LV_EVENT_CLICKED, nullptr);
+    }
     r = row_card(c.edit, "Multiplex", "How it combines with the lines above");
     c.mlt = choice_field_create(r, "Mix multiplex", MLT_N, 3, l.mltpx, [](int i, void*) { mut([&](WireMixLine& x) { x.mltpx = (uint8_t)i; }); }, nullptr);
     row_right(c.mlt);
@@ -203,6 +220,8 @@ void mixes_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Mixes", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
+    lv_obj_set_width(c.title, 170); lv_label_set_long_mode(c.title, LV_LABEL_LONG_DOT);
+    c.bar = live_bar_create(c.page, 304, 13, 110); vis(c.bar, false);
     c.list = make_list(c.page, 50, CONTENT_H - 50);
     for (int i = 0; i < NUM_OUTPUTS; i++) {
         char t[8]; snprintf(t, sizeof t, "CH%d", i + 1);
@@ -247,6 +266,24 @@ void mixes_refresh() {
     if (c.su && !num_field_busy(c.su)) num_field_set(c.su, l.slow_up);
     if (c.sd && !num_field_busy(c.sd)) num_field_set(c.sd, l.slow_dn);
 }
+
+// Élő értékek (a csatorna-sáv és a görbe pontja): minden képkockában, amíg a keverő nyitva van
+void mixes_update() {
+    if (!c.open || !c.m->have_fast) return;
+    if (c.sel >= 0) live_bar_set(c.bar, c.m->chPercent((uint8_t)c.sel));
+    if (c.mini && c.line >= 0) { const WireMixLine& l = c.m->mixl[c.line]; curve_mini_set(c.mini, l.curve, src_live_value(*c.m, l.src_type, l.src_idx)); }
+}
+void mixes_set_curve_opener(void (*fn)(int idx)) { c.openCurve = fn; }
+void mixes_suspend() { if (c.open) vis(c.page, false); }
+void mixes_resume() {
+    if (!c.open) return;
+    vis(c.page, true);
+    if (level() == 2) { build_edit(); fx_reveal(c.edit, FX_BACK); } else if (level() == 1) { build_ch(); fx_reveal(c.chPage, FX_BACK); }
+    mixes_refresh();
+}
+lv_obj_t*   mixes_dbg_mini() { return c.mini; }
+const char* mixes_dbg_bar_text() { return live_bar_text(c.bar); }
+bool        mixes_dbg_bar_visible() { return c.bar && !lv_obj_has_flag(c.bar, LV_OBJ_FLAG_HIDDEN); }
 
 void mixes_open(int ch) { c.open = true; c.direct = ch >= 0; c.sel = ch; c.line = -1; vis(c.page, true); set_level(ch >= 0 ? 1 : 0, 1); }
 void mixes_close() { if (!c.open) return; c.open = false; c.sel = c.line = -1; vis(c.page, false); }

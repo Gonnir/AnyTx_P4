@@ -23,7 +23,7 @@ struct Ctx {
     lv_obj_t *ptLbl = nullptr, *prev = nullptr, *next = nullptr, *yF = nullptr, *xF = nullptr, *xRow = nullptr, *nF = nullptr, *typeF = nullptr, *smF = nullptr, *name = nullptr, *reset = nullptr;
     lv_point_precise_t smp[NS], diag[2], gv[3][2], gh[3][2];
     int  idx = -1, sel = 0;
-    bool open = false, dragging = false, moved = false;
+    bool open = false, dragging = false, moved = false, direct = false;
     int  startY = 0, startVal = 0;
 } c;
 
@@ -143,7 +143,7 @@ void set_view(bool edit) {
     else { set_title(c.title, "Curves"); fx_reveal(c.list, FX_BACK); curve_refresh(); }
 }
 void cb_back(lv_event_t*) {
-    if (c.idx >= 0) { c.idx = -1; set_view(false); return; }
+    if (c.idx >= 0 && !c.direct) { c.idx = -1; set_view(false); return; }
     curve_close(); if (c.onBack) c.onBack();
 }
 
@@ -230,12 +230,12 @@ void curve_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     build_edit(c.page);
 }
 
-void curve_open(int idx) {
-    c.open = true; c.idx = idx; c.sel = 0; c.dragging = false;
+void curve_open(int idx, bool direct) {
+    c.open = true; c.idx = idx; c.sel = 0; c.dragging = false; c.direct = direct && idx >= 0;
     lv_obj_remove_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     set_view(idx >= 0);
 }
-void curve_close() { c.open = false; c.dragging = false; c.idx = -1; lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN); }
+void curve_close() { c.open = false; c.direct = false; c.dragging = false; c.idx = -1; lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN); }
 bool curve_is_open() { return c.open; }
 void curve_refresh() {
     if (!c.open) return;
@@ -263,5 +263,6 @@ lv_obj_t* curve_dbg_reset() { return c.reset; }
 lv_obj_t* curve_dbg_back() { return c.back; }
 lv_obj_t* curve_dbg_next() { return c.next; }
 int curve_dbg_selected() { return c.sel; }
+int curve_dbg_index() { return c.idx; }
 
 } // namespace ui

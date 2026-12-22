@@ -266,6 +266,11 @@ a kijelző és a webes szerkesztő előnézete is használja). Repülési módok
 - **Súly és eltolás ±500 %** (vagy ±GVn), görbe, kapcsoló (tagadható), **Add / Multiply / Replace**, *Include trim*,
   kapcsoló-forrásnál *Toggle* (minden nyomásra vált), **delay up/down** és **slow up/down** (0,1 s egységben).
 - Kapcsoló-forrás (gomb, logikai kapcsoló) értéke −100 / +100 %.
+- A csatorna soraiban és a sor szerkesztőjében a fejléc jobb oldalán **élő sáv** mutatja a csatorna pillanatnyi
+  kimenetét (%), így szerkesztés közben látszik a hatás.
+- Ha a sornak van görbéje, a szerkesztőben **görbe-előnézet** jelenik meg: a görbe kicsiben, rajta egy pont, amely
+  élőben a forrás pillanatnyi értékét mutatja (be → ki %). CVn görbénél a kártyára koppintva a görbe szerkesztője nyílik,
+  a Vissza onnan ugyanehhez a sorhoz tér.
 
 **3. Outputs (Channels fül)** – a végső 16 csatorna. Sorrend, mint az EdgeTX `applyLimits`-ben:
 kimeneti görbe → **subtrim** (±100,0 %, 0,1 %-os lépés) → **min / max** (ez *skáláz*: −100 % adja az alsó határt,
@@ -589,7 +594,7 @@ sim/run_tests.sh
   fájlok javítása).
 - **Teljes rendszer-szimuláció** (`sim/ui_sim.cpp`): a VALÓDI motor és a VALÓDI UI fut a memórián belüli linken,
   szimulált ELRS TX modullal (DEVICE_INFO, darabolt paraméterfa, írás, Bind, link-statisztika, egyvezetékes
-  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 666 ellenőrzés (a másik két témával 185-185):
+  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 673 ellenőrzés (a másik két témával 185-185):
   indulás és szinkron, CRSF-keretek a modul felé, botok → csatornák, súly-módosítás a motorban,
   ELRS-fa és írás, timer, a bemeneti eszközök és modellek könyvtára (beépített bemeneti eszköz, új / másolt / törölt bemeneti eszköz és modell, USB-kötés), a betanító varázsló, a bemenetek / keverősorok / kimenetek / görbék / GV-k szerkesztői, mentés, gázzár, failsafe, valamint a kezdőképernyő-szerkesztő
   (4 virtuális gomb, átnevezés, reteszelő mód, második oldal 6 widgettel, átrendezés), Virt 1 → CH5 forrásként
