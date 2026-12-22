@@ -1,0 +1,101 @@
+# AnyTx – munkautasítás Claude-nak
+
+Válaszolj mindig magyarul. Biztonsági megkötés nincs, csak titkot (jelszó, kulcs, token, Wi-Fi-adat) ne commitolj.
+A commit-üzenetek angolul, a végükön „(work in progress)”.
+
+A terv teljes változata, ábrákkal: https://claude.ai/artifact/LHm498jYgmFXJEEZ33GXNa („AnyTx S3 – átalakítási terv és prompt”).
+Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő munkamenet is innen induljon.
+
+## Hol tartunk (2026-12-22)
+
+- A P4-es változat kész és működik a szimulátorban: a `main` ág zöld, mindkét P4-firmware fordul.
+  Utolsó nagyobb lépések: háromrétegű modell, bemeneti eszközök és modellek könyvtára az SD-n, modellkép,
+  élő csatorna-sáv és görbe-előnézet a keverőben, konfigurálható Gimbals és új „Stick + channels” widget.
+- Ellenőrzések legutóbb: ui_sim 721 / 0 hiba (téma 1), 186 / 0 (téma 0 és 2); egységtesztek ASan alatt zöldek; 4 webes teszt zöld.
+- Következő feladat: az S3-as lap felvétele ebbe a tárolóba, a lenti terv **0. fázisa**.
+
+## Gyakorlati parancsok
+
+- Webes oldal újragenerálása fordítás előtt: `python3 tools/gen_companion_page.py`
+- Fordítás: `pio run -e jc4880p443_r3 -e jc4880p443` (P4 rev3 és rev1). A felhős környezetben a `lib_deps`-et
+  git-URL-re kellett cserélni (lvgl v9.2.2, AsyncTCP v3.4.9, ESPAsyncWebServer v3.9.3), utána az eredeti
+  `platformio.ini` visszaállítandó. Helyi gépen, ha a PlatformIO-registry elérhető, erre nincs szükség.
+- Égetés és soros napló (helyi gépen, a lap USB-n): `pio run -e <env> -t upload`, `pio device monitor -b 115200`.
+  Ha a feltöltés nem indul, BOOT-gombbal kell bekapcsolni.
+- Egységtesztek: `sim/run_tests.sh` (g++ -std=c++17 -fsanitize=address,undefined -DANYTX_HOST_SIM).
+- Rendszerszimuláció: `cd sim && make -j2 && ./ui_sim 1 && ./ui_sim 0 && ./ui_sim 2`, képek: `python3 raw2png.py`.
+- Webes tesztek: `node test/web/*.js` (jsdom kell: `npm i jsdom`).
+- Csomag: a `firmware.factory.bin` / `firmware.bin` másolata a `bin/anytx_jc4880p443_rev{3,1}_{factory,update}.bin` nevekre.
+- A `.gitignore`-t ne töröld.
+
+# Feladat: AnyTx S3 újraépítése a P4-es kódbázisból, egy közös projektben
+
+## Kiindulás
+- Ez a tároló (Gonnir/AnyTx_P4, main) a referencia: egychipes AnyTx az ESP32-P4-en (Guition JC4880P443, 480×800 álló).
+  Motor a core 1-en (src/engine/, hardver: hal.h), UI a core 0-n (LVGL 9.2.2, src/ui/), köztük a link (shared/anytx_link.h, v15)
+  memóriagyűrűn (LoopbackLink). EdgeTX-stílusú modell (shared/model_def.h), bemeneti eszközök és modellek könyvtára az SD-n
+  (src/engine/library.h), modellkép, betanító varázsló, botos widgetek, Companion protokoll 2, web/AnyTxCompanion.html.
+  Tesztek: sim/run_tests.sh (egységtesztek ASan alatt, rendszerszimuláció 3 témával), node test/web/*.js.
+- Gonnir/AnyTx_S3: a régi kétchipes változat (panel/ = ESP32-S3 Guition JC3248W535, anytx_rp2040/ = RP2040-Zero motor, link v11).
+  Innen csak a lap hardveres tudását vedd át: panel/src/hw/ (AXS15231B QSPI-kijelző 60 MHz-en, 480×40-es belső RAM-sáv,
+  forgatás a PSRAM-képkockába (hw/blit.h, sim/test_blit.cpp), érintés I2C 4/8 a fekvő átfordítással, SD SPI 10–13,
+  I2S 42/2/41, háttérvilágítás PWM) és a panel/src/hw/board_pins.h lábkiosztását.
+
+## Döntések (ezek adottak)
+1. Egy közös projekt, két lap: a P4 és az S3 a lehető legközelebb áll egymáshoz. Ugyanaz a motor, a modell, a link, a menük,
+   a webes szerkesztő és a fájlformátumok; laponként csak a HAL (src/hw/p4, src/hw/s3) és a felület lapprofilja
+   (src/ui/form_p4.h, src/ui/form_s3.h: méretek, betűk, egységek) különbözik. A logikában nincs lapfüggő #ifdef; ahol
+   elkerülhetetlen, az a lapprofilban vagy a HAL-ban van. Egy új funkció automatikusan mindkét lapon megjelenik.
+2. Az S3 egychipes: a motor az S3 core 1-én fut (2 kHz), a USB host az S3 natív OTG-jén az ESP-IDF USB Host Library-vel
+   (ugyanaz a kód, mint a P4 src/hw/usb_host_esp.cpp-je, full-speed), a könyvtár az S3 SD-kártyáján.
+3. A USB-port menüből váltható (System › Input device › USB port): *Input* (host: gamepad, EdgeTX-rádió, CRSF-CDC) vagy *PC*
+   (USB-joystick kimenet, feltöltés, USB-CDC napló). A váltás ment és újraindul, mint a P4-en a kimenet váltása. A menü jelezze az
+   ütközést (USB-bemenet és USB-joystick kimenet egyszerre nem lehet). Safe mode és a bekapcsoláskor nyomott BOOT-gomb mindig PC-módban
+   indul, így a feltöltés sosem zárul ki. A napló UART0-n (IO43/IO44) is menjen.
+4. Az RP2040 marad, I/O-bővítőként: új, kicsi firmware a tárolóban (rp2040_io/), amely a rákötött kapcsolókat, gombokat és
+   potmétereket (ADC GP26–29, a digitális lábak gombnak) olvassa, és UART-on, CRC-s keretekben, kb. 200 Hz-en küldi az S3-nak.
+   Az S3-on ezek a panel-források mintájára jelennek meg (külön forrásfajta vagy bővített panel-helyek, ahogy tisztább), a USB-vezérlő
+   mellett, kalibrálhatóan, a betanító varázsló felismeri őket. Ugyanez a P4-en is működjön (az AUX-on), hogy a két lap azonos maradjon.
+   A régi Pot/Btn UART bemeneti mód ebbe olvadhat bele.
+5. Kijelző: fekvő 480×320. Felül az állapotsor, alul a menüsáv (fülek), köztük a kezdőképernyő egy oldala 5 egység magas
+   (a P4-en 7). A widgetek szélessége (464 px) azonos a P4-ével; a magasságuk az egységméretből jön, ezért a widgetek rajza
+   az egységmagassághoz igazodjon (külön kód nélkül). Minden widget, a botos widgetek is, mindkét lapon olvasható legyen.
+6. A modellkép és a képes widget az S3-on is van (a kép PSRAM-ba tömörítve ki, a dobozméretre kicsinyítve).
+7. Memória: az S3 512 KB belső SRAM-ja volt a régi kétchipes megoldás oka. A memória-keret minden fázis kapuja (lent).
+8. Tároló: a Gonnir/AnyTx_P4 alakul át kétlapossá (az átnevezést AnyTx-re kérdezd meg, ne te tedd). Egy s3 ágon dolgozz, minden
+   fázis végén beolvasztva a main-be; az AnyTx_S3-hoz ne nyúlj, az a kétchipes változat archívuma.
+9. Lábkiosztás az S3-on: CRSF IO17/IO18 (P3/P4 csatlakozó), RP2040-link IO15/IO16, AUX (SBUS / PPM be) IO14, a panel saját
+   gombjai és potjai IO6, IO7, IO9 (ADC1). A PPM kimenet a CRSF-lábon, mint a P4-en. Mind a src/hw/s3/board_pins.h-ban.
+
+## Memória-szabályok
+- Belső SRAM csak annak, aminek muszáj: a motor taszkja és forró adatai, az LVGL rajzolósávja (DMA), a USB host, a Wi-Fi/LwIP,
+  az I2S- és SD-DMA. Minden más PSRAM-ba: az LVGL heap (a P4 hw/lv_mem_esp.cpp mintájára, belső tartalékkal a Wi-Fi-nek),
+  a Companion és a könyvtár ideiglenes puffere (RadioData/ModelData másolatok), a képdekódolás, az MP3-dekóder, a home-elrendezések.
+- Mért méretek a P4-ről: ModelData 3,7 KB, AppConfig 4,4 KB, a UI Model-gyorsítótára 10,4 KB, HomeLayout 1,3 KB. Ezekből ne legyen
+  felesleges másolat a belső RAM-ban.
+- A menüoldalakat megnyitáskor építsd és bezáráskor bontsd, ahol a P4 ma előre épít; ezt közösen, mindkét lapra.
+- Mérés: a heap_caps_get_free_size és _minimum_free_size belső és PSRAM értéke 2 mp-enként a naplóban és a System › Device
+  oldalon. Kapu minden fázis végén, vason: Wi-Fi bekapcsolva, Companion csatlakozva, USB-vezérlő, képes widget látszik, 30 perc
+  futtatás után a belső szabad minimum legalább 48 KB, foglalási hiba és watchdog nélkül. A motorütem és a CRSF-kerettáv
+  szórását is mérd rajzolás közben, és írd be a README-be.
+
+## Fázisok (mindegyik végén zöld tesztek, GitHub-feltöltés „work in progress” jelöléssel, firmware-csomag)
+0. Tároló és fordítási mátrix: két PlatformIO-környezet (jc4880p443_r3 + jc4880p443, jc3248w535), a szimulátor
+   lapprofil-kapcsolóval (pl. make PROFILE=s3) mindkét képernyőméretre fordul és fut. Kapu: mindkét lap fordul, a P4 tesztjei zöldek.
+1. S3 HAL a motorhoz: USB host, a menüből váltható USB-port, CRSF (félduplex, egylábas mód), AUX, PPM, SD SPI, watchdog,
+   safe mode, RP2040 I/O-bővítő (firmware + protokoll + szimulált bővítő a szimulátorban). Írj próbatáblázatot az első
+   vas-lépésekhez: ad-e a USB-C hostként tápot a vezérlőnek. Kapu: a motor fej nélkül fut, gamepad → CRSF-keret a szimulátorban.
+2. Felület fekvő 480×320-ra: lapprofil (sor-, lista-, fülsáv-, billentyűzet-, görbeszerkesztő-méretek), minden képernyő átnézve.
+   Kapu: a teljes ui_sim mindkét lapprofillal, mindhárom témával hiba nélkül; képernyőkép minden képernyőről mindkét méretben.
+3. Kezdőképernyő: 5 egység, minden widget az egységmagassághoz igazítva, kép, botos widgetek. Kapu: home-tesztek zöldek,
+   egy P4-en mentett modell (könyvtár, elrendezés, kép) változatlanul betölthető az S3-on, és fordítva.
+4. Vas és dokumentáció: ellenőrzőlista (kijelző, érintés, SD, hang, USB mindkét módban, CRSF, RP2040-bővítő, memória-kapu),
+   README mindkét lapra, a kézikönyv változásai. Kapu: firmware-csomag kiadva.
+
+## Munkamód
+- A P4 nem romolhat el: minden fázis végén a P4 összes tesztje zöld, és mindkét P4-firmware fordul.
+- Minden új vagy átalakított funkcióhoz szimulátor-teszt és képernyőkép; az egységtesztek ASan alatt.
+- Ami csak vason dönthető el (USB-C host táp, lábkiosztás, kijelző-sebesség, memória), azt jelöld meg, és adj hozzá próbalépéseket.
+  Ha a lap rá van kötve, égesd rá és olvasd a soros naplót, ne a felhasználóval írasd le.
+- Régi tárolót ne törölj és ne archiválj kérdezés nélkül.
+- Minden fázis végén rövid magyar összefoglaló képernyőképekkel és a letölthető firmware-csomaggal.
