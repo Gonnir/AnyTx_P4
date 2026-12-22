@@ -15,7 +15,7 @@ static int fails = 0, checks = 0;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
 
 int main() {
-    char tmpl[] = "/tmp/anytx_home_XXXXXX"; g_root = mkdtemp(tmpl);
+    char tmpl[] = "anytx_home_XXXXXX"; g_root = mkdtemp(tmpl);
     mkdir((g_root + "/p").c_str(), 0775);
     HomeStore st; st.begin(g_root.c_str());
     uint8_t buf[sizeof(HomeLayout) + 64];

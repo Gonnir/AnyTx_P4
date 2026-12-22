@@ -4,14 +4,16 @@
 #include "audio/edgetx_ids.h"
 #include "engine/config.h"
 #include <dirent.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <string>
 #include <vector>
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+static bool is_dir(const std::string& p) { struct stat s; return stat(p.c_str(), &s) == 0 && S_ISDIR(s.st_mode); }
 static void list(const std::string& d, std::vector<std::string>& out) {
     DIR* h = opendir(d.c_str()); if (!h) return;
-    while (dirent* e = readdir(h)) if (e->d_name[0] != '.' && e->d_type != DT_DIR) out.push_back(e->d_name);
+    while (dirent* e = readdir(h)) if (e->d_name[0] != '.' && !is_dir(d + "/" + e->d_name)) out.push_back(e->d_name);
     closedir(h);
 }
 int main(int argc, char** argv) {

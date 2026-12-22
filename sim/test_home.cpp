@@ -76,7 +76,7 @@ int main() {
     }
 
     // profilonkénti tárolás
-    {   char dir[] = "/tmp/anytx_home_XXXXXX"; CHECK(mkdtemp(dir) != nullptr);
+    {   char dir[] = "anytx_home_XXXXXX"; CHECK(mkdtemp(dir) != nullptr);
         HomeStore st; st.begin(dir); CHECK(st.layout().pages == 1 && !st.isProfile());
         st.layout().pages = 2; st.changed(true, 0); st.flush();                    // profil nélkül: az alapba
         CHECK(st.select(0x1234, 0x5678, 10)); CHECK(!st.hasOwn() && st.layout().pages == 2);

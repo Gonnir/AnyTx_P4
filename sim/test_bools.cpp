@@ -18,7 +18,7 @@ static void poke(bool& b, unsigned char v) { memcpy(&b, &v, 1); }
 __attribute__((noinline)) static int as_int(const bool* b) { return *b ? 1 : 0; }   // ahogy a companion kiírja
 
 int main() {
-    char tmpl[] = "/tmp/anytx_bool_XXXXXX"; g_root = mkdtemp(tmpl);
+    char tmpl[] = "anytx_bool_XXXXXX"; g_root = mkdtemp(tmpl);
     // 1) AppConfig: minden bool-ba szemét
     AppConfig* c = new AppConfig();
     poke(c->rd.panel_io_on, 245); poke(c->crsf_invert, 47); poke(c->md.sf[2].fire_active, 9);

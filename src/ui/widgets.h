@@ -2,6 +2,7 @@
 // Beviteli elemek: számmező (−/+ és billentyűzet), választó (enum) és kapcsoló.
 #include <lvgl.h>
 #include <stdint.h>
+#include "form.h"
 
 namespace ui {
 
@@ -40,10 +41,7 @@ lv_obj_t* switch_create(lv_obj_t* parent, bool on, SwitchCb cb, void* user);
 void      switch_set(lv_obj_t* sw, bool on);
 
 // ── közös oldal-elemek ──
-constexpr int SCR_W = 480;                     // JC4880P443: 480x800, álló tájolás
-constexpr int SCR_H = 800;
-constexpr int BAR_H = 56, TAB_H = 76;          // állapotsor felül, fülsáv alul
-constexpr int CONTENT_H = SCR_H - BAR_H - TAB_H;   // 668: a képernyők és almenük tartalmi magassága
+// SCR_W, SCR_H, BAR_H, TAB_H, CONTENT_H: a lapprofilból (ui/form.h)
 lv_obj_t* row_card(lv_obj_t* list, const char* title, const char* hint = nullptr, lv_obj_t** hintOut = nullptr);   // 464×64 beállítás-sor
 void      scroll_style(lv_obj_t* l);                                      // nincs lendület/rugalmasság, oldalsó görgetősáv
 lv_obj_t* make_list(lv_obj_t* parent, int y, int h);                     // függőlegesen görgethető sorlista

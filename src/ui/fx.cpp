@@ -1,4 +1,5 @@
 #include "fx.h"
+#include "form.h"
 #include "theme.h"
 #include <string.h>
 #include <stdlib.h>
@@ -19,7 +20,7 @@ uint16_t*     g_buf = nullptr;
 lv_image_dsc_t g_img;
 lv_obj_t*     g_obj = nullptr;
 uint32_t      g_frames = 0, g_lastReveal = 0;
-int           g_W = 480, g_H = 800;
+int           g_W = SCR_W, g_H = SCR_H;
 
 struct Slice { lv_area_t a; int16_t dx; uint8_t tint; };
 const int NSL = 3, NBLIP = 5;

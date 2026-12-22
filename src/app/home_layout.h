@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stddef.h>
 #include "telem.h"
+#include "../ui/form.h"
 
 #define HOME_MAX_PAGES    6
 #define HOME_MAX_WIDGETS  8
@@ -246,9 +247,7 @@ inline bool home_virt_range(const HomeLayout& l, int page, int idx, int* first, 
 // A kezdőképernyő egy oszlopa HOME_PAGE_UNITS egységnyi magas: ennyi 1 egységes widget görgetés nélkül kitölti.
 // Minden widget egész számú egység magas (1, 2, ...); k egység = k * HOME_UNIT_PX + (k - 1) * HOME_GAP_PX pixel.
 // Több egység egy oldalon: az oldal görgethető marad.
-#define HOME_PAGE_UNITS 7
-#define HOME_UNIT_PX    86
-#define HOME_GAP_PX     6
+// Az egységek száma és mérete a lapprofilból jön (ui/form.h): a fájlformátum és az elrendezés mindkét lapon azonos.
 constexpr int home_units_px(int k) { return k <= 0 ? 0 : k * HOME_UNIT_PX + (k - 1) * HOME_GAP_PX; }
 // A virtuálisgomb-widget rácsa: oszlopok és sorok (normál: 1-4 oszlop, 1-2 sor; nagy: 2 oszlop, soronként 2 egység).
 inline void home_virt_grid(bool big, int n, int* cols, int* rows) {

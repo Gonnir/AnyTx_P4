@@ -5,3 +5,5 @@ sim/ui_sim
 *.d
 __pycache__/
 .vscode/
+sim/build/
+sim/run/

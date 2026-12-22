@@ -53,8 +53,9 @@
 extern CRSFEngine g_crsf;
 #include "../src/engine/link.h"
 extern LinkServer g_link;
+using ui::SCR_W; using ui::SCR_H;
 
-static uint16_t g_fb[480 * 800];
+static uint16_t g_fb[SCR_W * SCR_H];
 static struct { int x = 0, y = 0; bool down = false; } g_touch;
 static int fails = 0, checks = 0;
 #define CHECK(c) do{ checks++; if(!(c)){ printf("  FAIL line %d: %s\n",__LINE__,#c); fails++; } }while(0)
@@ -63,7 +64,7 @@ static const char* g_tag = "";
 static uint64_t g_flushPx = 0;                     // kirajzolt pixelek (az effekt költségének méréséhez)
 static void flush_cb(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
     int w = lv_area_get_width(a); g_flushPx += (uint64_t)w * lv_area_get_height(a);
-    for (int y = a->y1; y <= a->y2; y++) memcpy(&g_fb[y * 480 + a->x1], px + (y - a->y1) * w * 2, w * 2);
+    for (int y = a->y1; y <= a->y2; y++) memcpy(&g_fb[y * SCR_W + a->x1], px + (y - a->y1) * w * 2, w * 2);
     lv_display_flush_ready(d);
 }
 static void touch_cb(lv_indev_t*, lv_indev_data_t* d) {
@@ -87,7 +88,7 @@ static void step(int ms) {
 static void snap(const char* name) {
     step(60);
     char p[160]; snprintf(p, sizeof p, "shots/%s%s.raw", g_tag, name);
-    FILE* f = fopen(p, "wb"); fwrite(g_fb, 2, 480 * 800, f); fclose(f);
+    FILE* f = fopen(p, "wb"); fwrite(g_fb, 2, SCR_W * SCR_H, f); fclose(f);
 }
 static void center(lv_obj_t* o, int* x, int* y) { lv_area_t a; lv_obj_get_coords(o, &a); *x = (a.x1 + a.x2) / 2; *y = (a.y1 + a.y2) / 2; }
 static void press(int x, int y) { g_touch.x = x; g_touch.y = y; g_touch.down = true; }
@@ -148,9 +149,9 @@ int main(int argc, char** argv) {
     const bool full = theme == 1;                     // a teljes tesztsor az alapértelmezett témán; a többin csak képek
 
     lv_init(); lv_tick_set_cb([]() -> uint32_t { return sim_ms; });
-    lv_display_t* d = lv_display_create(480, 800);
+    lv_display_t* d = lv_display_create(SCR_W, SCR_H);
     lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
-    static uint16_t buf[480 * 80]; lv_display_set_buffers(d, buf, nullptr, sizeof buf, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    static uint16_t buf[SCR_W * 80]; lv_display_set_buffers(d, buf, nullptr, sizeof buf, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(d, flush_cb);
     lv_indev_t* in = lv_indev_create(); lv_indev_set_type(in, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(in, touch_cb);
 
@@ -164,18 +165,18 @@ int main(int argc, char** argv) {
     static PanelPrefs prefs; prefs.theme = (uint8_t)theme; ui::theme_apply(prefs.theme); ui::set_prefs(&prefs, []() {});
     if (ui::fx_enabled()) { printf("FAIL: menu animations must be off by default\n"); fails++; } checks++;
     ui::fx_enable(true);                              // a teszt végig bekapcsolt effektekkel fut (a kód útjai így is lefutnak)
-    ui::fx_set_grabber([](uint16_t* dst, int y1, int y2) -> bool { memcpy(dst + y1 * 480, g_fb + y1 * 480, (size_t)(y2 - y1 + 1) * 960); return true; });
+    ui::fx_set_grabber([](uint16_t* dst, int y1, int y2) -> bool { memcpy(dst + y1 * SCR_W, g_fb + y1 * SCR_W, (size_t)(y2 - y1 + 1) * SCR_W * 2); return true; });
     static FakeWifi wifi; ui::set_wifi(&wifi);
     ui::set_storage_info("SD card  -  /anytx  (settings + 2 models)");
     ui::init(&model, cl);
 
     printf("[1] boot: overlay, then the engine connects and the config loads\n");
     step(5); snap("01_boot");
-    sim_engine_begin(&g_pipe->eng, "/tmp/anytx_sim_fs");
-    static HomeStore homeStore; homeStore.begin("/tmp/anytx_sim_fs"); ui::home_set_store(&homeStore);
-    mkdir("/tmp/anytx_sim_fs/images", 0775); ui::home_set_image_dir("/tmp/anytx_sim_fs/images"); ui::gpslog_begin("/tmp/anytx_sim_fs", &prefs);   // profilonkénti kezdőképernyő
+    sim_engine_begin(&g_pipe->eng, "anytx_sim_fs");
+    static HomeStore homeStore; homeStore.begin("anytx_sim_fs"); ui::home_set_store(&homeStore);
+    mkdir("anytx_sim_fs/images", 0775); ui::home_set_image_dir("anytx_sim_fs/images"); ui::gpslog_begin("anytx_sim_fs", &prefs);   // profilonkénti kezdőképernyő
     step(2500); CHECK(model.linked); CHECK(model.synced);
-    CHECK(file_exists("/tmp/anytx_sim_fs/settings.bin"));          // a motor létrehozta az alapbeállításokat
+    CHECK(file_exists("anytx_sim_fs/settings.bin"));          // a motor létrehozta az alapbeállításokat
 
     printf("[2] ELRS module found over CRSF, RC frames flowing\n");
     step(3000); CHECK(model.flag(LF_MODULE)); CHECK(sim_elrs_rc_frames() > 100);
@@ -258,7 +259,7 @@ int main(int argc, char** argv) {
         tap_obj(ui::profiles_dbg_save()); step(1500);
         printf("    saved as radio %04X '%s' / model %04X '%s'\n", model.slow.radio, model.slow.radio_name, model.slow.model, model.slow.prof_name);
         CHECK(model.slow.radio == 2 && model.slow.model == 1);
-        CHECK(file_exists("/tmp/anytx_sim_fs/r/0002/radio.bin") && file_exists("/tmp/anytx_sim_fs/r/0002/0001.bin"));
+        CHECK(file_exists("anytx_sim_fs/r/0002/radio.bin") && file_exists("anytx_sim_fs/r/0002/0001.bin"));
         step(800); snap("14_profiles");                                      // a modellek képernyője követi az új eszközt
         printf("    models screen: %s\n", lv_label_get_text(ui::profiles_dbg_device_info()));
         CHECK(ui::profiles_dbg_level() == 1 && model.lib_radio == 2 && model.lib_total[LIB_MODELS] == 1 && model.lib[LIB_MODELS][0].active);
@@ -493,21 +494,21 @@ int main(int argc, char** argv) {
 
     if (full) {
         printf("[16] home screen per model: own layout per model, default, a copied model inherits, reset, delete\n");
-        const char* q = "/tmp/anytx_sim_fs/home/00020001.bin";                 // QUAD X ([9]: 2. rádió, 1. modell)
+        const char* q = "anytx_sim_fs/home/00020001.bin";                 // QUAD X ([9]: 2. rádió, 1. modell)
         step(1500);
         printf("    active %04X/%04X, pages %d\n", model.slow.radio, model.slow.model, ui::home_layout()->pages);
         CHECK(model.slow.radio == 2 && model.slow.model == 1);
         CHECK(ui::home_layout()->pages == 4); CHECK(file_exists(q));          // a [14]-[15] szerkesztései a QUAD X-é
         ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_home_cfg_button()); step(300);
         { lv_obj_t* sd = ui::homecfg_dbg_btn("savedef", 0); CHECK(sd); if (sd) tap_obj(sd); step(300); }   // a 4 oldal lesz az alap
-        CHECK(file_exists("/tmp/anytx_sim_fs/home.bin"));
+        CHECK(file_exists("anytx_sim_fs/home.bin"));
         ui::goto_tab(ui::TAB_MODEL); step(100);
         tap_obj(ui::dbg_profiles_button()); step(800);                          // a QUAD X eszközének modelljei
         tap_obj(ui::profiles_dbg_new_model()); step(300);
         { lv_obj_t* it = ui::choice_dbg_item(1); CHECK(it); if (it) tap_obj(it); step(300); }   // a mostani másolata
         { lv_obj_t* clr = ui::textkb_dbg_key("CLR"); if (clr) tap_obj(clr); }
         kb_type("PLANE"); { lv_obj_t* ok = ui::textkb_dbg_key("OK"); CHECK(ok); if (ok) tap_obj(ok); } step(2000);
-        uint16_t pp = model.slow.model; char pf[64]; snprintf(pf, sizeof pf, "/tmp/anytx_sim_fs/home/%04X%04X.bin", model.slow.radio, pp);
+        uint16_t pp = model.slow.model; char pf[64]; snprintf(pf, sizeof pf, "anytx_sim_fs/home/%04X%04X.bin", model.slow.radio, pp);
         printf("    new model %04X '%s', pages %d, models in the radio %d\n", pp, model.slow.prof_name, ui::home_layout()->pages, model.lib_total[LIB_MODELS]);
         CHECK(pp == 2 && !strcmp(model.slow.prof_name, "PLANE")); CHECK(file_exists(pf)); CHECK(ui::home_layout()->pages == 4);   // a mostanit kapta
         CHECK(model.lib_total[LIB_MODELS] == 2);
@@ -709,7 +710,7 @@ int main(int argc, char** argv) {
         snap("60_fx_tab_a"); step(25); snap("60_fx_tab_b");
         step(153); uint64_t fxpx = g_flushPx; step(200); CHECK(!ui::fx_busy());
         uint32_t nf = ui::fx_dbg_frames() - f0;
-        double per = (double)(fxpx > base ? fxpx - base : 0) / (nf ? nf : 1) / (480.0 * 800.0);
+        double per = (double)(fxpx > base ? fxpx - base : 0) / (nf ? nf : 1) / ((double)SCR_W * SCR_H);
         printf("    tab switch: %u effect frames, extra redraw %.1f%% of the screen per frame (baseline %.1f%% in total)\n", nf, per * 100.0, base / 3840.0);
         CHECK(nf >= 6 && nf <= 16); CHECK(per < 0.25);
         // belépés (csatorna) és vissza
@@ -731,7 +732,7 @@ int main(int argc, char** argv) {
         snap("63_fx_back"); step(300);
         if (getenv("ANYTX_FX_FRAMES") && full) {            // képkockák egy bemutató-animációhoz (tools: sim/fx_gif.py)
             int fn = 0;
-            auto rec = [&](int ms) { for (int t = 0; t < ms; t += 20) { step(20); char p[64]; snprintf(p, sizeof p, "shots/fxf_%03d.raw", fn++); FILE* f = fopen(p, "wb"); fwrite(g_fb, 2, 480 * 800, f); fclose(f); } };
+            auto rec = [&](int ms) { for (int t = 0; t < ms; t += 20) { step(20); char p[64]; snprintf(p, sizeof p, "shots/fxf_%03d.raw", fn++); FILE* f = fopen(p, "wb"); fwrite(g_fb, 2, SCR_W * SCR_H, f); fclose(f); } };
             ui::goto_tab(ui::TAB_HOME); step(400); rec(300);
             ui::goto_tab(ui::TAB_CHANNELS); rec(500);
             { lv_obj_t* r0 = ui::dbg_channel_row(0); int x, y; center(r0, &x, &y); press(x, y); step(90); release(); } rec(500);
@@ -1007,8 +1008,8 @@ int main(int argc, char** argv) {
     if (full) {
         printf("[27] Model image widget: a chosen picture from the SD card next to the preset name\n");
         auto put = [](const char* path, const unsigned char* d, size_t n) { FILE* f = fopen(path, "wb"); if (f) { fwrite(d, 1, n, f); fclose(f); } };
-        const char* dir = "/tmp/anytx_sim_fs/images";
-        if (system("rm -rf /tmp/anytx_sim_fs/images/* /tmp/anytx_sim_fs/images/.[!.]*")) {}
+        const char* dir = "anytx_sim_fs/images";
+        if (system("rm -rf anytx_sim_fs/images/* anytx_sim_fs/images/.[!.]*")) {}
         auto fpath = [&](const char* n) { static char b[256]; snprintf(b, sizeof b, "%s/%s", dir, n); return b; };
         put(fpath("plane.png"), TEST_PNG, sizeof TEST_PNG);
         put(fpath("Car 1.JPG"), TEST_JPG, sizeof TEST_JPG);
@@ -1064,7 +1065,7 @@ int main(int argc, char** argv) {
         CHECK(ok && iw <= 211 && ih <= 162 && (iw == 211 || ih == 162) && abs(iw * 480 - ih * 640) <= 640 && ui::home_dbg_image_loaded() == 1);
         snap("91_model_image_jpg");
         // a modell fájljában is ott van (a lista ebből olvas)
-        { char mf[64]; snprintf(mf, sizeof mf, "/tmp/anytx_sim_fs/r/%04X/%04X.bin", model.slow.radio, model.slow.model); FILE* f = fopen(mf, "rb");
+        { char mf[64]; snprintf(mf, sizeof mf, "anytx_sim_fs/r/%04X/%04X.bin", model.slow.radio, model.slow.model); FILE* f = fopen(mf, "rb");
           char buf[4096] = {}; size_t n = f ? fread(buf, 1, sizeof buf, f) : 0; if (f) fclose(f);
           bool found = false; for (size_t q = 0; q + 9 < n; q++) if (!memcmp(buf + q, "Car 1.JPG", 9)) found = true; CHECK(found); }
         // a Models listában a modell neve előtt a kép kicsiben; a modell oldalán a Picture mező mellett nagyobban
@@ -1113,7 +1114,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < HOME_MAX_WIDGETS - 1; i++) { L.w[0][i] = L.w[0][i + 1]; L.wcount[0][i] = L.wcount[0][i + 1]; L.wstart[0][i] = L.wstart[0][i + 1]; }
         L.w[0][HOME_MAX_WIDGETS - 1] = HW_NONE; home_sanitize(L);
         ui::home_rebuild(); step(300);
-        if (system("rm -rf /tmp/anytx_sim_fs/images/* /tmp/anytx_sim_fs/images/.[!.]*")) {}
+        if (system("rm -rf anytx_sim_fs/images/* anytx_sim_fs/images/.[!.]*")) {}
     }
 
 
@@ -1515,9 +1516,9 @@ int main(int argc, char** argv) {
         printf("    after signal loss: age %s, logging %d\n", ui::findmodel_dbg_age(), ui::gpslog_logging());
         CHECK(lp.valid && !lp.live && strstr(ui::findmodel_dbg_age(), "s ago") && !ui::gpslog_logging());
         snap("B1_find_model_lost");
-        {   FILE* f = fopen("/tmp/anytx_sim_fs/lastpos.txt", "r"); CHECK(f); char b[128] = ""; if (f) { if (!fgets(b, sizeof b, f)) b[0] = 0; fclose(f); }
+        {   FILE* f = fopen("anytx_sim_fs/lastpos.txt", "r"); CHECK(f); char b[128] = ""; if (f) { if (!fgets(b, sizeof b, f)) b[0] = 0; fclose(f); }
             printf("    lastpos.txt: %s", b); CHECK(!strncmp(b, "475012345 190402030 132 11", 26)); }
-        {   std::string p = "/tmp/anytx_sim_fs/logs/" + logName; FILE* f = fopen(p.c_str(), "r"); CHECK(f);
+        {   std::string p = "anytx_sim_fs/logs/" + logName; FILE* f = fopen(p.c_str(), "r"); CHECK(f);
             char hdr[512] = "", row[512] = ""; int rows = 0;
             if (f) { if (!fgets(hdr, sizeof hdr, f)) hdr[0] = 0; char b[512]; while (fgets(b, sizeof b, f)) { if (!rows) strcpy(row, b); rows++; } fclose(f); }
             printf("    %s: %d rows\n      %.120s      %.160s\n", logName.c_str(), rows, hdr, row);
@@ -1532,7 +1533,7 @@ int main(int argc, char** argv) {
         snap("B2_gps_widget");
         home_widget_remove(L, 0, 0); home_sanitize(L); ui::home_rebuild(); step(300);
         // újraindítás után a fájlból jön vissza
-        ui::gpslog_begin("/tmp/anytx_sim_fs", nullptr);
+        ui::gpslog_begin("anytx_sim_fs", nullptr);
         CHECK(ui::gpslog_last().valid && ui::gpslog_last().from_file && ui::gpslog_last().lat == 475012345);
         printf("    last model: '%s'\n", ui::gpslog_last().model); CHECK(!strcmp(ui::gpslog_last().model, "CAR"));
         { char b[40]; CHECK(!strcmp(ui::gps_age_text(ui::gpslog_last(), 0, b, sizeof b), "Before the last restart")); }
@@ -1669,9 +1670,9 @@ int main(int argc, char** argv) {
         CHECK(model.slow.radio == 2);
         // egy harmadik rádió (kézi, a mostani másolata), majd törlés a modelljeivel
         lib_cmd(LIB_NEW_RADIO, 0, 0, 2, "SPARE"); step(2000);
-        CHECK(model.slow.radio == 3 && file_exists("/tmp/anytx_sim_fs/r/0003/0001.bin"));
+        CHECK(model.slow.radio == 3 && file_exists("anytx_sim_fs/r/0003/0001.bin"));
         lib_cmd(LIB_DEL_RADIO, 3, 0); step(1200);
-        CHECK(!file_exists("/tmp/anytx_sim_fs/r/0003/radio.bin") && model.slow.radio == 0);
+        CHECK(!file_exists("anytx_sim_fs/r/0003/radio.bin") && model.slow.radio == 0);
         lib_cmd(LIB_LOAD_RADIO, 2, 0); step(2000); CHECK(model.slow.radio == 2);
         ui::profiles_close(); ui::goto_tab(ui::TAB_HOME); step(300);
     }

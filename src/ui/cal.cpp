@@ -116,7 +116,7 @@ void cal_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     }
     c.cancel = pill_button(c.wiz, "Cancel", 130, 0, 44); lv_obj_add_flag(c.cancel, LV_OBJ_FLAG_USER_2); lv_obj_set_pos(c.cancel, 16, CONTENT_H - 44 - 8);
     lv_obj_add_event_cb(c.cancel, cancel_click, LV_EVENT_CLICKED, nullptr);
-    c.next = pill_button(c.wiz, "", 176, ACC, 44); lv_obj_set_pos(c.next, 480 - 16 - 176, CONTENT_H - 44 - 8);
+    c.next = pill_button(c.wiz, "", 176, ACC, 44); lv_obj_set_pos(c.next, SCR_W - 16 - 176, CONTENT_H - 44 - 8);
     c.nextLbl = lv_obj_get_child(c.next, 0); lv_obj_add_event_cb(c.next, next_click, LV_EVENT_CLICKED, nullptr);
 }
 

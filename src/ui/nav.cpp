@@ -9,7 +9,7 @@ namespace {
 
 constexpr int MAXC = 96;
 constexpr uint32_t LONG_OK_MS = 600, LONG_BACK_MS = 800, REPEAT_DELAY_MS = 420, REPEAT_MS = 90;
-constexpr int SCR_WIDTH = 480;
+constexpr int SCR_WIDTH = SCR_W;
 
 struct Cand { lv_obj_t* o; int x, y; bool drop; };
 Cand cs[MAXC]; int nc = 0;
