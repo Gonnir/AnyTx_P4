@@ -104,7 +104,7 @@ public:
 
     bool active() const { return _active; }
     // A panel I/O élő értékei a LIVE folyamhoz (a motor tölti minden ciklusban)
-    void setPanelLive(const int16_t* raw, const uint16_t* btn, const uint8_t* ads) { _praw = raw; _pbtn = btn; _pads = ads; }
+    void setPanelLive(const int16_t* raw, const uint32_t* btn, const uint8_t* ads, const uint8_t* iox) { _praw = raw; _pbtn = btn; _pads = ads; _piox = iox; }
 
     // Call every loop() while the output mode is CRSF.
     void service() {
@@ -134,7 +134,7 @@ public:
             if (_praw && _pbtn) {
                 k = snprintf(b, sizeof(b), "LP ");
                 for (uint8_t i = 0; i < PANEL_SLOTS; i++) k += snprintf(b + k, sizeof(b) - k, "%d,", _praw[i]);
-                snprintf(b + k, sizeof(b) - k, "%u,%u", (unsigned)*_pbtn, (unsigned)(_pads ? *_pads : 0));
+                snprintf(b + k, sizeof(b) - k, "%lu,%u,%u", (unsigned long)*_pbtn, (unsigned)(_pads ? *_pads : 0), (unsigned)(_piox ? *_piox : 0));
                 line("%s", b);
             }
         }
@@ -152,7 +152,8 @@ private:
     VoiceSink*      _voice = nullptr;
     const uint16_t* _ch = nullptr;
     const int16_t*  _praw = nullptr;
-    const uint16_t* _pbtn = nullptr;
+    const uint32_t* _pbtn = nullptr;
+    const uint8_t*  _piox = nullptr;
     const uint8_t*  _pads = nullptr;
 
     bool     _active = false, _live = false, _overflow = false;
@@ -486,10 +487,10 @@ private:
             line("snd.tg.%u=%d,%u,%d,%d,%u", i, (int)t.type, t.index, t.threshold, t.rising, t.track);
         }
         line("inact=%d,%u", c.inactivity.enabled, c.inactivity.minutes);
-        for (uint8_t i = 0; i < PANEL_SLOTS; i++) {            // pin.N=gpio|ADS-csatorna,funkció,invert,min,közép,max,holtsáv,fajta (0 digitális, 1 analóg is, 2 ADS1115)
+        for (uint8_t i = 0; i < PANEL_SLOTS; i++) {            // pin.N=gpio|ADS-csatorna,funkció,invert,min,közép,max,holtsáv,fajta (0 digitális, 1 analóg is, 2 ADS1115, 3 RP2040-bővítő)
             const PanelPinCfg& p = panelSlotCfg(c, i);
-            line("pin.%u=%d,%d,%d,%d,%d,%d,%u,%d", i, panelSlotIsAds(i) ? i - PANEL_IO_PINS : PANEL_IO_GPIO[i], (int)p.func, p.invert, p.min, p.center, p.max,
-                 p.deadband, panelSlotIsAds(i) ? 2 : (panelPinAnalog(i) ? 1 : 0));
+            line("pin.%u=%d,%d,%d,%d,%d,%d,%u,%d", i, panelSlotIsIox(i) ? IOX_ADC_GPIO0 + i - PANEL_IOX0 : panelSlotIsAds(i) ? i - PANEL_IO_PINS : PANEL_IO_GPIO[i], (int)p.func, p.invert, p.min, p.center, p.max,
+                 p.deadband, panelSlotIsIox(i) ? 3 : panelSlotIsAds(i) ? 2 : (panelPinAnalog(i) ? 1 : 0));
         }
     }
 

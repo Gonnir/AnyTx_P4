@@ -48,7 +48,7 @@ public:
         }
         if (_panel) {
             if (_kind != TEACH_AXIS_ONLY) {
-                uint16_t pressed = (uint16_t)(in.pio_btn & ~_pbase) & ((1u << LINK_PANEL_PINS) - 1);
+                uint32_t pressed = in.pio_btn & ~_pbase & ((1UL << LINK_PANEL_BTNS) - 1);
                 if (pressed) { uint8_t id = 0; while (!((pressed >> id) & 1u)) id++; _result.type = SRC_PBTN; _result.index = id; _done = true; return true; }
             }
             if (_kind != TEACH_BUTTON_ONLY) {
@@ -77,7 +77,7 @@ public:
 private:
     TeachKind _kind = TEACH_ANY; bool _done = false; TeachResult _result;
     int16_t _mn[LINK_MAX_AXES] = {}, _mx[LINK_MAX_AXES] = {};
-    bool    _panel = false; int16_t _pmn[LINK_PANEL_SLOTS] = {}, _pmx[LINK_PANEL_SLOTS] = {}; uint16_t _pbase = 0; uint8_t _pbest = 0; int32_t _pspan = 0;
+    bool    _panel = false; int16_t _pmn[LINK_PANEL_SLOTS] = {}, _pmx[LINK_PANEL_SLOTS] = {}; uint32_t _pbase = 0; uint8_t _pbest = 0; int32_t _pspan = 0;
     int32_t _best_span = 0; uint8_t _best_idx = 0;
     uint32_t _base_btns = 0, _btn_cand = 0, _btn_time = 0; bool _btn_armed = false;
 };

@@ -4,6 +4,7 @@
 #include "config.h"
 #include "mixes.h"
 #include "hid_parser.h"
+#include "iox_link.h"
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  Unified input model
@@ -47,14 +48,16 @@ struct InputState {
     // A panelre közvetlenül kötött gombok / tengelyek (PanelIO, a motor tölti ki). panel_on = a profil használja őket;
     // ha nem, a pax / pbtn nulla, de a praw (nyers érték a kijelző beállító-képernyőjéhez) akkor is él.
     bool        panel_on                    = false;
-    // 11 hely: 0..6 a JP1 lábai, 7..10 az ADS1115 A0..A3 bemenete (csak tengely)
+    // hely: 0..6 a lap lábai, 7..10 az ADS1115 A0..A3, 11..14 az RP2040-bővítő potméterei; gomb: 0..6 a lábak, 7..20 a bővítőé
     int16_t     pax[PANEL_SLOTS]            = {};    // feldolgozott érték (-32768..32767); gombnál ±32767
-    uint16_t    pbtn                        = 0;     // bit i = a láb gombja lenyomva
-    bool        ptoggles[PANEL_SLOTS]       = {};    // latched (sticky) állapot
+    uint32_t    pbtn                        = 0;     // bit i = a láb gombja lenyomva
+    bool        ptoggles[PANEL_BTNS]        = {};    // latched (sticky) állapot
     int16_t     praw[PANEL_SLOTS]           = {};    // ADC 0..4095 (ADS: 0..32767) vagy a láb szintje (0/1)
     int16_t     pval[PANEL_SLOTS]           = {};    // feldolgozott érték a panel_on-tól függetlenül (beállításhoz)
-    uint16_t    pbtn_live                   = 0;     // a gombok állapota a panel_on-tól függetlenül (beállításhoz)
+    uint32_t    pbtn_live                   = 0;     // a gombok állapota a panel_on-tól függetlenül (beállításhoz)
     uint8_t     ads_addr                    = 0;     // ADS1115: 0 ki, 1 nem található, 0x48..0x4B megvan
+    uint8_t     iox                         = 0;     // RP2040 I/O-bővítő (IoxStatus): 0 az UART foglalt, 1 nem található, 2 él
+    bool        iox_lost                    = false; // a modell használja a bővítőt, de az nem válaszol: failsafe
     uint16_t    logic                       = 0;     // bit i = L(i+1) logikai kapcsoló be (a motor tölti ki, a keverés előtt)
 };
 
@@ -68,7 +71,8 @@ class InputManager {
 public:
     void begin(DeviceMode mode);
     void update();     // Core0: serial-input timeouts (no-op in USB mode)
-    void pollAux();    // Core0: SBUS / ELRS-RX serial + PPM
+    void pollAux();
+    const IoxLink& iox() const { return _iox; }    // Core0: SBUS / ELRS-RX serial + PPM
 
     // Lock-free read. Safe from either core, never blocks.
     InputState snapshot() const;
@@ -175,6 +179,7 @@ private:
     void parseSBUSByte(uint8_t b);
     void parseCRSFRxByte(uint8_t b);
     void parsePotBtnByte(uint8_t b);
+    IoxLink _iox;                                   // RP2040 I/O-bővítő
     void storeCRSFChannels(const uint8_t* payload, InputSource src);
     void edges(uint32_t nb);               // sticky-button latching
 };
@@ -213,14 +218,11 @@ private:
     struct MixRT { bool act = false, raw = false, prev = false, tgl = false; uint32_t t0 = 0; int32_t q8 = 0; bool have = false; };
     MixRT    _mrt[MIXL_MAX];                        // a keverősorok állapota: késleltetés, lassítás, váltó
     bool     _seen_link = false;   // a good link has existed at least once
-    uint32_t _trim_prev = 0;       // button state at the last trim check
     // Held-button auto-repeat for trim buttons (EdgeTX-style): one step on
     // press, then repeats after a delay, faster the longer it is held, and
     // the repeat halts at centre until the button is released and pressed.
-    // Bits 0..31: the device's buttons, 32..47: the virtual buttons (Virt1..16), 48..54: the panel's own buttons.
-    static const uint8_t TRIM_BITS = MAX_INPUT_BUTTONS + MAX_VIRT_BUTTONS + PANEL_IO_PINS;
+    // One entry per assignment: T1..T8 up, then T1..T8 down.
     static const uint32_t TRIM_CENTER_PAUSE_MS = 800;   // a held trim button waits this long at centre
-    uint32_t _trim_next[TRIM_BITS] = {};           // when the next repeat is due
-    uint8_t  _trim_reps[TRIM_BITS] = {};           // repeats so far this hold
-    uint64_t _trim_prev64 = 0;
+    struct TrimKey { uint8_t code = 0xFF, reps = 0; bool held = false; uint32_t next = 0; };
+    TrimKey  _tkey[2 * TRIM_MAX];
 };

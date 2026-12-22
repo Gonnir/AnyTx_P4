@@ -13,11 +13,15 @@
 //  ADS1115: a 7 láb után a 7..10. hely az I2C-s ADS1115 A0..A3 bemenete (csak tengely, 0..32767 nyers
 //           tartomány). A mérést a HAL háttértaszkja végzi; itt csak a legutóbbi értéket vesszük át
 //           (simítás nélkül: a chip maga átlagol). Ha a chip nem válaszol, a tengely középen marad.
+//  Bővítő:  a 11..14. hely az RP2040 I/O-bővítő négy potmétere, a 7..20. gomb a 14 gombja (iox_link.h, 200 Hz). A
+//           gombokra ugyanaz a pergésmentesítés él. Kiesésnél a gombok elengedettek, a potméterek középen vannak; hogy a
+//           csatornák ilyenkor failsafe-be menjenek, arról az engine_main.cpp gondoskodik.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <stdint.h>
 #include <string.h>
 #include "hal.h"
 #include "config.h"
+#include "iox_link.h"
 
 class PanelIO {
 public:
@@ -33,22 +37,23 @@ public:
             _applied[i] = c;
         }
         if (!_have || mask != _adsMask) { hal_ads_config(mask); _adsMask = mask; }
+        for (uint8_t k = 0; k < PANEL_IOX_CH; k++) _applied[PANEL_IOX0 + k] = ac.iox[k];
         for (uint8_t i = 0; i < PANEL_IO_PINS; i++) {
             const PanelPinCfg& c = ac.pio[i];
             if (_have && c.func == _applied[i].func && c.invert == _applied[i].invert) { _applied[i] = c; continue; }
             hal_pio_setup(PANEL_IO_GPIO[i], (uint8_t)c.func, c.func == PanelFunc::BUTTON && c.invert);
             _applied[i] = c;
-            _filt[i] = -1; _btn &= (uint16_t)~(1u << i); _lock[i] = 0; _raw[i] = 0; _val[i] = 0;
+            _filt[i] = -1; _btn &= ~(1UL << i); _lock[i] = 0; _raw[i] = 0; _val[i] = 0;
         }
         _have = true;
     }
 
     // Egy mintavétel; now = ms
-    void sample(uint32_t now) {
+    void sample(uint32_t now, const IoxLink& iox) {
         for (uint8_t i = 0; i < PANEL_SLOTS; i++) {
             const PanelPinCfg& c = _applied[i];
-            if (panelSlotIsAds(i)) {
-                int r = c.func == PanelFunc::AXIS ? hal_ads_read((uint8_t)(i - PANEL_IO_PINS)) : -1;
+            if (i >= PANEL_IO_PINS) {
+                int r = c.func != PanelFunc::AXIS ? -1 : panelSlotIsIox(i) ? iox.adc((uint8_t)(i - PANEL_IOX0)) : hal_ads_read((uint8_t)(i - PANEL_IO_PINS));
                 if (r < 0) { _raw[i] = 0; _val[i] = 0; continue; }
                 _raw[i] = (int16_t)r; _val[i] = calibrate(r, c);
                 continue;
@@ -58,11 +63,7 @@ public:
                 if (lv < 0) continue;
                 _raw[i] = (int16_t)lv;
                 bool pressed = c.invert ? lv != 0 : lv == 0;
-                bool cur = (_btn >> i) & 1u;
-                if (pressed != cur && (int32_t)(now - _lock[i]) >= 0) {
-                    if (pressed) _btn |= (uint16_t)(1u << i); else _btn &= (uint16_t)~(1u << i);
-                    _lock[i] = now + DEBOUNCE_MS;
-                }
+                debounce(i, pressed, now);
                 _val[i] = ((_btn >> i) & 1u) ? 32767 : -32768;        // tengelyként: két állású kapcsoló
             } else if (c.func == PanelFunc::AXIS) {
                 int r = hal_pio_read(PANEL_IO_GPIO[i], 2);
@@ -77,8 +78,9 @@ public:
             }
         }
         // élre billenő (sticky) állapot a gombokhoz
-        uint16_t rising = _btn & (uint16_t)~_prev; _prev = _btn;
-        for (uint8_t i = 0; i < PANEL_SLOTS; i++) if (rising & (1u << i)) _tgl[i] = !_tgl[i];
+        for (uint8_t k = 0; k < PANEL_IOX_BTN; k++) debounce((uint8_t)(PANEL_IO_PINS + k), (iox.buttons() >> k) & 1u, now);
+        uint32_t rising = _btn & ~_prev; _prev = _btn;
+        for (uint8_t i = 0; i < PANEL_BTNS; i++) if (rising & (1UL << i)) _tgl[i] = !_tgl[i];
     }
 
     // A nyers ADC-érték (0..4095) -> -32768..32767 a kalibrációval, holtsávval és fordítással.
@@ -100,16 +102,21 @@ public:
 
     int16_t  value(uint8_t i) const { return i < PANEL_SLOTS ? _val[i] : 0; }     // feldolgozott
     int16_t  raw(uint8_t i)   const { return i < PANEL_SLOTS ? _raw[i] : 0; }     // ADC 0..4095 (ADS 0..32767) vagy a láb szintje
-    uint16_t buttons()        const { return _btn; }                               // bit i = lenyomva (pergésmentesítve)
-    bool     toggle(uint8_t i) const { return i < PANEL_SLOTS && _tgl[i]; }
+    uint32_t buttons()        const { return _btn; }                               // bit i = lenyomva (pergésmentesítve)
+    bool     toggle(uint8_t i) const { return i < PANEL_BTNS && _tgl[i]; }
 
 private:
+    void debounce(uint8_t i, bool pressed, uint32_t now) {
+        if (pressed == (bool)((_btn >> i) & 1u) || (int32_t)(now - _lock[i]) < 0) return;
+        if (pressed) _btn |= 1UL << i; else _btn &= ~(1UL << i);
+        _lock[i] = now + DEBOUNCE_MS;
+    }
     PanelPinCfg _applied[PANEL_SLOTS];
     bool        _have = false;
     uint8_t     _adsMask = 0;
-    int32_t     _filt[PANEL_SLOTS] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+    int32_t     _filt[PANEL_IO_PINS] = { -1, -1, -1, -1, -1, -1, -1 };
     int16_t     _raw[PANEL_SLOTS] = {}, _val[PANEL_SLOTS] = {};
-    uint32_t    _lock[PANEL_SLOTS] = {};
-    uint16_t    _btn = 0, _prev = 0;
-    bool        _tgl[PANEL_SLOTS] = {};
+    uint32_t    _lock[PANEL_BTNS] = {};
+    uint32_t    _btn = 0, _prev = 0;
+    bool        _tgl[PANEL_BTNS] = {};
 };

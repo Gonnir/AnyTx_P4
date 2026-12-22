@@ -32,7 +32,7 @@ struct Model {
     WireTimer       tm[LINK_MAX_TIMERS]   = {};
     WireSF          sf[LINK_MAX_SF]       = {};
     WireCal         cal[LINK_MAX_AXES]    = {};
-    WirePanelPin    pio[LINK_PANEL_SLOTS] = {};      // a panel JP1-lábai (0..6) és az ADS1115 A0..A3 (7..10) funkciója (globális)
+    WirePanelPin    pio[LINK_PANEL_SLOTS] = {};      // a panel JP1-lábai (0..6) és az ADS1115 A0..A3 (7..10) és a bővítő potméterei (11..14) funkciója (globális)
     // a modell (EdgeTX-szerkezet, shared/model_def.h)
     WireName        in_name[NUM_INPUTS] = {};        // a bemenetek neve
     WireExpo        expo[EXPO_MAX] = {};             // a bemenetek sorai

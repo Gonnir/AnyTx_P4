@@ -50,7 +50,7 @@ void Engine::checkSoundTriggers(const InputState& in) {
             active = (in.buttons >> t.index) & 1u;
         } else if (t.type == SourceType::VIRT && t.index < MAX_VIRT_BUTTONS) {
             active = (in.virt >> t.index) & 1u;
-        } else if (t.type == SourceType::PBTN && t.index < PANEL_IO_PINS) {
+        } else if (t.type == SourceType::PBTN && t.index < PANEL_BTNS) {
             active = in.panel_on && ((in.pbtn >> t.index) & 1u);
         } else if (t.type == SourceType::LOGIC && t.index < LS_MAX) {
             active = (in.logic >> t.index) & 1u;
@@ -142,7 +142,7 @@ bool Engine::sfTriggerActive(const SpecialFunction& f, const InputState& in, con
         return (in.buttons >> f.trig_index) & 1u;
     if (f.trig_type == SourceType::VIRT && f.trig_index < MAX_VIRT_BUTTONS)
         return (in.virt >> f.trig_index) & 1u;
-    if (f.trig_type == SourceType::PBTN && f.trig_index < PANEL_IO_PINS)
+    if (f.trig_type == SourceType::PBTN && f.trig_index < PANEL_BTNS)
         return in.panel_on && ((in.pbtn >> f.trig_index) & 1u);
     if (f.trig_type == SourceType::LOGIC && f.trig_index < LS_MAX)
         return (in.logic >> f.trig_index) & 1u;

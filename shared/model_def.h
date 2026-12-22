@@ -118,7 +118,7 @@ static_assert(sizeof(WireCurve) == 41 && sizeof(WireExpo) == 13 && sizeof(WireGV
               sizeof(WireControl) == 13 && sizeof(WireTrims) == 9 && sizeof(WireTrimBtns) == 16, "model_def sizes");
 
 // ── érvényesség és alapértékek ──
-static inline bool trim_code_ok(uint8_t b) { return b == TRIM_BTN_NONE || b < 32 || (b >= TRIM_BTN_VIRT0 && b < TRIM_BTN_VIRT0 + 16) || (b >= TRIM_BTN_PANEL0 && b < TRIM_BTN_PANEL0 + 7); }
+static inline bool trim_code_ok(uint8_t b) { return b == TRIM_BTN_NONE || b < 32 || (b >= TRIM_BTN_VIRT0 && b < TRIM_BTN_VIRT0 + 16) || (b >= TRIM_BTN_PANEL0 && b < TRIM_BTN_PANEL0 + 21); }
 static inline bool name_ok(const char* n, int len) { for (int i = 0; i < len && n[i]; i++) if ((unsigned char)n[i] < 32 || (unsigned char)n[i] > 126) return false; return true; }
 static inline int  src_count(uint8_t t) { return ls_op_count(t); }
 static inline bool src_is_switch(uint8_t t) { return ls_op_bool(t); }

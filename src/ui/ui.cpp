@@ -453,10 +453,10 @@ static void build_settings(lv_obj_t* parent) {
     s.devHint = lv_obj_get_child(r, 1); lv_obj_set_width(s.devHint, 290); lv_label_set_long_mode(s.devHint, LV_LABEL_LONG_DOT);
     open_row("Controls", "Teach sticks, pots, buttons and trims", &s.ctlBtn, open_controls);
     open_row("Calibration", "Range, centre, deadband", &s.calBtn, open_cal);
-    r = add("Panel buttons and pots", "Use the JP1 pins with this input device");       // a rádióé (System > Panel I/O)
+    r = add("Panel buttons and pots", "Use Panel I/O with this input device");       // a rádióé (System > Panel I/O)
     s.pioUse = switch_create(r, false, [](bool on, void*) { WireProfileMeta pm = g.m->prof; pm.panel_io = on ? 1 : 0; g.link->setProfileMeta(pm); }, nullptr);
     lv_obj_align(s.pioUse, LV_ALIGN_RIGHT_MID, -14, 0);
-    open_row("Panel I/O", "Buttons and pots wired to JP1", &s.pioBtn, open_pio);
+    open_row("Panel I/O", "Wired buttons, pots, RP2040 expander", &s.pioBtn, open_pio);
     r = add("Input type", "USB, SBUS, PPM, CRSF or UART");
     s.mode = choice_field_create(r, "Input type", MODE_OPTS, 5, 0, mode_changed, nullptr); right(s.mode);
     r = row_card(list, "USB port", "", &s.usbPortHint); lv_obj_set_width(s.usbPortHint, 208); lv_label_set_long_mode(s.usbPortHint, LV_LABEL_LONG_DOT);

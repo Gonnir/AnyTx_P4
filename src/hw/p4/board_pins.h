@@ -25,6 +25,9 @@
 #ifndef PIN_AUX_RX
 #define PIN_AUX_RX      31    // UART2 RX: SBUS (fordított) / CRSF aux / második RP2040 Pot-Btn csomagja
 #endif
+#ifndef PIN_IOX_RX
+#define PIN_IOX_RX      PIN_AUX_RX   // az RP2040 I/O-bővítő (GP0) felől; közös az AUX-szal
+#endif
 #ifndef PIN_PPM_IN
 #define PIN_PPM_IN      30    // PPM bemenet, felfutó él
 #endif
@@ -34,6 +37,10 @@
 
 // A panel I/O 7 helye (AppConfig.pio[]): az első három digitális, a 4..7. analóg is (ADC). -1 = ezen a lapon nincs ilyen láb.
 #define BOARD_PANEL_GPIO  { 28, 29, 34, 49, 50, 51, 52 }
+#define BOARD_PANEL_TITLE "JP1 pins"
+#define BOARD_PANEL_EITHER "IO49-52"        // ezek lehetnek gombok és potméterek is
+#define BOARD_ADS_TITLE   "ADS1115 (I2C: JP1 SDA / SCL)"
+#define BOARD_IOX_WIRE    "GP0 to IO31"     // az RP2040-bővítő jelvezetéke
 #define BOARD_USB_SERIAL  "ANYTX-P4"        // a USB-joystick sorozatszáma
 #define BOARD_USB_PORT    "the high-speed USB-C port"
 #define BOARD_USB_SHARED  0                 // a vezérlő / joystick portja külön van a feltöltés és a napló portjától

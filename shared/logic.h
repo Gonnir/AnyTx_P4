@@ -65,7 +65,7 @@ static inline bool ls_op_bool(uint8_t t) { return t == LSO_BUTTON || t == LSO_VI
 static inline int ls_op_count(uint8_t t) {
     switch (t) {
         case LSO_AXIS: return 16;   case LSO_BUTTON: return 32; case LSO_CHANNEL: return 16; case LSO_VIRT: return 16;
-        case LSO_VAXIS: return 8;   case LSO_PAXIS: return 11;  case LSO_PBTN: return 7;     case LSO_LOGIC: return LS_MAX;
+        case LSO_VAXIS: return 8;   case LSO_PAXIS: return 15;  case LSO_PBTN: return 21;    case LSO_LOGIC: return LS_MAX;
         case LSO_TELEM: return TS_COUNT; case LSO_TIMER: return 4;
         case LSO_MAX: return 1;     case LSO_INPUT: return 16;  case LSO_TRIM: return 8;     case LSO_GVAR: return GVAR_MAX;
         default: return 0;

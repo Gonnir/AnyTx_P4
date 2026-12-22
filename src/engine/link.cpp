@@ -263,12 +263,12 @@ void LinkServer::sendFast() {
     for (uint8_t i = 0; i < LINK_NUM_CHANNELS; i++) f.ch[i] = _ch[i];
     for (uint8_t i = 0; i < LINK_MAX_AXES; i++) f.axes[i] = _in.axes[i];
     f.buttons = _in.buttons; f.num_axes = _in.num_axes; f.num_buttons = _in.num_buttons;
-    static_assert(LINK_PANEL_SLOTS == PANEL_SLOTS && LINK_PANEL_PINS == PANEL_IO_PINS, "panel slots");
+    static_assert(LINK_PANEL_SLOTS == PANEL_SLOTS && LINK_PANEL_PINS == PANEL_IO_PINS && LINK_PANEL_BTNS == PANEL_BTNS, "panel slots");
     for (uint8_t i = 0; i < PANEL_SLOTS; i++) {
         f.pio_raw[i] = _in.praw[i];
         f.pio_val[i] = _in.pval[i];
     }
-    f.pio_btn = _in.pbtn_live; f.pio_on = _in.panel_on; f.ads_addr = _in.ads_addr;
+    f.pio_btn = _in.pbtn_live; f.pio_on = _in.panel_on; f.ads_addr = _in.ads_addr; f.iox = _in.iox;
     f.ls_state = _in.logic;
     if (_mixer) for (uint8_t i = 0; i < NUM_INPUTS; i++) { f.inp[i] = _mixer->inputValues()[i]; f.iline[i] = _mixer->activeLines()[i]; }
     put(MSG_FAST, _seq_out++, &f, sizeof f, true);

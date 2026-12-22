@@ -118,15 +118,20 @@ void ctl_menu(int i, void*) {
     }
 }
 void pick_screen_btn(bool dn, int t) {
-    static const char* opts[LINK_MAX_VIRT + LINK_PANEL_PINS]; static char pl[LINK_PANEL_PINS][24];
+    static const char* opts[LINK_MAX_VIRT + LINK_PANEL_BTNS]; static char pl[LINK_PANEL_BTNS][24];
     const char* const* vo = home_virt_opts(); for (int i = 0; i < LINK_MAX_VIRT; i++) opts[i] = vo[i];
-    for (int i = 0; i < LINK_PANEL_PINS; i++) { snprintf(pl[i], sizeof pl[i], "Panel %s", pio_pin_name(i)); opts[LINK_MAX_VIRT + i] = pl[i]; }
+    int np = 0;
+    for (int i; (i = pio_src_at(false, np)) >= 0; np++) {
+        if (i < LINK_PANEL_PINS) snprintf(pl[np], sizeof pl[0], "Panel %s", pio_pin_name(i)); else pio_src_label(i, false, pl[np], sizeof pl[0]);
+        opts[LINK_MAX_VIRT + np] = pl[np];
+    }
     c.act = t; c.up = dn ? 1 : 0;
     int cur = 0; uint8_t code = dn ? c.m->tbtn.dn[t] : c.m->tbtn.up[t];
     if (code >= TRIM_BTN_VIRT0 && code < TRIM_BTN_VIRT0 + LINK_MAX_VIRT) cur = code - TRIM_BTN_VIRT0;
-    else if (code >= TRIM_BTN_PANEL0 && code < TRIM_BTN_PANEL0 + LINK_PANEL_PINS) cur = LINK_MAX_VIRT + code - TRIM_BTN_PANEL0;
-    choice_sheet_open(dn ? "Trim down: screen / panel button" : "Trim up: screen / panel button", opts, LINK_MAX_VIRT + LINK_PANEL_PINS, cur, [](int i, void*) {
-        uint8_t code = (uint8_t)(i < LINK_MAX_VIRT ? TRIM_BTN_VIRT0 + i : TRIM_BTN_PANEL0 + (i - LINK_MAX_VIRT));
+    else if (code >= TRIM_BTN_PANEL0 && code < TRIM_BTN_PANEL0 + LINK_PANEL_BTNS) { int k = pio_src_pos(false, code - TRIM_BTN_PANEL0); if (k >= 0) cur = LINK_MAX_VIRT + k; }
+    choice_sheet_open(dn ? "Trim down button" : "Trim up button", opts, LINK_MAX_VIRT + np, cur, [](int i, void*) {
+        int s = i < LINK_MAX_VIRT ? 0 : pio_src_at(false, i - LINK_MAX_VIRT); if (s < 0) return;
+        uint8_t code = (uint8_t)(i < LINK_MAX_VIRT ? TRIM_BTN_VIRT0 + i : TRIM_BTN_PANEL0 + s);
         WireTrimBtns b = c.m->tbtn; if (c.up) b.dn[c.act] = code; else b.up[c.act] = code; c.link->setTrimBtns(b);
     }, nullptr);
 }
@@ -149,7 +154,7 @@ void back_click(lv_event_t*) { controls_close(); if (c.onBack) c.onBack(); }
 const char* trim_btn_label(uint8_t v, char* b, size_t n) {
     if (v == TRIM_BTN_NONE) snprintf(b, n, "-");
     else if (v >= TRIM_BTN_VIRT0 && v < TRIM_BTN_VIRT0 + LINK_MAX_VIRT) virt_label(v - TRIM_BTN_VIRT0, b, n);
-    else if (v >= TRIM_BTN_PANEL0 && v < TRIM_BTN_PANEL0 + LINK_PANEL_PINS) src_name(LSO_PBTN, (uint8_t)(v - TRIM_BTN_PANEL0), b, n);
+    else if (v >= TRIM_BTN_PANEL0 && v < TRIM_BTN_PANEL0 + LINK_PANEL_BTNS) src_name(LSO_PBTN, (uint8_t)(v - TRIM_BTN_PANEL0), b, n);
     else src_name(LSO_BUTTON, v, b, n);
     return b;
 }

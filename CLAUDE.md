@@ -32,7 +32,6 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   14,5 -> 1 mp). A menüoldalak az első megnyitáskor épülnek (`ui.cpp`: `need(PG_...)`, 0,03-0,75 mp), a Model / System fül és a
   csatorna-szerkesztő tétlen kezdőképernyőn előre. Új oldalnál: `x_build(nullptr, ...)` csak a mutatókat állítja be, az elemek a
   `if (!parent) return;` után jönnek. Bezáráskor az oldalak még nem bontódnak le. Belső szabad RAM: 82 KB (Wi-Fi és USB nélkül).
-- Az S3-on a Panel I/O menü még a P4 lábneveit írja (IO28, IO49...): az 1. fázis dolga.
 - **1. fázis, váltható USB-port: kész (2026-12-22), S3-vason kipróbálva** (host indul, safe mode, joystick + TinyUSB soros port, vissza
   PC-re; a COM port minden váltás után visszajön). `AppConfig.usb_port` (0 = Input / host, 1 = PC), link v16 (`WireGlobal.usb_port`,
   `WireSlow.usb_run` = a tényleges szerep), Companion `usb=`. A döntés egy helyen: `engine_setup()`. Joystick kimenet, safe mode és
@@ -41,8 +40,14 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   Input módban a lap eltűnik a PC-ről: égetés előtt PC-módba kell tenni. A `jc3248w535_pc` környezet megszűnt.
   Nyitott: valódi vezérlővel és a USB-C host-tápja nincs kipróbálva (README: próbatáblázat).
 - Javítva: a gáz-ellenőrzés USB-vezérlő nélkül, csak panel-potikkal sosem oldott fel (`g_thr_ok`).
-- Következő az 1. fázisból: RP2040 I/O-bővítő, AUX / PPM közös láb és CRSF az S3-on, a hiányzó panel-lábak elrejtése a menüben és a
-  webes szerkesztőben.
+- **1. fázis, RP2040 I/O-bővítő: kész (2026-12-22)**, link v17. A felhasználó lapja **Waveshare RP2040-Zero**: GP0 TX, GP2-15 gombok,
+  GP26-29 potméterek, GP16 LED. Firmware: `rp2040_io/` (`pio run -d rp2040_io`, arduino-mbed), protokoll: `shared/iox.h`, vétel:
+  `src/engine/iox_link.h`. Források: PAXIS 11..14 (a panel-helyek végén, `AppConfig.iox[]`), PBTN 7..20, trimkód 0x57..0x64. Az AUX-UART-on
+  jön (S3: IO16, P4: IO31), ezért SBUS / ELRS repeater / Pot-Btn UART módban ki van kapcsolva. Kiesésnél a modell failsafe-be megy, ha
+  használja (`iox_lost`). A régi Pot/Btn UART mód megmaradt. A választók és a menü csak a lapon létező lábakat mutatják (`pio_src_*`).
+  A Zero önmagában kipróbálva (USB-n olvasva, a szabad ADC-lábak zaja +-2 / 32760). Újraégetés gomb nélkül: 1200 baudos nyitás, majd az .uf2
+  másolása. **Nyitott: a Zero és az S3 összekötve még nincs kipróbálva**, valódi gombbal / potméterrel sem.
+- Következő az 1. fázisból: CRSF, AUX (SBUS) és PPM az S3-vason; a szabad memória a System › Device oldalra.
 
 ## Gyakorlati parancsok
 
@@ -55,6 +60,7 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
 - Tesztek: `sim/run_tests.sh [all|unit|sim] [p4 s3]` – párhuzamos, kb. 1 perc; képek: `sim/run/<profil>_t<téma>/shots/`.
   Az LVGL forrása `LVGL=...`-lel adható meg. Windowson llvm-mingw + Git Bash (`sim/host/host_compat.h`).
 - Webes tesztek: `node test/web/*.js` (jsdom kell: `npm i jsdom`).
+- Az RP2040-bővítő csomagja: `rp2040_io/.pio/build/rp2040_zero/firmware.uf2` -> `bin/anytx_io_expander_rp2040_zero.uf2`.
 - Csomag: a `firmware.factory.bin` / `firmware.bin` másolata a `bin/anytx_jc4880p443_rev{3,1}_{factory,update}.bin` nevekre.
 - A `.gitignore`-t ne töröld.
 

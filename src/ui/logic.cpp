@@ -19,9 +19,9 @@ const char* const BO_NAMES[] = { "None", "Input button", "Virtual button", "Pane
 const uint8_t     FN_ORDER[] = { LS_NONE, LS_A_GT_X, LS_A_LT_X, LS_ABS_GT_X, LS_ABS_LT_X, LS_A_GT_B, LS_A_LT_B, LS_AND, LS_OR, LS_XOR, LS_STICKY, LS_TIMER };
 const char* const FN_NAMES[] = { "None", "a > x", "a < x", "|a| > x", "|a| < x", "a > b", "a < b", "a AND b", "a OR b", "a XOR b", "Sticky (a on, b off)", "Timer (on / off)" };
 
-char        g_axisN[16][24], g_btnN[32][24], g_chN[16][20], g_tmN[4][10], g_lsN[LS_MAX][48], g_inN[16][16], g_trN[8][6], g_gvN[GVAR_MAX][16], g_paxN[11][32], g_pbtN[7][32];
+char        g_axisN[16][24], g_btnN[32][24], g_chN[16][20], g_tmN[4][10], g_lsN[LS_MAX][48], g_inN[16][16], g_trN[8][6], g_gvN[GVAR_MAX][16], g_paxN[LINK_PANEL_SLOTS][32], g_pbtN[LINK_PANEL_BTNS][32];
 const char* g_axisO[16]; const char* g_btnO[32]; const char* g_chO[16]; const char* g_tmO[4]; const char* g_lsO[LS_MAX];
-const char* g_inO[16]; const char* g_trO[8]; const char* g_gvO[GVAR_MAX]; const char* g_paxO[11]; const char* g_pbtO[7];
+const char* g_inO[16]; const char* g_trO[8]; const char* g_gvO[GVAR_MAX]; const char* g_paxO[LINK_PANEL_SLOTS]; const char* g_pbtO[LINK_PANEL_BTNS];
 const char* const g_maxO[1] = { "MAX (100%)" };
 uint8_t     g_telS[TS_COUNT]; const char* g_telO[TS_COUNT]; int g_telN = 0;      // számszerű szenzorok
 
@@ -50,6 +50,10 @@ void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_H
 
 // Egy fajta elemei a választóhoz (a nevek frissen: a vezérlők, bemenetek, GV-k neve változhat)
 template <size_t L> void fill_names(uint8_t t, char (*buf)[L], const char** o, int cnt) { for (int i = 0; i < cnt; i++) { logic_op_label(t, (uint8_t)i, buf[i], L); o[i] = buf[i]; } }
+// a panel-források közül csak azok, amelyek ezen a lapon léteznek
+template <size_t L> int fill_panel(uint8_t t, char (*buf)[L], const char** o) {
+    int k = 0; for (int i; (i = pio_src_at(t == LSO_PAXIS, k)) >= 0; k++) { logic_op_label(t, (uint8_t)i, buf[k], L); o[k] = buf[k]; } return k;
+}
 const char* const* items_of(uint8_t t, int* n) {
     *n = ls_op_count(t);
     switch (t) {
@@ -57,8 +61,8 @@ const char* const* items_of(uint8_t t, int* n) {
         case LSO_BUTTON:  fill_names(t, g_btnN, g_btnO, 32); return g_btnO;
         case LSO_CHANNEL: fill_names(t, g_chN, g_chO, 16); return g_chO;
         case LSO_VIRT: return home_virt_opts();                           case LSO_VAXIS: return home_vax_opts();
-        case LSO_PAXIS:   fill_names(t, g_paxN, g_paxO, 11); return g_paxO;
-        case LSO_PBTN:    *n = 7; fill_names(t, g_pbtN, g_pbtO, 7); return g_pbtO;
+        case LSO_PAXIS:   *n = fill_panel(t, g_paxN, g_paxO); return g_paxO;
+        case LSO_PBTN:    *n = fill_panel(t, g_pbtN, g_pbtO); return g_pbtO;
         case LSO_LOGIC: return logic_ls_opts();                           case LSO_TIMER: return g_tmO;
         case LSO_TELEM: *n = g_telN; return g_telO;
         case LSO_INPUT:   fill_names(t, g_inN, g_inO, 16); return g_inO;
@@ -68,8 +72,8 @@ const char* const* items_of(uint8_t t, int* n) {
         default: *n = 0; return nullptr;
     }
 }
-int item_pos(uint8_t t, uint8_t idx) { if (t != LSO_TELEM) return idx; for (int i = 0; i < g_telN; i++) if (g_telS[i] == idx) return i; return 0; }
-uint8_t item_idx(uint8_t t, int pos) { return t == LSO_TELEM ? g_telS[pos < g_telN ? pos : 0] : (uint8_t)pos; }
+int item_pos(uint8_t t, uint8_t idx) { if (t == LSO_PAXIS || t == LSO_PBTN) return pio_src_pos(t == LSO_PAXIS, idx); if (t != LSO_TELEM) return idx; for (int i = 0; i < g_telN; i++) if (g_telS[i] == idx) return i; return 0; }
+uint8_t item_idx(uint8_t t, int pos) { if (t == LSO_PAXIS || t == LSO_PBTN) { int i = pio_src_at(t == LSO_PAXIS, pos); return (uint8_t)(i < 0 ? 0 : i); } return t == LSO_TELEM ? g_telS[pos < g_telN ? pos : 0] : (uint8_t)pos; }
 
 // Az x értéke szövegként, a forrás egységében
 void x_text(uint8_t at, uint8_t ai, int32_t x, char* b, size_t n) {
@@ -142,10 +146,10 @@ void op_rows(int which, bool analog, const WireLogic& l) {
         int w = (int)(intptr_t)u; mut([&](WireLogic& x) {
             bool an = ls_func_cmp_x(x.func) || ls_func_cmp_b(x.func);
             uint8_t nt = an ? AN_KINDS[i] : (w == 2 ? BO_KINDS[i] : BO_KINDS[i + 1]);
-            uint8_t ni = nt == LSO_TELEM ? (uint8_t)TS_VOLT : 0;
+            uint8_t ni = nt == LSO_TELEM ? (uint8_t)TS_VOLT : (nt == LSO_PAXIS || nt == LSO_PBTN) ? item_idx(nt, 0) : 0;
             if (w == 0) { if (x.a_type != nt) { x.a_type = nt; x.a_idx = ni; if (nt == LSO_TELEM) x.x = 105; } }
             else if (w == 1) { if (x.b_type != nt) { x.b_type = nt; x.b_idx = ni; } }
-            else { if (x.and_type != nt) { x.and_type = nt; x.and_idx = 0; } }
+            else { if (x.and_type != nt) { x.and_type = nt; x.and_idx = ni; } }
         }); }, (void*)(intptr_t)which);
     row_right(k);
     if (which == 0) c.aK = k; else if (which == 1) c.bK = k; else c.andK = k;

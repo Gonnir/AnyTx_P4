@@ -56,7 +56,7 @@ void show_edit(int i);
 void cb_src(int i, void*) {
     mutate([&](WireSF& f) {
         if (src_idx(f.trig_type) == i) return;
-        f.trig_type = i == 1 ? SRC_CHANNEL : (i == 2 ? SRC_VIRT : (i == 3 ? SRC_PBTN : (i == 4 ? SRC_LOGIC : SRC_NONE))); f.trig_index = 0; f.trig_threshold = 0; f.trig_rising = 1; f.fire_active = 1;
+        f.trig_type = i == 1 ? SRC_CHANNEL : (i == 2 ? SRC_VIRT : (i == 3 ? SRC_PBTN : (i == 4 ? SRC_LOGIC : SRC_NONE))); f.trig_index = i == 3 ? (uint8_t)pio_src_at(false, 0) : 0; f.trig_threshold = 0; f.trig_rising = 1; f.fire_active = 1;
     });
 }
 void learned(bool ok, const TeachResult& r, void*) {
@@ -71,7 +71,7 @@ void learned(bool ok, const TeachResult& r, void*) {
 }
 void learn_click(lv_event_t*) { char t[40]; snprintf(t, sizeof t, "Learn  -  function %d trigger", c.sel + 1); learn_start(t, TEACH_ANY, learned, nullptr); }
 void cb_virt(int i, void*) { mutate([&](WireSF& f) { f.trig_index = (uint8_t)i; }); }
-void cb_pin(int i, void*)  { mutate([&](WireSF& f) { f.trig_index = (uint8_t)i; }); }
+void cb_pin(int i, void*)  { int s = pio_src_at(false, i); if (s >= 0) mutate([&](WireSF& f) { f.trig_index = (uint8_t)s; }); }
 void cb_ls(int i, void*)   { mutate([&](WireSF& f) { f.trig_index = (uint8_t)i; }); }
 void clr_click(lv_event_t*) { mutate([](WireSF& f) { f.trig_type = SRC_NONE; f.trig_index = 0; }); }
 void cb_ch(int32_t v, void*) { mutate([&](WireSF& f) { f.trig_index = (uint8_t)(v - 1); }); }
@@ -209,7 +209,8 @@ void sf_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     r = row_card(c.eList, "Logic switch", "Model > Logic switches"); c.lsCard = r;
     c.lsF = choice_field_create(r, "SF logic switch", logic_ls_opts(), LS_MAX, 0, cb_ls, nullptr); row_right(c.lsF);
     r = row_card(c.eList, "Panel pin", "System > Panel I/O"); c.pinCard = r;
-    c.pinF = choice_field_create(r, "SF panel pin", pio_opts(), LINK_PANEL_PINS, 0, cb_pin, nullptr); row_right(c.pinF);
+    int np; const char* const* po = pio_opts(&np);
+    c.pinF = choice_field_create(r, "SF panel pin", po, np, 0, cb_pin, nullptr); row_right(c.pinF);
     r = row_card(c.eList, "Virtual button", "On the home screen"); c.virtCard = r;
     c.virtF = choice_field_create(r, "SF virtual button", home_virt_opts(), LINK_MAX_VIRT, 0, cb_virt, nullptr); row_right(c.virtF);
     r = row_card(c.eList, "Trigger", "", &c.trigHint); c.trigCard = r;
@@ -293,10 +294,10 @@ void sf_refresh() {
     }
     if (!choice_field_busy(c.src)) choice_field_set(c.src, src_idx(f.trig_type));
     home_virt_opts();
-    pio_opts();
+    pio_opts(nullptr);
     logic_ls_opts();
     if (isLs && !choice_field_busy(c.lsF)) choice_field_set(c.lsF, f.trig_index < LS_MAX ? f.trig_index : 0);
-    if (isPin && !isLs && !choice_field_busy(c.pinF)) choice_field_set(c.pinF, f.trig_index < LINK_PANEL_PINS ? f.trig_index : 0);
+    if (isPin && !isLs && !choice_field_busy(c.pinF)) choice_field_set(c.pinF, pio_src_pos(false, f.trig_index));
     if (isVirt && !isPin && !choice_field_busy(c.virtF)) choice_field_set(c.virtF, f.trig_index < LINK_MAX_VIRT ? f.trig_index : 0);
     if (isAx) snprintf(t, sizeof t, "Axis %d", f.trig_index + 1); else if (isBtn) snprintf(t, sizeof t, "Button %d", f.trig_index + 1); else snprintf(t, sizeof t, "Not set - tap Learn");
     if (vol && isBtn) snprintf(t, sizeof t, "%s  -  Volume needs an axis!", isVirt ? "Virtual" : "Button");

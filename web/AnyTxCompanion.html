@@ -229,14 +229,18 @@ const DEVICE_MODES = ['USB Input', 'SBUS In', 'PPM In', 'CRSF Aux In', 'Pot/Btn 
 // a hang-triggerek és az SF-triggerek forrásai (a firmware SourceType számozása; a 3 = Channel csak SF-trigger)
 const SND_TYPES = ['None', 'Axis', 'Button', 'Virtual button', 'Panel pot', 'Panel button', 'Logic switch'], SND_VALS = [0, 1, 2, 4, 6, 7, 8];
 // panel-helyek: 0..6 a JP1 lábai (gomb / IO49-52 potméter is), 7..10 az I2C-s ADS1115 A0..A3 (csak potméter)
-const NVIRT = 16, NVAX = 8, NPIN = 7, NSLOT = 11, PIN_GPIO = [28, 29, 34, 49, 50, 51, 52];
-const slotName = i => i < NPIN ? `IO${PIN_GPIO[i]}` : `ADS A${i - NPIN}`;
+const NVIRT = 16, NVAX = 8, NPIN = 7, NSLOT = 15, NPBTN = 21, PIN_GPIO = [28, 29, 34, 49, 50, 51, 52];   // 11..14: az RP2040-bővítő potméterei; gomb 7..20: a bővítő GP2..GP15
+// a lábak számát a lap mondja meg (pin.N első mezője; -1: ezen a lapon nincs), kapcsolat nélkül a P4-é
+const pinGpio = i => { if (has(`pin.${i}`)) PIN_GPIO[i] = L(`pin.${i}`)[0]; return PIN_GPIO[i]; };
+const slotName = i => i >= 11 ? `Exp GP${26 + i - 11}` : i >= NPIN ? `ADS A${i - NPIN}` : pinGpio(i) >= 0 ? `IO${pinGpio(i)}` : `Pin ${i + 1} (not on this board)`;
+const pbtnName = i => i >= NPIN ? `Exp GP${2 + i - NPIN}` : slotName(i);
 const VIRTS = [...Array(NVIRT).keys()].map(i => 'Virt ' + (i + 1));
 const VAXES = [...Array(NVAX).keys()].map(i => 'VAxis ' + (i + 1));
 const PIN_FUNCS = ['Off', 'Button', 'Pot / axis'];
 const pinFunc = i => has(`pin.${i}`) ? L(`pin.${i}`)[1] : -1;
 const PINS = (n = NPIN) => [...Array(n).keys()].map(i => slotName(i) + (pinFunc(i) === 2 ? ' (pot)' : pinFunc(i) === 1 ? ' (button)' : pinFunc(i) === 0 ? ' (off)' : ''));
 const POTS = () => PINS(NSLOT);
+const PBTNS = () => [...PINS(), ...[...Array(NPBTN - NPIN).keys()].map(i => pbtnName(NPIN + i))];
 const FS_MODES = ['Hold', 'Value'];
 // a telemetria-szenzorok (shared/telem.h TELEM_SENSORS sorrendjében): név, egység, tizedesek, szám-e, küszöb-tartomány
 const TELEM = [
@@ -260,7 +264,7 @@ const TRIG_TYPES = ['None', 'Axis', 'Button', 'Channel', 'Virtual button', 'Pane
 const EVENTS = ['Startup', 'Link up', 'Link lost', 'Throttle warning', 'Signal low', 'Signal critical', 'Trim max', 'Trim min',
                 'Trim centre', 'Inactivity', 'Minute (singular)', 'Minutes (plural)', 'Timer over'];
 // a modell forrásai (LsOp): a bemenet- és keverősorok, a kapcsolók, a logikai kapcsolók operandusai
-const OP_COUNT = { 1: 16, 2: 32, 3: 16, 4: 16, 5: 8, 6: 11, 7: 7, 8: 16, 9: TELEM.length, 10: 4, 11: 1, 12: 16, 13: 8, 14: 9 };
+const OP_COUNT = { 1: 16, 2: 32, 3: 16, 4: 16, 5: 8, 6: 15, 7: 21, 8: 16, 9: TELEM.length, 10: 4, 11: 1, 12: 16, 13: 8, 14: 9 };
 const opBool = t => t === 2 || t === 4 || t === 7 || t === 8;
 const KIND_LABEL = { 1: 'Sticks & axes', 2: 'Buttons', 3: 'Channels (previous cycle)', 4: 'Virtual buttons', 5: 'Virtual axes', 6: 'Panel pots', 7: 'Panel buttons',
                      8: 'Logic switches', 9: 'Telemetry', 10: 'Timers', 11: 'Fixed', 12: 'Inputs', 13: 'Trims', 14: 'Global variables' };
@@ -353,7 +357,7 @@ const link = {
       return;
     }
     if (l.startsWith('L ')) { if (S.live) S.live(l.slice(2).split(',').map(Number)); return; }
-    if (l.startsWith('LP ')) { const a = l.slice(3).split(',').map(Number); if (S.livePanel) S.livePanel(a.slice(0, NSLOT), a[NSLOT] || 0, a[NSLOT + 1] || 0); return; }
+    if (l.startsWith('LP ')) { const a = l.slice(3).split(',').map(Number); if (S.livePanel) S.livePanel(a.slice(0, NSLOT), a[NSLOT] || 0, a[NSLOT + 1] || 0, a[NSLOT + 2] || 0); return; }
     if (l.startsWith('OK AnyTxCompanion') || l.startsWith('OK TinyTxCompanion')) {
       if (this.hello) { log('rx', l); this.hello(l); this.hello = null; }
       return;                                  // a stale duplicate otherwise
@@ -827,7 +831,7 @@ function ctlOf(t, i) {
 const ioName = k => (S.cur[k] ?? '').trim();
 function trimOwner(k) { for (let n = 0; n < NCTL; n++) { const v = S.cur[`ctl.${n}`]; if (!v) continue; const a = v.split(','); if (+a[0] && +a[2] === k + 1) return a.slice(3).join(',').trim(); } return ''; }
 function opName(t, i) {
-  const base = { 1: `Axis ${i + 1}`, 2: `Button ${i + 1}`, 3: `CH${i + 1}`, 4: `Virt ${i + 1}`, 5: `VAxis ${i + 1}`, 6: slotName(i), 7: slotName(i) + ' button',
+  const base = { 1: `Axis ${i + 1}`, 2: `Button ${i + 1}`, 3: `CH${i + 1}`, 4: `Virt ${i + 1}`, 5: `VAxis ${i + 1}`, 6: slotName(i), 7: pbtnName(i) + ' button',
                  8: `L${i + 1}`, 9: TELEM[i] ? TELEM[i].name : '?', 10: `Timer ${i + 1}`, 11: 'MAX', 12: `I${i + 1}`, 13: `T${i + 1}`, 14: `GV${i + 1}` }[t];
   if (base == null) return '—';
   if (t === 1 || t === 2 || t === 6 || t === 7) { const c = ctlOf(t, i); if (c && c.name) return `${c.name} (${base})`; }
@@ -968,7 +972,7 @@ const PANES = {
   calib:    { title: 'Calibration', sub: 'Travel of each input axis. Easiest to learn on the device; fine-tune the numbers here.', fn: paneCalib, edit: true },
   sound:    { title: 'Sound', sub: 'DFPlayer voice module.', fn: paneSound },
   link:     { title: 'Device & link', sub: 'Input mode, output, CRSF line, safety.', fn: paneLink },
-  pio:      { title: 'Panel I/O', sub: 'Buttons and pots wired straight to the panel’s JP1 pins: one pin, one button or pot.', fn: panePio },
+  pio:      { title: 'Panel I/O', sub: 'Buttons and pots wired to the board’s pins, an ADS1115 or the RP2040 expander.', fn: panePio },
   live:     { title: 'Live channels', sub: 'What the board is sending right now.', fn: paneLive },
 };
 const NAV = [['library'], ['Model'], ['inputs', 'mixes', 'outputs', 'curves', 'gvars', 'trims', 'logic', 'sf', 'model'], ['Input device'], ['controls', 'calib'], ['Device'], ['sound', 'link', 'pio'], ['Monitor'], ['live']];
@@ -1200,8 +1204,8 @@ function paneGvars() {
 }
 
 // ── Trims ──
-const TRIM_VALS = [255, ...range(32), ...range(NVIRT).map(i => 0x40 + i), ...range(NPIN).map(i => 0x50 + i)];
-const TRIM_OPTS = () => ['None', ...range(32).map(i => opName(2, i)), ...VIRTS, ...range(NPIN).map(i => opName(7, i))];
+const TRIM_VALS = [255, ...range(32), ...range(NVIRT).map(i => 0x40 + i), ...range(NPBTN).map(i => 0x50 + i)];
+const TRIM_OPTS = () => ['None', ...range(32).map(i => opName(2, i)), ...VIRTS, ...range(NPBTN).map(i => opName(7, i))];
 function paneTrims() {
   if (!has('trim')) return emptyMsg();
   const t = L('trim'), tso = +L('tso')[0] || 0, tb = has('tbtn') ? L('tbtn') : null;
@@ -1226,7 +1230,7 @@ const CTL_KINDS = [[1, 'Stick / axis'], [6, 'Panel pot'], [2, 'Button'], [7, 'Pa
 function paneControls() {
   if (!has('cal.0')) return emptyMsg();
   const root = h('div');
-  if (has('pio')) root.append(h('div', { class: 'card' }, FR('Use the buttons and pots wired to the panel’s JP1 pins with this input device', ctl('pio', 0, { t: 'chk' })),
+  if (has('pio')) root.append(h('div', { class: 'card' }, FR('Use the buttons and pots under Panel I/O with this input device', ctl('pio', 0, { t: 'chk' })),
     h('p', { class: 'note' }, 'What each pin does is set under Device › Panel I/O. The built-in input device has this on.')));
   const used = range(NCTL).filter(n => has(`ctl.${n}`) && +L(`ctl.${n}`)[0]);
   for (const n of used) {
@@ -1237,7 +1241,7 @@ function paneControls() {
       h('div', { class: 'grid' },
         F('Name', txtIn(name, 10, nn => edit(t, i, tr, nn))),
         F('Kind', sel(CTL_KINDS.map(x => x[1]), CTL_KINDS.map(x => x[0]), t, nt => edit(nt, 0, nt === 1 || nt === 6 ? tr : 0, name))),
-        F('Which', sel(range(OP_COUNT[t]).map(j => ({ 1: AXES, 2: BTNS, 6: range(NSLOT).map(slotName), 7: range(NPIN).map(slotName) })[t][j]), range(OP_COUNT[t]), i, ni => edit(t, ni, tr, name))),
+        F('Which', sel(range(OP_COUNT[t]).map(j => ({ 1: AXES, 2: BTNS, 6: range(NSLOT).map(slotName), 7: range(NPBTN).map(pbtnName) })[t][j]), range(OP_COUNT[t]), i, ni => edit(t, ni, tr, name))),
         t === 1 || t === 6 ? F('Its trim', sel(TRIM_NAMES(), range(NTRIM + 1), tr, ntr => edit(t, i, ntr, name))) : null)));
   }
   const free = range(NCTL).find(n => !(has(`ctl.${n}`) && +L(`ctl.${n}`)[0]));
@@ -1347,7 +1351,7 @@ function paneSF() {
       const g = h('div', { class: 'grid', style: 'margin-top:8px' });
       g.append(F('Trigger source', ctl(k, 1, { t: 'sel', opts: TRIG_TYPES, vals: TRIG_VALS, none: 0, re: true })));
       if (f[1] === 4) g.append(F('Virtual button', ctl(k, 2, { t: 'sel', opts: VIRTS, vals: range(NVIRT) })));
-      if (f[1] === 7) g.append(F('Panel pin', ctl(k, 2, { t: 'sel', opts: range(NPIN).map(n => opName(7, n)), vals: range(NPIN) })));
+      if (f[1] === 7) g.append(F('Panel pin', ctl(k, 2, { t: 'sel', opts: range(NPBTN).map(n => opName(7, n)), vals: range(NPBTN) })));
       if (f[1] === 8) g.append(F('Logic switch', ctl(k, 2, { t: 'sel', opts: LSN, vals: range(NLS) })));
       if (f[1] === 6) g.append(F('Panel pot', ctl(k, 2, { t: 'sel', opts: range(NSLOT).map(n => opName(6, n)), vals: range(NSLOT) })), thr(k, f), F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
       if (f[1] === 1) g.append(F('Axis', ctl(k, 2, { t: 'sel', opts: range(NAX).map(n => opName(1, n)), vals: range(NAX) })), thr(k, f), F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
@@ -1430,7 +1434,7 @@ function paneSound() {
     const k = `snd.tg.${i}`, t = L(k);
     const g = h('div', { class: 'grid' }, F('Source', ctl(k, 0, { t: 'sel', opts: SND_TYPES, vals: SND_VALS, none: 0, re: true })));
     if (t[0] === 4) g.append(F('Virtual button', ctl(k, 1, { t: 'sel', opts: VIRTS, vals: range(NVIRT) })));
-    if (t[0] === 7) g.append(F('Panel pin', ctl(k, 1, { t: 'sel', opts: PINS(), vals: range(NPIN) })));
+    if (t[0] === 7) g.append(F('Panel pin', ctl(k, 1, { t: 'sel', opts: PBTNS(), vals: range(NPBTN) })));
     if (t[0] === 8) g.append(F('Logic switch', ctl(k, 1, { t: 'sel', opts: LSN, vals: range(NLS) })));
     if (t[0] === 6) g.append(F('Panel pot', ctl(k, 1, { t: 'sel', opts: POTS(), vals: range(NSLOT) })),
       F(`Threshold (${pctOf(t[2])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(t[2]), oninput: e => { put(k, 2, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
@@ -1475,18 +1479,22 @@ function paneLink() {
 }
 function panePio() {
   if (!has('pin.0')) return h('div', { class: 'empty' }, connected() ? (S.ctx.kind === 'live' ? 'Reading from the device…' : 'The pins belong to the board, not to a profile: edit the running settings (Profiles › Running now › Edit).') : 'Connect to the board to set up the pins.');
-  const root = h('div'), live = [], adsLine = h('span', { class: 'mono' }, '–');
-  root.append(h('p', { class: 'note' }, 'Whether a model uses these is switched per profile under Model. In a channel pick Source type “Panel pot” or “Panel button”. Buttons switch the pin to GND (internal pull-up) or, set to “To 3V3”, to 3.3 V (internal pull-down). Pots: ends on 3.3 V and GND, wiper on the pin (IO49–52 only).'));
+  const root = h('div'), live = [], adsLine = h('span', { class: 'mono' }, '–'), ioxLine = h('span', { class: 'mono' }, '–'), ioxBtn = h('span', { class: 'mono' }, '–');
+  root.append(h('p', { class: 'note' }, 'Whether a model uses these is switched per profile under Model. In a channel pick Source type “Panel pot” or “Panel button”. Buttons switch the pin to GND (internal pull-up) or, set to “To 3V3”, to 3.3 V (internal pull-down). Pots: ends on 3.3 V and GND, wiper on the pin (only the ones marked analog).'));
   for (let i = 0; i < NSLOT; i++) {
     if (!has(`pin.${i}`)) continue;
-    const k = `pin.${i}`, p = L(k), kind = p[7], analog = kind >= 1, ads = kind === 2, fn = p[1], rmax = ads ? 32767 : 4095;
+    const k = `pin.${i}`, p = L(k), kind = p[7], analog = kind >= 1, ads = kind === 2, iox = kind === 3, potOnly = kind >= 2, fn = p[1], rmax = potOnly ? 32767 : 4095;
+    if (!potOnly && p[0] < 0) continue;
     if (i === NPIN) root.append(h('h3', { style: 'margin:22px 0 6px' }, 'ADS1115 (I2C)'),
       h('p', { class: 'note' }, 'An ADS1115 module on the JP1 SDA / SCL pins: VDD to 3V3 (not 5 V), GND, ADDR to GND. Pots between 3V3 and GND, wipers on A0–A3. The address (0x48–0x4B) is found automatically. It measures one input at a time, about 1.3 ms each, so leave unused inputs off.'),
       h('div', { class: 'card' }, h('b', null, 'Status: '), adsLine));
-    const lv = h('span', { class: 'mono' }, '–'); live[i] = { lv, fn, ads };
-    const card = h('div', { class: 'card' }, h('h3', null, slotName(i), h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, ads ? '16-bit, pot only' : analog ? 'analog or digital' : 'digital'),
+    if (iox && i === 11) root.append(h('h3', { style: 'margin:22px 0 6px' }, 'RP2040 I/O expander'),
+      h('p', { class: 'note' }, 'An RP2040-Zero with the AnyTx expander firmware: 5V, GND, and its GP0 to the board (S3: IO16, P4: IO31). Buttons and switches between GP2–GP15 and GND need no setup. Pots between 3V3 and GND, wipers on GP26–GP29. It shares the serial input with SBUS, CRSF receiver and Pot/Btn UART, so it is off with those input modes. If it stops answering while a model uses it, the channels go to failsafe.'),
+      h('div', { class: 'card' }, h('div', null, h('b', null, 'Status: '), ioxLine), h('div', null, h('b', null, 'Buttons: '), ioxBtn)));
+    const lv = h('span', { class: 'mono' }, '–'); live[i] = { lv, fn, ads, iox };
+    const card = h('div', { class: 'card' }, h('h3', null, slotName(i), h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, iox ? '12-bit averaged, pot only' : ads ? '16-bit, pot only' : analog ? 'analog or digital' : 'digital'),
       h('span', { style: 'margin-left:auto' }, 'Live: ', lv)));
-    const fsel = ads ? { t: 'sel', opts: ['Off', 'Pot / axis'], vals: [0, 2], re: true } : { t: 'sel', opts: analog ? PIN_FUNCS : PIN_FUNCS.slice(0, 2), re: true };
+    const fsel = potOnly ? { t: 'sel', opts: ['Off', 'Pot / axis'], vals: [0, 2], re: true } : { t: 'sel', opts: analog ? PIN_FUNCS : PIN_FUNCS.slice(0, 2), re: true };
     const g = h('div', { class: 'grid' }, F('Function', ctl(k, 1, fsel)));
     if (fn === 1) g.append(F('Button switches to', ctl(k, 2, { t: 'sel', opts: ['GND (pull-up)', '3V3 (pull-down)'] })));
     if (fn === 2) {
@@ -1497,16 +1505,19 @@ function panePio() {
         const v = S.pioRaw && S.pioRaw[i]; if (v == null) { toast('No live value yet'); return; } put(k, idx, v); renderPane(); } }, label);
       card.append(g, h('div', { class: 'tools', style: 'margin-top:8px' }, h('span', { class: 'note' }, 'Take the live value as: '),
         cap(3, 'Minimum'), cap(4, 'Centre'), cap(5, 'Maximum'),
-        h('button', { class: 'btn sm', onclick: () => { const d = ads ? [200, 13200, 26200] : [100, 2048, 3995]; put(k, 3, d[0]); put(k, 4, d[1]); put(k, 5, d[2]); renderPane(); } }, 'Reset')));
+        h('button', { class: 'btn sm', onclick: () => { const d = iox ? [800, 16380, 31960] : ads ? [200, 13200, 26200] : [100, 2048, 3995]; put(k, 3, d[0]); put(k, 4, d[1]); put(k, 5, d[2]); renderPane(); } }, 'Reset')));
       const c = L(k); if (!(c[3] < c[4] && c[4] < c[5])) card.append(h('div', { class: 'note', style: 'color:var(--warn,#c80)' }, 'Minimum < centre < maximum is needed, otherwise the board resets the calibration.'));
     } else card.append(g);
     root.append(card);
   }
-  S.livePanel = (raw, btn, ads) => { S.pioRaw = raw;
+  S.livePanel = (raw, btn, ads, iox) => { S.pioRaw = raw;
+    ioxLine.textContent = iox === 2 ? 'connected' : iox === 1 ? 'NOT FOUND – check GP0, GND, 5V' : 'off (the input mode uses the serial input)';
+    ioxLine.style.color = iox === 1 ? 'var(--warn,#c80)' : '';
+    ioxBtn.textContent = iox !== 2 ? '–' : range(NPBTN - NPIN).filter(i => (btn >> (NPIN + i)) & 1).map(i => 'GP' + (2 + i)).join(', ') || 'none pressed';
     adsLine.textContent = ads >= 0x48 ? `found at 0x${ads.toString(16).toUpperCase()}` : ads === 1 ? 'NOT FOUND – check SDA, SCL, 3V3, GND' : 'not used (no input set to Pot)';
     adsLine.style.color = ads >= 0x48 ? '' : ads === 1 ? 'var(--warn,#c80)' : '';
     raw.forEach((v, i) => { const e = live[i]; if (!e) return;
-      e.lv.textContent = e.fn === 1 ? ((btn >> i) & 1 ? 'PRESSED' : 'released') : e.fn === 2 ? (e.ads && ads < 0x48 ? 'no ADS1115' : String(v)) : '–'; }); };
+      e.lv.textContent = e.fn === 1 ? ((btn >> i) & 1 ? 'PRESSED' : 'released') : e.fn === 2 ? (e.iox && iox !== 2 ? 'no expander' : e.ads && ads < 0x48 ? 'no ADS1115' : String(v)) : '–'; }); };
   if (connected()) link.cmd('LIVE 1', 3000, true);
   return root;
 }

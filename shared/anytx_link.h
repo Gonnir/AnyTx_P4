@@ -23,7 +23,7 @@
 #include <stddef.h>
 #include <string.h>
 
-#define ANYTX_LINK_VERSION      16  // 16: váltható USB-port (WireGlobal.usb_port, WireSlow.usb_run); 15: a modell képe (WireSlow.model_img, WireLibItem.image, LIB_SET_IMAGE, WireProfCmd.name 48); 14: EdgeTX-modell (CS_EXPO, CS_INNAME, CS_OUTPUT, CS_CURVE, CS_TRIMS, CS_GVAR, 64 keverősor; a rádió: CS_CONTROL, CS_TRIMBTN; WireChannel és SF_DUAL_RATE kivéve, SF_ADJUST_GV), rádió / modell könyvtár (WireLibReq, WireLibItem); 13: szabad keverősorok (CS_MIXL), SF_SAY_VALUE; 12: logikai kapcsolók (CS_LOGIC, SRC_LOGIC, WireFast.ls_state); 11: szervó-végkitérés (WireChannel.lim_*, subtrim, slow_*), telemetria (MSG_TELEM); 10: 10: dual rate (WireChannel.dr_*, WireFast.dr_active, SF_DUAL_RATE); 9: a saját Bluetooth-kimenet kivéve (out 0..2, CMD 9 szabad); 8: Bluetooth kimenet (out 3, WireSlow.out_state, CMD_BT_FORGET); 7: 7: profilonkénti kimenet (WireProfileMeta.out_sel), WireSlow.out_mode = a futó kimenet; 6: ADS1115 (11 panel-hely, WireFast.ads_addr); 2: virtuális gombok (MSG_VIRT, SRC_VIRT, virtuális trim-gombok); 3: virtuális tengelyek (SRC_VAXIS); 4: 16 virtuális gomb; 5: panel I/O (SRC_PAXIS/PBTN, CS_PANELIO)
+#define ANYTX_LINK_VERSION      17  // 17: RP2040 I/O-bővítő (15 panel-hely, 21 panelgomb, WireFast.iox); 16: váltható USB-port (WireGlobal.usb_port, WireSlow.usb_run); 15: a modell képe (WireSlow.model_img, WireLibItem.image, LIB_SET_IMAGE, WireProfCmd.name 48); 14: EdgeTX-modell (CS_EXPO, CS_INNAME, CS_OUTPUT, CS_CURVE, CS_TRIMS, CS_GVAR, 64 keverősor; a rádió: CS_CONTROL, CS_TRIMBTN; WireChannel és SF_DUAL_RATE kivéve, SF_ADJUST_GV), rádió / modell könyvtár (WireLibReq, WireLibItem); 13: szabad keverősorok (CS_MIXL), SF_SAY_VALUE; 12: logikai kapcsolók (CS_LOGIC, SRC_LOGIC, WireFast.ls_state); 11: szervó-végkitérés (WireChannel.lim_*, subtrim, slow_*), telemetria (MSG_TELEM); 10: 10: dual rate (WireChannel.dr_*, WireFast.dr_active, SF_DUAL_RATE); 9: a saját Bluetooth-kimenet kivéve (out 0..2, CMD 9 szabad); 8: Bluetooth kimenet (out 3, WireSlow.out_state, CMD_BT_FORGET); 7: 7: profilonkénti kimenet (WireProfileMeta.out_sel), WireSlow.out_mode = a futó kimenet; 6: ADS1115 (11 panel-hely, WireFast.ads_addr); 2: virtuális gombok (MSG_VIRT, SRC_VIRT, virtuális trim-gombok); 3: virtuális tengelyek (SRC_VAXIS); 4: 16 virtuális gomb; 5: panel I/O (SRC_PAXIS/PBTN, CS_PANELIO)
 #define ANYTX_LINK_BAUD         921600
 #define ANYTX_LINK_SOF          0xA5
 #define ANYTX_LINK_MAX_PAYLOAD  255
@@ -97,7 +97,7 @@ enum CfgSection : uint8_t {
     CS_TIMER   = 5,   // index 0..3         WireTimer
     CS_SOUND   = 6,   // index 0            WireSound
     CS_PROFILE = 7,   // index 0            WireProfileMeta
-    CS_PANELIO = 8,   // index 0..10        WirePanelPin (0..6: a JP1 lábai, 7..10: ADS1115 A0..A3; globális)
+    CS_PANELIO = 8,   // index 0..14        WirePanelPin (0..6: a lap lábai, 7..10: ADS1115 A0..A3, 11..14: az RP2040-bővítő GP26..29; globális)
     CS_TALARM  = 9,   // index 0..3         WireTAlarm (shared/telem.h): telemetria-riasztások, profilonként
     CS_LOGIC   = 10,  // index 0..15        WireLogic (shared/logic.h): logikai kapcsolók, profilonként
     CS_MIXL    = 11,  // index 0..63        WireMixLine (shared/model_def.h): a modell keverősorai
@@ -143,13 +143,17 @@ enum LinkSrc : uint8_t { SRC_NONE = 0, SRC_AXIS = 1, SRC_BUTTON = 2, SRC_CHANNEL
 #define LINK_MAX_VIRT   16
 #define LINK_MAX_VAXIS  8
 #define LINK_TRIM_VIRT0 0x40   // trim_up/trim_dn: 0x40..0x4F = Virt1..Virt16
-#define LINK_TRIM_PANEL0 0x50  // trim_up/trim_dn: 0x50..0x56 = a panelre kötött gombok
+#define LINK_TRIM_PANEL0 0x50  // trim_up/trim_dn: 0x50..0x64 = a panelre / a bővítőre kötött gombok
 #define LINK_PANEL_PINS 7      // a JP1 szabad lábai: IO28, IO29, IO34 (digitális), IO49..52 (analóg is)
 #include "board_pins.h"        // BOARD_PANEL_GPIO: a lap lábai a 7 helyen (src/hw/<lap>/board_pins.h)
 static const int8_t LINK_PANEL_GPIO[LINK_PANEL_PINS] = BOARD_PANEL_GPIO;   // -1: ezen a lapon nincs
 #define LINK_PANEL_ADS   4      // az I2C-re kötött ADS1115 négy bemenete (A0..A3), csak potméter
-#define LINK_PANEL_SLOTS (LINK_PANEL_PINS + LINK_PANEL_ADS)   // 0..6 JP1-lábak, 7..10 ADS A0..A3 (= a SRC_PAXIS indexe)
-static inline bool linkSlotIsAds(uint8_t s) { return s >= LINK_PANEL_PINS && s < LINK_PANEL_SLOTS; }
+#define LINK_PANEL_IOX   4      // az RP2040 I/O-bővítő négy potmétere (GP26..GP29), csak potméter
+#define LINK_PANEL_IOX0  (LINK_PANEL_PINS + LINK_PANEL_ADS)
+#define LINK_PANEL_SLOTS (LINK_PANEL_IOX0 + LINK_PANEL_IOX)   // 0..6 lábak, 7..10 ADS A0..A3, 11..14 bővítő (= a SRC_PAXIS indexe)
+#define LINK_PANEL_BTNS  (LINK_PANEL_PINS + 14)               // SRC_PBTN: 0..6 lábak, 7..20 a bővítő GP2..GP15 gombjai
+static inline bool linkSlotIsAds(uint8_t s) { return s >= LINK_PANEL_PINS && s < LINK_PANEL_IOX0; }
+static inline bool linkSlotIsIox(uint8_t s) { return s >= LINK_PANEL_IOX0 && s < LINK_PANEL_SLOTS; }
 enum LinkPanelFunc : uint8_t { PF_OFF = 0, PF_BUTTON = 1, PF_AXIS = 2 };
 enum LinkTarget : uint8_t { TGT_LOW = 0, TGT_MID = 1, TGT_HIGH = 2 };
 enum LinkBtnMode : uint8_t { BTN_MOMENTARY = 0, BTN_STICKY = 1 };
@@ -195,7 +199,7 @@ struct WireAck {
     uint8_t  code;             // LinkErr
 };
 
-struct WireFast {              // 168 bájt
+struct WireFast {              // 187 bájt
     uint16_t ch[LINK_NUM_CHANNELS];     // CRSF egység 172..1811, override-ok után
     int16_t  axes[LINK_MAX_AXES];       // normalizált bemenet, -32768..32767
     uint32_t buttons;
@@ -204,9 +208,10 @@ struct WireFast {              // 168 bájt
     // panel I/O (a beállító-képernyőhöz akkor is, ha a profil nem használja)
     int16_t  pio_raw[LINK_PANEL_SLOTS]; // ADC 0..4095 (ADS: 0..32767) vagy a láb szintje (0/1)
     int16_t  pio_val[LINK_PANEL_SLOTS]; // feldolgozott (kalibrált) érték, -32768..32767
-    uint16_t pio_btn;                   // bit i = a láb gombja lenyomva (pergésmentesítve)
+    uint32_t pio_btn;                   // bit i = a panelgomb lenyomva (pergésmentesítve)
     uint8_t  pio_on;                    // az aktív profil használja-e
     uint8_t  ads_addr;                  // ADS1115: 0 = nincs használva, 1 = nem található, 0x48..0x4B = megvan ezen a címen
+    uint8_t  iox;                       // RP2040-bővítő: 0 = az UART-ot a bemeneti mód használja, 1 = nem található, 2 = él
     uint16_t ls_state;                  // bit i = L(i+1) logikai kapcsoló be
     int16_t  inp[16];                   // a bemenetek értéke a trimmel (-1024..1024)
     uint8_t  iline[16];                 // bemenetenként az aktív sor sorszáma (0xFF: nincs)
@@ -331,7 +336,7 @@ struct WireElrsWrite { uint8_t field_id, kind; int32_t value; char str[48]; };  
 
 #pragma pack(pop)
 
-static_assert(sizeof(WireFast)     == 168, "WireFast");
+static_assert(sizeof(WireFast)     == 187, "WireFast");
 static_assert(sizeof(WirePanelPin) == 9, "WirePanelPin");
 static_assert(sizeof(WireSF)       == 16, "WireSF");
 static_assert(sizeof(WireGlobal)   == 23, "WireGlobal");

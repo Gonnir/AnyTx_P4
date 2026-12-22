@@ -28,7 +28,7 @@ struct CrsfPort {
 };
 
 // ── Kiegészítő soros bemenet (SBUS / CRSF aux / második RP2040 pot-gomb csomagja) ──
-enum class AuxFormat : uint8_t { NONE = 0, SBUS_8E2_INV, UART_8N1 };
+enum class AuxFormat : uint8_t { NONE = 0, SBUS_8E2_INV, UART_8N1, IOX_8N1 };   // IOX_8N1: az RP2040 I/O-bővítő (a lapon külön lába lehet: PIN_IOX_RX)
 struct AuxPort {
     virtual ~AuxPort() {}
     virtual void begin(uint32_t baud, AuxFormat fmt) = 0;

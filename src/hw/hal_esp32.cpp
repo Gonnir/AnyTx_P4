@@ -91,9 +91,10 @@ public:
         c.stop_bits = sbus ? UART_STOP_BITS_2 : UART_STOP_BITS_1;
         uart_driver_install(_u, 1024, 0, 0, nullptr, 0);
         uart_param_config(_u, &c);
-        uart_set_pin(_u, UART_PIN_NO_CHANGE, PIN_AUX_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+        const int rx = fmt == AuxFormat::IOX_8N1 ? PIN_IOX_RX : PIN_AUX_RX;
+        uart_set_pin(_u, UART_PIN_NO_CHANGE, rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
         if (sbus) uart_set_line_inverse(_u, UART_SIGNAL_RXD_INV);
-        else gpio_set_pull_mode((gpio_num_t)PIN_AUX_RX, GPIO_PULLUP_ONLY);   // nyitott bemenet ne zajongjon
+        else gpio_set_pull_mode((gpio_num_t)rx, GPIO_PULLUP_ONLY);   // nyitott bemenet ne zajongjon
         uart_set_rx_timeout(_u, 3);
         _inst = true;
     }

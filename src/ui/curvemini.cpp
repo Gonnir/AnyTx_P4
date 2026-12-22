@@ -49,7 +49,7 @@ int32_t src_live_value(const Model& m, uint8_t t, uint8_t i) {
         case LSO_GVAR:    return i < GVAR_MAX ? clampr(m.gv[i].value) : 0;
         case LSO_CHANNEL: return (int32_t)m.chPercent(i) * CRV_RESX / 100;
         case LSO_BUTTON:  return sw(i < 32 && (f.buttons >> i) & 1u);
-        case LSO_PBTN:    return sw(i < 16 && (f.pio_btn >> i) & 1u);
+        case LSO_PBTN:    return sw(i < LINK_PANEL_BTNS && (f.pio_btn >> i) & 1u);
         case LSO_VIRT:    return sw(i < 16 && (home_virt_mask() >> i) & 1u);
         case LSO_LOGIC:   return sw(i < 16 && (f.ls_state >> i) & 1u);
         default:          return 0;

@@ -36,6 +36,10 @@
 // A panel I/O 7 helye (AppConfig.pio[]): az első három digitális, a 4..7. analóg is (itt ADC1). -1 = ezen a lapon nincs
 // ilyen láb. A helyek száma és sorrendje azonos a P4-ével, így a beállításfájlok csereszabatosak.
 #define BOARD_PANEL_GPIO  { -1, -1, -1, 6, 7, 9, -1 }
+#define BOARD_PANEL_TITLE "Board pins"
+#define BOARD_PANEL_EITHER "IO6, IO7, IO9"  // ezek lehetnek gombok és potméterek is
+#define BOARD_ADS_TITLE   "ADS1115 (I2C: SDA IO4 / SCL IO8)"
+#define BOARD_IOX_WIRE    "GP0 to IO16"     // az RP2040-bővítő jelvezetéke
 #define BOARD_USB_SERIAL  "ANYTX-S3"        // a USB-joystick sorozatszáma
 #define BOARD_USB_PORT    "the USB-C port"
 #define BOARD_USB_SHARED  1                 // egyetlen USB-C: vezérlő VAGY PC (napló, feltöltés, joystick)

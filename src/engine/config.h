@@ -169,12 +169,18 @@ static const int8_t PANEL_IO_GPIO[PANEL_IO_PINS] = BOARD_PANEL_GPIO;
 // A 7 láb után az I2C-re (JP1 SDA/SCL) kötött ADS1115 négy bemenete jön (A0..A3), csak potméterként:
 // a "hely" (slot) 0..6 = JP1-láb, 7..10 = ADS A0..A3. A PAXIS forrás indexe a hely, a PBTN-é csak 0..6.
 #define PANEL_ADS_CH  4
-#define PANEL_SLOTS   (PANEL_IO_PINS + PANEL_ADS_CH)
+// Végül az RP2040 I/O-bővítő (shared/iox.h): négy potmétere a 11..14. hely, 14 gombja a PBTN 7..20. indexe (GP2..GP15).
+#define PANEL_IOX_CH  4
+#define PANEL_IOX_BTN 14
+#define PANEL_IOX0    (PANEL_IO_PINS + PANEL_ADS_CH)          // a bővítő első potméterének helye
+#define PANEL_SLOTS   (PANEL_IOX0 + PANEL_IOX_CH)
+#define PANEL_BTNS    (PANEL_IO_PINS + PANEL_IOX_BTN)          // PBTN: 0..6 a lap lábai, 7..20 a bővítő gombjai
 #define ADS_RAW_MAX   32767     // ADS1115 egyvégű mérés, ±4,096 V tartomány: 3,3 V ~ 26400
-static inline bool panelSlotIsAds(uint8_t slot) { return slot >= PANEL_IO_PINS && slot < PANEL_SLOTS; }
+static inline bool panelSlotIsAds(uint8_t slot) { return slot >= PANEL_IO_PINS && slot < PANEL_IOX0; }
+static inline bool panelSlotIsIox(uint8_t slot) { return slot >= PANEL_IOX0 && slot < PANEL_SLOTS; }
 static inline bool panelPinAnalog(uint8_t slot) { return slot >= 3 && slot < PANEL_SLOTS; }
 static inline bool panelSlotCanButton(uint8_t slot) { return slot < PANEL_IO_PINS; }
-static inline int32_t panelRawMax(uint8_t slot) { return panelSlotIsAds(slot) ? ADS_RAW_MAX : 4095; }
+static inline int32_t panelRawMax(uint8_t slot) { return slot >= PANEL_IO_PINS ? ADS_RAW_MAX : 4095; }
 enum class PanelFunc : uint8_t { OFF = 0, BUTTON, AXIS };
 struct PanelPinCfg {
     PanelFunc func     = PanelFunc::OFF;
@@ -186,18 +192,20 @@ struct PanelPinCfg {
 };
 // Az ADS1115 csatornái: ugyanaz a szerkezet, 16 bites nyers tartománnyal (0..32767)
 struct AdsPinCfg : PanelPinCfg { AdsPinCfg() { min = 200; center = 13200; max = 26200; } };
+struct IoxPinCfg : PanelPinCfg { IoxPinCfg() { min = 800; center = 16380; max = 31960; } };      // a bővítő potméterei: 0..32760
 static inline void panelDefaultCal(PanelPinCfg& p, uint8_t slot) {
+    if (panelSlotIsIox(slot)) { p.min = 800; p.center = 16380; p.max = 31960; return; }
     if (panelSlotIsAds(slot)) { p.min = 200; p.center = 13200; p.max = 26200; } else { p.min = 100; p.center = 2048; p.max = 3995; }
 }
 
 static inline bool trimCodeValid(uint8_t b) {
     return b == TRIM_BTN_NONE || b < 32 || (b >= TRIM_BTN_VIRT0 && b < TRIM_BTN_VIRT0 + MAX_VIRT_BUTTONS) ||
-           (b >= TRIM_BTN_PANEL0 && b < TRIM_BTN_PANEL0 + PANEL_IO_PINS);
+           (b >= TRIM_BTN_PANEL0 && b < TRIM_BTN_PANEL0 + PANEL_BTNS);
 }
-// PAXIS: a 11 hely bármelyike (JP1-láb vagy ADS-csatorna); PBTN: csak a 7 JP1-láb
+// PAXIS: bármelyik hely (láb, ADS-csatorna, bővítő); PBTN: a 7 láb és a bővítő 14 gombja
 static inline bool panelSrcIndexOk(SourceType t, uint8_t index) {
     if (t == SourceType::PAXIS) return index < PANEL_SLOTS;
-    if (t == SourceType::PBTN)  return index < PANEL_IO_PINS;
+    if (t == SourceType::PBTN)  return index < PANEL_BTNS;
     return true;
 }
 
@@ -572,6 +580,10 @@ struct AppConfig {
     // Kié a USB-port (UsbPort). Csak induláskor vált; a USB joystick kimenet, a safe mode és a BOOT gomb felülírja. Hozzáfűzve.
     uint8_t     usb_port = (uint8_t)UsbPort::HOST;
 
+    // Az RP2040 I/O-bővítő négy potmétere (GP26..GP29). A gombjait nem kell beállítani. Hozzáfűzve; az igazítás miatt a régi,
+    // rövidebb fájl végi kitöltő bájtok nem lóghatnak bele.
+    alignas(4) IoxPinCfg iox[PANEL_IOX_CH];
+
 };
 // ── bool-mezők a fájlból ─────────────────────────────────────────────────────
 // A beállítás- és profilfájlok nyers bájtként (memcpy) töltődnek be. Ha egy bool helyén 0/1-től eltérő bájt áll
@@ -626,8 +638,8 @@ static inline OutputMode effectiveOut(const AppConfig& c) {
     return (c.md.profile_out >= 1 && c.md.profile_out <= 3) ? (OutputMode)(c.md.profile_out - 1) : c.out_mode;
 }
 // A panel egy "helyének" beállítása (0..6 JP1-láb, 7..10 ADS A0..A3)
-static inline PanelPinCfg&       panelSlotCfg(AppConfig& c, uint8_t s)       { return s < PANEL_IO_PINS ? c.pio[s] : c.ads[s - PANEL_IO_PINS]; }
-static inline const PanelPinCfg& panelSlotCfg(const AppConfig& c, uint8_t s) { return s < PANEL_IO_PINS ? c.pio[s] : c.ads[s - PANEL_IO_PINS]; }
+static inline PanelPinCfg&       panelSlotCfg(AppConfig& c, uint8_t s)       { if (s < PANEL_IO_PINS) return c.pio[s]; if (s < PANEL_IOX0) return c.ads[s - PANEL_IO_PINS]; return c.iox[s - PANEL_IOX0]; }
+static inline const PanelPinCfg& panelSlotCfg(const AppConfig& c, uint8_t s) { return panelSlotCfg(const_cast<AppConfig&>(c), s); }
 
 // A kezdő modell. Beépített rádiónál a panel potjai (ha be vannak állítva), különben a virtuális tengelyek adják
 // a négy botot. USB-kontrollernél négy bot (Ail, Ele fordítva, Thr, Rud) a CH1-4-re és az első gomb élesítő

@@ -29,7 +29,7 @@ public:
         switch (t) {
             case LSO_AXIS:    if (!in || i >= in->num_axes) return false; *v = pct(in->axes[i]); return true;
             case LSO_VAXIS:   if (!in || i >= 8) return false; *v = pct(in->vaxes[i]); return true;
-            case LSO_PAXIS:   if (!in || !in->panel_on || i >= 11) return false; *v = pct(in->pax[i]); return true;
+            case LSO_PAXIS:   if (!in || !in->panel_on || i >= ls_op_count(LSO_PAXIS)) return false; *v = pct(in->pax[i]); return true;
             case LSO_CHANNEL: if (!x.chv || i >= 16) return false;
                               *v = ((int32_t)x.chv[i] - CRSF_CHANNEL_MID) * 200 / (CRSF_CHANNEL_MAX - CRSF_CHANNEL_MIN); return true;
             case LSO_TELEM:   return x.tm && telem_get(*x.tm, i, v);
@@ -45,7 +45,7 @@ public:
         switch (t) {
             case LSO_BUTTON: return in && i < in->num_buttons && ((in->buttons >> i) & 1u);
             case LSO_VIRT:   return in && i < 16 && ((in->virt >> i) & 1u);
-            case LSO_PBTN:   return in && in->panel_on && i < 7 && ((in->pbtn >> i) & 1u);
+            case LSO_PBTN:   return in && in->panel_on && i < ls_op_count(LSO_PBTN) && ((in->pbtn >> i) & 1u);
             case LSO_LOGIC:  return i < LS_MAX && ((_st >> i) & 1u);
             default: return false;
         }

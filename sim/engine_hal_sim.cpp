@@ -16,6 +16,7 @@
 #include "../src/engine/engine_main.h"
 #include "../src/engine/crsf.h"
 #include "sim_engine.h"
+#include "iox.h"
 
 uint32_t sim_ms = 0, sim_us_extra = 0;
 
@@ -140,9 +141,20 @@ private:
         }
     }
 };
-struct NoAux : AuxPort { void begin(uint32_t, AuxFormat) override {} void end() override {} int available() override { return 0; } int read() override { return -1; } };
+// AUX: csak az RP2040 I/O-bővítő formátumában van a végén valami: 5 ms-onként egy valódi keret (sim_iox_*)
+bool g_iox_here = false; IoxState g_iox;
+struct SimAux : AuxPort {
+    bool on = false; uint32_t last = 0; std::deque<uint8_t> q;
+    void begin(uint32_t, AuxFormat f) override { on = f == AuxFormat::IOX_8N1; q.clear(); }
+    void end() override { on = false; q.clear(); }
+    int available() override {
+        if (on && g_iox_here && sim_ms - last >= 5) { last = sim_ms; g_iox.seq++; g_iox.fw = IOX_FW; uint8_t f[IOX_FRAME_LEN]; size_t n = iox_encode(g_iox, f); q.insert(q.end(), f, f + n); }
+        return (int)q.size();
+    }
+    int read() override { if (q.empty()) return -1; uint8_t b = q.front(); q.pop_front(); return b; }
+};
 
-SimCrsfPort g_port; NoAux g_aux;
+SimCrsfPort g_port; SimAux g_aux;
 uint32_t g_noinit[4];
 uint32_t g_beat = 0;
 std::string g_root;
@@ -169,6 +181,9 @@ int hal_pio_read(int gpio, uint8_t func) {
     if (gpio < 0 || gpio >= 64 || func == 0 || g_sim_pio_func[gpio] != func) return -1;
     return g_sim_pio[gpio];
 }
+void sim_iox_present(bool on) { g_iox_here = on; }
+void sim_iox_button(int gp, bool down) { uint16_t b = (uint16_t)(1u << (gp - IOX_BTN_GPIO0)); if (down) g_iox.buttons |= b; else g_iox.buttons &= (uint16_t)~b; }
+void sim_iox_pot(int gp, int v) { g_iox.adc[gp - IOX_ADC_GPIO0] = (uint16_t)v; }
 // ADS1115: a teszt dönti el, van-e a buszon (sim_ads_present) és mit mér (sim_ads_set)
 static int g_sim_ads[4] = { 13200, 13200, 13200, 13200 }; static uint8_t g_sim_ads_mask = 0, g_sim_ads_at = 0x48; static bool g_sim_ads_here = true;
 void sim_ads_set(int ch, int v) { if (ch >= 0 && ch < 4) g_sim_ads[ch] = v; }

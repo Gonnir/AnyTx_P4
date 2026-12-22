@@ -62,6 +62,7 @@ void InputManager::begin(DeviceMode mode) {
             _aux = nullptr;
             break;
     }
+    _iox.begin(_aux ? nullptr : &port);              // a szabad AUX-UART-on az RP2040 I/O-bővítőt várjuk
 }
 
 // ─── CALIBRATION ─────────────────────────────────────────────────────────────
@@ -230,6 +231,7 @@ void InputManager::processUSB() {
 
 // ─── POLL AUX (Core0) ────────────────────────────────────────────────────────
 void InputManager::pollAux() {
+    _iox.poll(millis());
     if (_aux) {
         // Bound the work done per call so a noisy line can never monopolise
         // the loop and trip the watchdog.
@@ -600,73 +602,59 @@ void InputManager::edges(uint32_t nb) {
 }
 
 // ─── TRIM BUTTONS ────────────────────────────────────────────────────────────
-// A trim button code is either a device button (0..31) or a virtual button
-// (TRIM_BTN_VIRT0 + 0..15). Both live in one 64-bit mask: device bits 0..31,
-// virtual bits 32..39, so the repeat logic below treats them the same way.
-static int trimBit(uint8_t code, uint8_t num_buttons) {
-    if (code < MAX_INPUT_BUTTONS) return code < num_buttons ? code : -1;
-    if (code >= TRIM_BTN_VIRT0 && code < TRIM_BTN_VIRT0 + MAX_VIRT_BUTTONS) return MAX_INPUT_BUTTONS + (code - TRIM_BTN_VIRT0);
-    if (code >= TRIM_BTN_PANEL0 && code < TRIM_BTN_PANEL0 + PANEL_IO_PINS) return MAX_INPUT_BUTTONS + MAX_VIRT_BUTTONS + (code - TRIM_BTN_PANEL0);
-    return -1;
+// A trim button code is a device button (0..31), a virtual button (TRIM_BTN_VIRT0 + 0..15) or a panel / expander
+// button (TRIM_BTN_PANEL0 + 0..20).
+static bool trimPressed(uint8_t code, const InputState& in) {
+    if (code < MAX_INPUT_BUTTONS) return (in.buttons >> code) & 1u;
+    if (code >= TRIM_BTN_VIRT0 && code < TRIM_BTN_VIRT0 + MAX_VIRT_BUTTONS) return (in.virt >> (code - TRIM_BTN_VIRT0)) & 1u;
+    if (code >= TRIM_BTN_PANEL0 && code < TRIM_BTN_PANEL0 + PANEL_BTNS) return in.panel_on && ((in.pbtn >> (code - TRIM_BTN_PANEL0)) & 1u);
+    return false;
 }
 
 uint8_t ChannelMixer::applyTrimButtons(WireTrims& tr, const WireTrimBtns& btn, const InputState& in) {
-    // Device buttons count only with a live input (a button still held when the
-    // controller comes back must not read as a fresh press). The virtual buttons
-    // on the screen work regardless.
-    uint64_t state = ((uint64_t)in.virt << MAX_INPUT_BUTTONS) | in.buttons;
-    if (in.panel_on) state |= (uint64_t)in.pbtn << (MAX_INPUT_BUTTONS + MAX_VIRT_BUTTONS);
-    _trim_prev = in.buttons;
-
     // A press is one step; holding repeats like EdgeTX's trim keys: first
     // repeat after 400 ms, then every 100 ms, every 50 ms after ten repeats.
     // Centre is a detent: whenever a step reaches or crosses 0 (landing on it
     // exactly or jumping over it), the trim stops at exactly 0 and a held
     // button waits TRIM_CENTER_PAUSE_MS before it moves on - then slowly again
     // (100 ms steps), so a held virtual button does not run past the centre.
-    const uint32_t now     = millis();
-    uint64_t       rising  = state & ~_trim_prev64;
-    uint64_t       held    = state & _trim_prev64;
-    _trim_prev64 = state;
-    uint64_t fire = rising;
-    for (uint8_t b = 0; b < TRIM_BITS; b++) {
-        uint64_t bit = (uint64_t)1 << b;
-        if (rising & bit) { _trim_next[b] = now + 400; _trim_reps[b] = 0; }
-        else if ((held & bit) && (int32_t)(now - _trim_next[b]) >= 0) {
-            fire |= bit;
-            _trim_next[b] = now + (_trim_reps[b] >= 10 ? 50 : 100);
-            if (_trim_reps[b] < 255) _trim_reps[b]++;
+    const uint32_t now = millis();
+    // Is this assignment due for a step? Device buttons only act with a live input (a button still held when the
+    // controller comes back must not read as a fresh press); the virtual and panel ones always.
+    auto due = [&](TrimKey& k, uint8_t code) -> bool {
+        const bool down = trimPressed(code, in);
+        bool f = false;
+        if (k.code != code) k.code = code;                     // reassigned while held: not a fresh press
+        else if (down && !k.held) { f = true; k.next = now + 400; k.reps = 0; }
+        else if (down && (int32_t)(now - k.next) >= 0) {
+            f = true;
+            k.next = now + (k.reps >= 10 ? 50 : 100);
+            if (k.reps < 255) k.reps++;
         }
-    }
-    if (!in.connected) fire &= ~(uint64_t)0xFFFFFFFFu;   // device buttons only act with a live input (virtual / panel ones always)
-    if (!fire) return 0;
+        k.held = down;
+        return f && (code >= MAX_INPUT_BUTTONS || (in.connected && code < in.num_buttons));
+    };
 
     uint8_t changed = 0;
-    uint64_t pause = 0;                                 // buttons that just hit the centre
     int16_t step = (tr.step ? tr.step : 1);
     for (uint8_t i = 0; i < TRIM_MAX; i++) {
-        int16_t t    = tr.v[i];
-        int     bu   = trimBit(btn.up[i], in.num_buttons);
-        int     bd   = trimBit(btn.dn[i], in.num_buttons);
-        bool    fu   = bu >= 0 && (fire & ((uint64_t)1 << bu));
-        bool    fd   = bd >= 0 && (fire & ((uint64_t)1 << bd));
-
-        int16_t before = t;
+        TrimKey& ku = _tkey[i]; TrimKey& kd = _tkey[TRIM_MAX + i];
+        const bool fu = due(ku, btn.up[i]), fd = due(kd, btn.dn[i]);
+        if (!fu && !fd) continue;
+        int16_t t = tr.v[i], before = t;
         if (fu) t += step;
         if (fd) t -= step;
 
         // Centre detent: reached or crossed -> exactly 0, and the button that moved it pauses.
         if (before != 0 && (t == 0 || (before < 0) != (t < 0))) {
             t = 0;
-            if (fu) pause |= (uint64_t)1 << bu;
-            if (fd) pause |= (uint64_t)1 << bd;
+            if (fu) { ku.next = now + TRIM_CENTER_PAUSE_MS; ku.reps = 0; }
+            if (fd) { kd.next = now + TRIM_CENTER_PAUSE_MS; kd.reps = 0; }
         }
 
         t = constrain(t, -100, 100);
         if (t != tr.v[i]) { tr.v[i] = (int8_t)t; changed |= (uint8_t)(1u << i); }
     }
-    for (uint8_t b = 0; b < TRIM_BITS; b++)
-        if (pause & ((uint64_t)1 << b)) { _trim_next[b] = now + TRIM_CENTER_PAUSE_MS; _trim_reps[b] = 0; }
     return changed;
 }
 
@@ -676,7 +664,7 @@ static bool mixSwitch(uint8_t t, uint8_t i, const InputState& in) {
     switch (t) {
         case LSO_BUTTON: return i < in.num_buttons && ((in.buttons >> i) & 1u);
         case LSO_VIRT:   return i < MAX_VIRT_BUTTONS && ((in.virt >> i) & 1u);
-        case LSO_PBTN:   return in.panel_on && i < PANEL_IO_PINS && ((in.pbtn >> i) & 1u);
+        case LSO_PBTN:   return in.panel_on && i < PANEL_BTNS && ((in.pbtn >> i) & 1u);
         case LSO_LOGIC:  return i < LS_MAX && ((in.logic >> i) & 1u);
         default:         return false;
     }
@@ -691,7 +679,8 @@ void ChannelMixer::mix(const ModelData& md, const InputState& in, uint16_t out[C
     // that never asserts the flag - mix normally instead of pinning every
     // channel to its failsafe value, which looks like a dead board.
     if (in.connected) _seen_link = true;
-    _fs = _seen_link && ((!in.connected) || in.failsafe);
+    // iox_lost: the model needs the RP2040 expander and it is not answering.
+    _fs = (_seen_link && (!in.connected || in.failsafe)) || in.iox_lost;
 
     if (_fs) {
         for (int i = 0; i < CRSF_NUM_CHANNELS; i++) {

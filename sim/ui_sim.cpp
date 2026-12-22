@@ -104,6 +104,7 @@ static void press(int x, int y) { g_touch.x = x; g_touch.y = y; g_touch.down = t
 static void release() { g_touch.down = false; }
 static void tap(int x, int y, int hold = 90) { press(x, y); step(hold); release(); step(80); }
 static int pgpio(int slot) { static const int8_t G[] = BOARD_PANEL_GPIO; return G[slot]; }      // a panel egy helyének lába; -1: ezen a lapon nincs
+static const char* pin_t(int slot, const char* what) { static char b[4][32]; static int k = 0; k = (k + 1) & 3; snprintf(b[k], sizeof b[0], "IO%d %s", pgpio(slot), what); return b[k]; }
 static bool has_pin(int slot) { return pgpio(slot) >= 0; }
 constexpr int BXPAD = HOME_UNIT_PX < 64 ? 5 : 8, BXW = 227 - 2 * BXPAD, BXH = home_units_px(2) - 2 * BXPAD;   // a képes widget doboza
 static void tap_obj(lv_obj_t* o) { lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF); step(30); int x, y; center(o, &x, &y); tap(x, y); }
@@ -555,13 +556,14 @@ int main(int argc, char** argv) {
         ui::goto_tab(ui::TAB_SYSTEM); step(100);
         CHECK(ui::dbg_pio_button()); tap_obj(ui::dbg_pio_button()); step(300);
         CHECK(ui::pio_is_open());
-        choose("IO49 function", 2); step(300);                    // IO49 potméter
-        choose("IO28 function", 1); step(300);                    // IO28 gomb (GND-re)
-        choose("IO29 function", 1); step(300);                    // IO29 gomb (trimhez)
-        CHECK(model.pio[3].func == PF_AXIS && model.pio[0].func == PF_BUTTON && model.pio[1].func == PF_BUTTON);
+        choose(pin_t(3, "function"), 2); step(300);                    // IO49 potméter
+        if (has_pin(0)) choose(pin_t(0, "function"), 1); step(300);                    // IO28 gomb (GND-re)
+        if (has_pin(1)) choose(pin_t(1, "function"), 1); step(300);                    // IO29 gomb (trimhez)
+        CHECK(model.pio[3].func == PF_AXIS); CHECK(!has_pin(0) || (model.pio[0].func == PF_BUTTON && model.pio[1].func == PF_BUTTON));
+        CHECK((ui::pio_dbg_live(0) != nullptr) == has_pin(0));       // a nem létező láb nem látszik
         sim_pio_set(pgpio(3), 3000); sim_pio_set(pgpio(0), 1); sim_pio_set(pgpio(1), 1); step(300);
-        printf("    live IO49: '%s', IO28: '%s'\n", lv_label_get_text(ui::pio_dbg_live(3)), lv_label_get_text(ui::pio_dbg_live(0)));
-        CHECK(model.fast.pio_raw[3] == 3000); CHECK(strstr(lv_label_get_text(ui::pio_dbg_live(0)), "released") != nullptr);
+        printf("    live IO49: '%s', IO28: '%s'\n", lv_label_get_text(ui::pio_dbg_live(3)), has_pin(0) ? lv_label_get_text(ui::pio_dbg_live(0)) : "-");
+        CHECK(model.fast.pio_raw[3] == 3000); CHECK(!has_pin(0) || strstr(lv_label_get_text(ui::pio_dbg_live(0)), "released") != nullptr);
         snap("45_pio_main");
         // IO49 kalibrálása: végállások 300 / 3800, közép 2050
         { lv_obj_t* e = ui::pio_dbg_btn("edit", 3); CHECK(e); if (e) tap_obj(e); step(300); }
@@ -584,7 +586,9 @@ int main(int argc, char** argv) {
         tap_obj(ui::mixes_dbg_back()); step(200); tap_obj(ui::mixes_dbg_back()); step(200);
         ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(7)); step(300);
         tap_obj(ui::dbg_edit_btn(6)); step(400); if (ui::mixes_dbg_add()) tap_obj(ui::mixes_dbg_add()); step(400);
-        choose_src("Mix source", LSO_PBTN, 0); step(300);
+        if (has_pin(0)) choose_src("Mix source", LSO_PBTN, 0);        // a nem létező láb nincs a listában: ott egy P4-en mentett modell sorát utánozzuk
+        else { int k = mix_to(7); CHECK(k >= 0); if (k >= 0) { WireMixLine ml = model.mixl[k]; ml.src_type = LSO_PBTN; ml.src_idx = 0; cl->setMixLine((uint8_t)k, ml); } }
+        step(300);
         tap_obj(ui::mixes_dbg_back()); step(200); tap_obj(ui::mixes_dbg_back()); step(200);
         { int a = mix_to(6), b = mix_to(7); CHECK(a >= 0 && b >= 0);
           if (a >= 0 && b >= 0) { CHECK(model.mixl[a].src_type == LSO_PAXIS && model.mixl[a].src_idx == 3);
@@ -608,7 +612,7 @@ int main(int argc, char** argv) {
         tap_obj(ui::controls_dbg_trim(0)); step(300);
         { lv_obj_t* it = ui::choice_dbg_item(2); CHECK(it); if (it) tap_obj(it); step(400); }
         { lv_obj_t* it = ui::choice_dbg_item(LINK_MAX_VIRT + 1); CHECK(it); if (it) { lv_obj_scroll_to_view_recursive(it, LV_ANIM_OFF); step(30); tap_obj(it); } step(400); }
-        CHECK(model.tbtn.up[0] == LINK_TRIM_PANEL0 + 1);
+        CHECK(model.tbtn.up[0] == LINK_TRIM_PANEL0 + (has_pin(1) ? 1 : 4));       // a lista második létező lába
         snap("48b_controls");
         int t0 = model.trims.v[0]; sim_pio_set(pgpio(1), 0); step(100); sim_pio_set(pgpio(1), 1); step(400);
         printf("    T1 with panel IO29: %d -> %d\n", t0, model.trims.v[0]); CHECK(!has_pin(1) || model.trims.v[0] == t0 + model.trims.step);
@@ -705,8 +709,81 @@ int main(int argc, char** argv) {
         say("LIVE 1\n"); sink.got.clear(); step(400);
         size_t lp = sink.got.find("LP "); CHECK(lp != std::string::npos);
         if (lp != std::string::npos) { std::string l = sink.got.substr(lp, sink.got.find('\n', lp) - lp); printf("    %s\n", l.c_str());
-            int commas = 0; for (char ch : l) commas += ch == ','; CHECK(commas == 12); CHECK(l.substr(l.rfind(',') + 1) == "72"); }
+            int commas = 0; for (char ch : l) commas += ch == ','; CHECK(commas == 17); CHECK(l.find(",72,1") != std::string::npos); }
         say("LIVE 0\n"); say("BYE\n"); cl->setTunnelSink(nullptr);
+        ui::goto_tab(ui::TAB_HOME); step(300);
+    }
+
+    if (full) {
+        printf("[19b] RP2040 I/O expander: status, buttons, pot calibration, channel / trim / teach, lost cable -> failsafe\n");
+        const WireTrimBtns tb0 = model.tbtn; const WireTrims tr0 = model.trims;
+        sim_iox_present(false); step(400);
+        ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_pio_button()); step(300); CHECK(ui::pio_is_open());
+        auto state = [&] { return lv_label_get_text(ui::pio_dbg_iox_state()); };
+        printf("    no expander: '%s'\n", state()); CHECK(model.fast.iox == 1 && strstr(state(), "Not found"));
+        sim_iox_present(true); sim_iox_pot(26, 20000); sim_iox_button(3, true); sim_iox_button(15, true); step(300);
+        choose("Exp GP26 function", 1); step(400);
+        printf("    connected: '%s', '%s', GP26 '%s'\n", state(), lv_label_get_text(ui::pio_dbg_iox_btns()), lv_label_get_text(ui::pio_dbg_live(11)));
+        CHECK(model.fast.iox == 2 && !strcmp(state(), "Connected") && model.fast.pio_raw[11] == 20000 && model.pio[11].func == PF_AXIS);
+        CHECK(!strcmp(lv_label_get_text(ui::pio_dbg_iox_btns()), "Pressed: GP3, GP15"));
+        lv_obj_scroll_to_view_recursive(ui::pio_dbg_live(11), LV_ANIM_OFF); step(50); snap("51b_pio_expander");
+        sim_iox_button(3, false); sim_iox_button(15, false);
+        { lv_obj_t* e = ui::pio_dbg_btn("edit", 11); CHECK(e); if (e) tap_obj(e); step(300); }
+        if (lv_obj_t* cb = ui::pio_dbg_btn("calstart", 0)) {
+            tap_obj(cb); step(100); for (int v : { 15000, 500, 9000, 32000, 20000 }) { sim_iox_pot(26, v); step(120); }
+            tap_obj(ui::pio_dbg_btn("calnext", 0)); step(100); sim_iox_pot(26, 16000); step(200); tap_obj(ui::pio_dbg_btn("calnext", 0)); step(400);
+        }
+        printf("    GP26 calibration: %d / %d / %d\n", model.pio[11].min, model.pio[11].center, model.pio[11].max);
+        CHECK(model.pio[11].min == 500 && model.pio[11].center == 16000 && model.pio[11].max == 32000);
+        tap_obj(ui::pio_dbg_back()); step(300); tap_obj(ui::pio_dbg_back()); step(300);
+        // CH12 = Exp GP26 (a menüből), CH13 = Exp GP15
+        ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(11)); step(300);
+        tap_obj(ui::dbg_edit_btn(6)); step(400); if (ui::mixes_dbg_add()) tap_obj(ui::mixes_dbg_add()); step(400);
+        choose_src("Mix source", LSO_PAXIS, 11); step(300);
+        tap_obj(ui::mixes_dbg_back()); step(200); tap_obj(ui::mixes_dbg_back()); step(200);
+        int ka = mix_to(11); CHECK(ka >= 0 && model.mixl[ka].src_type == LSO_PAXIS && model.mixl[ka].src_idx == 11);
+        int kb = free_mix(); cl->setMixLine((uint8_t)kb, WireMixLine{ 12, LSO_PBTN, 20, 100, 0, { CURVE_DIFF, 0 }, 0, 0, 0, MLTPX_ADD, 0, 0, 0, 0 }); step(300);
+        CHECK(model.prof.panel_io == 1);
+        sim_iox_pot(26, 32000); step(200); int hi = pct_of(model.fast.ch[11]); sim_iox_pot(26, 500); step(200); int lo = pct_of(model.fast.ch[11]);
+        int b0 = pct_of(model.fast.ch[12]); sim_iox_button(15, true); step(100); int b1 = pct_of(model.fast.ch[12]); sim_iox_button(15, false); step(100);
+        printf("    CH12 from GP26: %d%% .. %d%%, CH13 from GP15: %d%% -> %d%%\n", lo, hi, b0, b1); CHECK(hi >= 98 && lo <= -98 && b0 <= -98 && b1 >= 98);
+        // T2 fel = Exp GP2 (a képernyőgombok és a lap lábai után az első)
+        ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_controls_button()); step(400); tap_obj(ui::controls_dbg_trim(1)); step(300);
+        { lv_obj_t* it = ui::choice_dbg_item(2); CHECK(it); if (it) tap_obj(it); step(400); }
+        { lv_obj_t* it = ui::choice_dbg_item(LINK_MAX_VIRT + ui::pio_src_pos(false, 7)); CHECK(it); if (it) { lv_obj_scroll_to_view_recursive(it, LV_ANIM_OFF); step(30); snap("51c_trim_expander"); tap_obj(it); } step(400); }
+        CHECK(model.tbtn.up[1] == LINK_TRIM_PANEL0 + 7);
+        int t0 = model.trims.v[1]; sim_iox_button(2, true); step(100); sim_iox_button(2, false); step(400);
+        printf("    T2 with GP2: %d -> %d\n", t0, model.trims.v[1]); CHECK(model.trims.v[1] == t0 + model.trims.step);
+        // a betanító varázsló felismeri
+        tap_obj(ui::controls_dbg_teach()); step(300); sim_iox_button(5, true); step(200); sim_iox_button(5, false); step(300);
+        CHECK(ui::controls_dbg_step() == 2 && ui::textkb_is_open());
+        { lv_obj_t* clr = ui::textkb_dbg_key("CLR"); if (clr) tap_obj(clr); } kb_type("horn"); { lv_obj_t* ok = ui::textkb_dbg_key("OK"); if (ok) tap_obj(ok); } step(400);
+        if (ui::dialog_is_open()) { tap_obj(ui::dbg_dialog_cancel()); step(400); }
+        int ci = -1; for (int i = 0; i < CTL_MAX; i++) if (model.ctl[i].type == LSO_PBTN && model.ctl[i].idx == 10) ci = i;
+        printf("    taught GP5: control %d '%.10s'\n", ci, ci >= 0 ? model.ctl[ci].name : ""); CHECK(ci >= 0 && !strncmp(model.ctl[ci].name, "horn", 4));
+        tap_obj(ui::controls_dbg_back()); step(300);
+        // kihúzott kábel: 250 ms-ig tart, aztán failsafe (a tartott csatorna nem ugrik középre), visszadugva helyreáll
+        const WireOutput o0 = model.out[11]; { WireOutput o = o0; o.fs_mode = 0; cl->setOutput(11, o); }
+        sim_iox_pot(26, 32000); step(300); int before = pct_of(model.fast.ch[11]);
+        CHECK(!model.flag(LF_FAILSAFE)); sim_iox_present(false); step(150); CHECK(!model.flag(LF_FAILSAFE));
+        step(800); int held = pct_of(model.fast.ch[11]); printf("    cable out: failsafe %d, CH12 %d%% (was %d%%)\n", model.flag(LF_FAILSAFE), held, before);
+        CHECK(model.flag(LF_FAILSAFE) && held == before && model.fast.iox == 1);
+        { WireOutput o = o0; o.fs_mode = 1; o.fs_value = -100; cl->setOutput(11, o); } step(400); CHECK(pct_of(model.fast.ch[11]) <= -98);
+        sim_iox_present(true); sim_iox_pot(26, 16000); step(800); CHECK(!model.flag(LF_FAILSAFE) && abs(pct_of(model.fast.ch[11])) <= 2);
+        // ha a modell nem használja, a hiánya nem hiba
+        cl->setMixLine((uint8_t)ka, WireMixLine{}); cl->setMixLine((uint8_t)kb, WireMixLine{}); step(300);
+        sim_iox_present(false); step(800); CHECK(!model.flag(LF_FAILSAFE)); sim_iox_present(true); step(100);
+        // webes szerkesztő
+        struct Sink : TunnelSink { std::string got; void onTunnel(const uint8_t* d, uint8_t n) override { got.append((const char*)d, n); } } sink; cl->setTunnelSink(&sink);
+        auto say = [&](const char* t) { cl->tunnelSend((const uint8_t*)t, strlen(t)); step(400); };
+        say("HELLO\n"); sink.got.clear(); say("GET\n"); step(300);
+        CHECK(sink.got.find("pin.11=26,2,0,500,16000,32000,0,3") != std::string::npos && sink.got.find("pin.14=29,0,0,800,16380,31960,0,3") != std::string::npos);
+        sim_iox_button(15, true); step(50); sink.got.clear(); say("LIVE 1\n");
+        CHECK(sink.got.find(",1048576,") != std::string::npos);                        // LP: a 20. gomb
+        say("LIVE 0\n"); say("BYE\n"); cl->setTunnelSink(nullptr); sim_iox_button(15, false);
+        // vissza
+        cl->setOutput(11, o0); if (ci >= 0) cl->setControl((uint8_t)ci, WireControl{}); cl->setTrimBtns(tb0); cl->setTrims(tr0);
+        { WirePanelPin w = model.pio[11]; w.func = PF_OFF; cl->setPanelPin(11, w); } sim_iox_present(false); step(500);
         ui::goto_tab(ui::TAB_HOME); step(300);
     }
 

@@ -17,13 +17,19 @@ void pio_refresh();                      // a konfiguráció változott
 
 const char* pio_pin_name(int slot);      // "IO49"
 const char* pio_src_label(int slot, bool axis, char* b, size_t n);   // "IO49 pot" / "IO28 button"
-const char* const* pio_opts();           // 11 elem: "IO28 (button)" ... "ADS A3 (pot)"; gombhoz csak az első 7
+// A választókban csak a lapon létező források szerepelnek: pozíció a listában <-> a forrás indexe (axis: SRC_PAXIS, különben SRC_PBTN)
+bool pio_src_here(bool axis, int idx);
+int  pio_src_at(bool axis, int pos);     // -1: nincs több
+int  pio_src_pos(bool axis, int idx);    // -1: ezen a lapon nincs
+const char* const* pio_opts(int* n);     // a gombok: "IO28  (button)", "Exp GP2  (button)"...
 
 lv_obj_t* pio_dbg_list();
 lv_obj_t* pio_dbg_back();
 lv_obj_t* pio_dbg_btn(const char* what, int i);   // "edit" (láb i), "use", "calstart", "calnext", "calreset"
 lv_obj_t* pio_dbg_live(int i);                    // a láb élő értékének címkéje (főnézet)
 lv_obj_t* pio_dbg_ads_state();
+lv_obj_t* pio_dbg_iox_state();
+lv_obj_t* pio_dbg_iox_btns();
 lv_obj_t* pio_dbg_title();                    // az ADS1115 állapotsora
 
 } // namespace ui

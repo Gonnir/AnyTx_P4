@@ -39,8 +39,8 @@ InputManager      g_input;
 ChannelMixer      g_mixer;
 PanelIO           g_pio;            // a JP1-re közvetlenül kötött gombok / potméterek
 static int16_t    g_pio_raw[PANEL_SLOTS] = {};     // a Companion LIVE folyamához
-static uint16_t   g_pio_btn = 0;
-static uint8_t    g_pio_ads = 0;
+static uint32_t   g_pio_btn = 0;
+static uint8_t    g_pio_ads = 0, g_pio_iox = 0;
 Engine            g_engine;       // timerek, Special Functions, hangesemények, profilok
 LinkServer        g_link;         // a kezelőfelület kapcsolata (egyben a hangkimenet is)
 HIDReportMap      g_hid_map;
@@ -130,7 +130,7 @@ void engine_setup(LinkIO* ui_link) {
     g_link.begin(ui_link, &g_platform, &g_cfg, &g_crsf, &g_input, &g_mixer, &g_engine, &g_diag, boot_id);
     g_link.queueStartup(g_cfg.cfg.sound.event_track[SE_STARTUP], millis());   // a UI csatlakozásakor szólal meg
     g_companion_wifi.begin(&g_comp_tunnel_io, &g_cfg, &g_library, &g_crsf, &g_engine, &g_link, g_ch, false, companionChanged);
-    g_companion_wifi.setPanelLive(g_pio_raw, &g_pio_btn, &g_pio_ads);
+    g_companion_wifi.setPanelLive(g_pio_raw, &g_pio_btn, &g_pio_ads, &g_pio_iox);
 
     // Az utoljára használt profil betöltése (flash-írás és Model ID küldése nélkül; a modul később kerül elő).
     // A kimenet előtt: a profil dönti el, melyik kimenet induljon (CRSF / PPM / USB joystick).
@@ -155,7 +155,7 @@ void engine_setup(LinkIO* ui_link) {
         // AnyTxCompanion: ha az ELRS modul helyett USB-soros adapter van a CRSF lábakon, a weboldal "HELLO"-ja átveszi az UART-ot.
         static SerialCompIO io(&port); g_comp_serial_io = &io;
         g_companion.begin(g_comp_serial_io, &g_cfg, &g_library, &g_crsf, &g_engine, &g_link, g_ch, true, companionChanged);
-        g_companion.setPanelLive(g_pio_raw, &g_pio_btn, &g_pio_ads);
+        g_companion.setPanelLive(g_pio_raw, &g_pio_btn, &g_pio_ads, &g_pio_iox);
     } else if (g_run_out == OutputMode::USB_JOY) {
         if (!usb_plain) hal_joy_begin();                               // a nagysebességű USB-C port HID joystick lesz (a USB host nem indul)
     } else {
@@ -203,6 +203,14 @@ static bool usbAlive() {
     return true;
 }
 
+// Van-e a modellben olyan bemenet vagy keverősor, amelynek a forrása az RP2040 I/O-bővítő?
+static bool usesExpander(const ModelData& md) {
+    auto ext = [](uint8_t t, uint8_t i) { return (t == LSO_PAXIS && i >= PANEL_IOX0) || (t == LSO_PBTN && i >= PANEL_IO_PINS); };
+    for (const auto& e : md.expo) if (ext(e.src_type, e.src_idx) || (e.src_type != LSO_NONE && ext(e.sw_type, e.sw_idx))) return true;
+    for (const auto& m : md.mixl) if (ext(m.src_type, m.src_idx) || (m.src_type != LSO_NONE && ext(m.sw_type, m.sw_idx))) return true;
+    return false;
+}
+
 void engine_loop() {
     if (usbAlive()) hal_wdt_feed();
     g_diag.core1_beat = usbh_heartbeat();
@@ -228,15 +236,22 @@ void engine_loop() {
 
     // A panelre közvetlenül kötött gombok / tengelyek (a lábak funkciója globális, a használatuk profilonként)
     g_pio.configure(g_cfg.cfg);
-    g_pio.sample(millis());
+    g_pio.sample(millis(), g_input.iox());
     in.panel_on = g_cfg.cfg.rd.panel_io_on;
     in.pbtn_live = g_pio.buttons();
     in.ads_addr = hal_ads_addr(); g_pio_ads = in.ads_addr;
     for (uint8_t i = 0; i < PANEL_SLOTS; i++) {
         in.praw[i] = g_pio.raw(i); in.pval[i] = g_pio.value(i); g_pio_raw[i] = in.praw[i];
         in.pax[i] = in.panel_on ? g_pio.value(i) : 0;
-        in.ptoggles[i] = in.panel_on && g_pio.toggle(i);
     }
+    for (uint8_t i = 0; i < PANEL_BTNS; i++) in.ptoggles[i] = in.panel_on && g_pio.toggle(i);
+    in.iox = g_pio_iox = g_input.iox().status();
+    // Ha a modell a bővítőt használja, de az nem válaszol, a csatornák failsafe-be mennek (egy középre ugró gáz-poti félgázt adna).
+    // Hosszabb kiesés után a gázellenőrzés újra él, mint egy újra bedugott vezérlőnél.
+    static uint32_t iox_lost_at = 0;
+    in.iox_lost = in.iox == IOX_SEARCHING && in.panel_on && usesExpander(g_cfg.cfg.md);
+    if (in.iox_lost) { in.failsafe = true; if (!iox_lost_at) iox_lost_at = millis() | 1; if (millis() - iox_lost_at > 3000) g_thr_ok = !g_cfg.cfg.thr_check; }
+    else iox_lost_at = 0;
     in.pbtn = in.panel_on ? g_pio.buttons() : 0;
     g_pio_btn = g_pio.buttons();
 
@@ -265,7 +280,7 @@ void engine_loop() {
                          : (int32_t)CRSF_CHANNEL_MIN;
             int32_t d = (int32_t)g_ch[t] - rest; if (d < 0) d = -d;
             // A panel saját potijaival USB-vezérlő nélkül is elfogadjuk; egy később bedugott vezérlő újra élesíti (handleDeviceChange).
-            if ((in.connected || in.panel_on) && d <= span / 10) g_thr_ok = true;
+            if ((in.connected || in.panel_on) && !in.iox_lost && d <= span / 10) g_thr_ok = true;
             else                                g_ch[t] = (uint16_t)rest;
         } else {
             g_thr_ok = true;

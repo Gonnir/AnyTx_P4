@@ -6,7 +6,7 @@ teljesen újra van tervezve a 480×800-as álló kijelzőre.
 
 > **Két lap, egy projekt (folyamatban).** Az S3-as lap (Guition JC3248W535, ESP32-S3, 480×320 fekvő) ugyanebből a
 > kódból épül. Az S3-on a felület a 480×320-as kijelzőre van igazítva, és a USB-port váltható (lásd *USB*).
-> Hátravan: az RP2040 I/O-bővítő, valamint a CRSF, a hang és a Wi-Fi kipróbálása az S3-as lapon. Ahol a leírás nem
+> Hátravan: a CRSF, a hang és a Wi-Fi kipróbálása az S3-as lapon. Ahol a leírás nem
 > említi az S3-at, ott a P4-es lapra vonatkozik.
 
 ## Felépítés
@@ -41,7 +41,7 @@ Minden külső jel a hátoldali **JP1** (2×13, 2,54 mm) tüskesoron van. 3,3 V-
 |---|---|---|
 | CRSF TX → ELRS modul | **IO32** | egyvezetékes (JR/S.Port) bekötésnél ez az egyetlen jelvezeték |
 | CRSF RX ← ELRS modul | **IO33** | csak kétvezetékes bekötésnél |
-| AUX RX | **IO31** | SBUS (fordított, 8E2), CRSF aux / ELRS-vevő, vagy a **második RP2040** Pot/Btn csomagja |
+| AUX RX | **IO31** | SBUS (fordított, 8E2), CRSF aux / ELRS-vevő, vagy az **RP2040 I/O-bővítő** (lásd lent) |
 | PPM bemenet | **IO30** | felfutó él |
 | PPM kimenet (trainer) | **IO32** | a CRSF TX lábon, ha az Output = PPM |
 | 5 V, GND | 5V / GND | az ELRS modul tápja |
@@ -53,8 +53,8 @@ Az IO35 strapping láb, ne használd.
 ### Közvetlen gombok és potméterek a panelen (Panel I/O)
 
 Egy láb = egy gomb vagy egy tengely, multiplexelés nélkül. A motor 2 kHz-en olvassa őket (kb. 0,5 ms),
-ezért ide érdemes kötni azt, aminél a késleltetés számít (botok, gázkar); a második RP2040-re (IO31)
-mehetnek a kevésbé időkritikus extra gombok. A kettő egyszerre is működik.
+ezért ide érdemes kötni azt, aminél a késleltetés számít (botok, gázkar); az RP2040 I/O-bővítőre (200 Hz)
+mehetnek a kevésbé időkritikus extra gombok és potméterek. A kettő egyszerre is működik.
 
 | Láb | Lehet |
 |---|---|
@@ -100,8 +100,31 @@ a címe nem ütközik velük). A Panel I/O lábaiból egyet sem foglal.
   a webes szerkesztő *Not found*-ot mutat, a firmware fél másodpercenként újra keresi.
 - Webes szerkesztő: **Device › Panel I/O** alján az ADS1115 rész, élő értékkel és állapottal.
 
-**A második, kiegészítő RP2040** (potméterek/gombok) ugyanúgy illeszthető, mint eddig:
-a TX-e az **IO31**-re, közös GND, és a System › Input device › Input type legyen *Pot/Btn UART*.
+### RP2040 I/O-bővítő (14 gomb + 4 potméter)
+
+Egy **Waveshare RP2040-Zero** a saját firmware-jével (`rp2040_io/`), mindkét lapon azonosan. A Zerón nincs mit beállítani.
+
+| RP2040-Zero | Hova |
+|---|---|
+| **GP0** (TX) | S3: **IO16** (P2 csatlakozó, 5. pólus); P4: **IO31** (JP1) |
+| GND | GND (közös) |
+| 5V | 5 V. Ha a Zero a saját USB-jéről kap tápot, ezt **ne** kösd be, csak a GND-t és a GP0-t |
+| GP2 … GP15 | 14 gomb vagy kapcsoló, a másik érintkező GND-re (belső felhúzó, ellenállás nem kell) |
+| GP26 … GP29 | 4 potméter csúszkája; a két vége a Zero **3V3** és GND lábára (5 V-ra soha) |
+| GP16, GP1 | foglalt (a lap LED-je, illetve tartalék RX) |
+
+- Firmware: a BOOT gombot nyomva tartva dugd be a Zerót, majd másold a `bin/anytx_io_expander_rp2040_zero.uf2` fájlt az
+  `RPI-RP2` meghajtóra. Fordítás: `pio run -d rp2040_io`.
+- Ellenőrzés AnyTx nélkül: a Zero LED-je lassan villog, gombnyomásra színt vált; a USB-soros portján (115200) az élő értékek láthatók.
+- Beállítás: **System › Input device › Panel I/O**, a lista alján *RP2040 I/O expander*: állapot, a lenyomott gombok, és a négy
+  potméter (Pot / axis, kalibrálás). A gombok maguktól élnek. A forrásválasztókban *Exp GP2…GP15* és *Exp GP26…GP29* a nevük;
+  a betanító varázsló is felismeri őket (a potmétert előbb *Pot / axis*-ra kell állítani). A *Use in this model* itt is kell.
+- A soros bemeneten osztozik az SBUS, az ELRS repeater és a régi Pot/Btn UART móddal: ezeknél a bővítő ki van kapcsolva.
+- **Kiesés:** ha a bővítő 250 ms-ig nem küld, és a modell bemenete vagy keverősora használja, minden csatorna a failsafe-értékére áll
+  (Hold vagy Fixed), így egy rá kötött gáz nem ugrik középre. 3 mp-nél hosszabb kiesés után az indulási gázellenőrzés újra él.
+- Protokoll: 115200 8N1, 5 ms-onként 18 bájt, CRC16 (`shared/iox.h`). Pergésmentesítés: 15 ms, a motorban.
+
+**A régi, második RP2040** (Pot/Btn UART csomag) továbbra is használható önálló bemeneti módként: a TX-e az **IO31**-re, közös GND, és a System › Input device › Input type legyen *Pot/Btn UART*.
 A csomagformátum változatlan (115200 8N1, `AA 55 n_pot n_btn …`). Ugyanide köthető egy ELRS-vevő CRSF-je
 (*ELRS repeater*) vagy SBUS (*SBUS input*).
 
@@ -147,7 +170,7 @@ Linux: `/dev/input/js*`, macOS: HID gamepad), illesztőprogram nélkül. A webes
 | gomb 1–8 | CH9–CH16 +50% fölött |
 | gomb 9–16 | CH9–CH16 −50% alatt (egy 3 állású kapcsoló így két gomb) |
 
-- Bemenet ebben a módban: Panel I/O, ADS1115, a második RP2040 (Pot/Btn UART), SBUS/PPM in, virtuális gombok
+- Bemenet ebben a módban: Panel I/O, ADS1115, az RP2040 I/O-bővítő, SBUS/PPM in, virtuális gombok
   és tengelyek – **USB-s vezérlő nem**, mert a port most a PC-hez megy.
 - A fejlécben „NO PC (USB)”, amíg a PC fel nem ismerte; utána „READY”. Az Output képernyőn: *PC connected*.
 - A motor 2 kHz-en számol, a report változáskor azonnal megy (legfeljebb ~1 kHz), a HS végpont 125 µs-onként

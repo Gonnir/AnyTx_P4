@@ -14,6 +14,9 @@ void sim_telem_batt(uint16_t dv);        // a szimulált akkufeszültség, 0,1 V
 void sim_pio_set(int gpio, int v);
 void sim_ads_set(int ch, int v);                         // ADS1115 A0..A3 mért értéke (0..32767)
 void sim_ads_present(bool on, uint8_t addr = 0x48);      // válaszol-e az ADS1115 a buszon
+void sim_iox_present(bool on);                           // az RP2040 I/O-bővítő a soros bemeneten van-e
+void sim_iox_button(int gp, bool down);                  // GP2..GP15
+void sim_iox_pot(int gp, int v);                         // GP26..GP29, 0..32760
 void sim_joy_plug(bool pc);                              // USB joystick mód: a PC-be dugva / kihúzva
 bool sim_joy_started();
 const struct JoyReport& sim_joy_report();

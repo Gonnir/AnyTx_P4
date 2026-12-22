@@ -1,5 +1,6 @@
 #include "srcpick.h"
 #include "logic.h"
+#include "pio.h"
 #include "theme.h"
 #include <stdio.h>
 #include <string.h>
@@ -73,6 +74,7 @@ lv_obj_t* src_field_create(lv_obj_t* parent, const char* title, uint32_t kinds, 
         if (!(kinds & (1u << k))) continue;
         int cnt = item_count(k);
         for (int x = 0; x < cnt; x++) {
+            if ((k == LSO_PAXIS || k == LSO_PBTN) && !pio_src_here(k == LSO_PAXIS, x) && !(k == t && x == i)) continue;   // ezen a lapon nincs ilyen láb
             char b[28]; logic_op_label(k, (uint8_t)x, b, sizeof b);
             if (k == LSO_LOGIC) snprintf(b, sizeof b, "L%d", x + 1);
             add(k, (uint8_t)x, b);

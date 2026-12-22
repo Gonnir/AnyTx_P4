@@ -140,7 +140,7 @@ private:
     uint32_t _last_buttons_seen = 0;
     uint16_t _last_virt_seen = 0;
     uint32_t _last_vax_seen = 0;
-    uint16_t _last_pbtn_seen = 0;
+    uint32_t _last_pbtn_seen = 0;
     int16_t  _last_pax_seen[PANEL_SLOTS] = {};
     int16_t  _last_axes_seen[MAX_INPUT_AXES] = {};
     uint32_t _last_activity_ms = 0, _last_inactivity_alarm_ms = 0;

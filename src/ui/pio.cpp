@@ -2,6 +2,7 @@
 #include "fx.h"
 #include "theme.h"
 #include "widgets.h"
+#include "iox.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -11,6 +12,7 @@ namespace ui {
 //  System > Panel I/O
 //    főnézet:  "Use in this model" kapcsoló, alatta a 7 láb: funkció (Off / Button / Pot), élő érték;
 //              alatta az I2C-s ADS1115 állapota és a négy bemenete (Off / Pot)
+//              végül az RP2040 I/O-bővítő: állapot, a lenyomott gombjai, négy potméter
 //    lábnézet: funkció, irány, élő érték sávval; potméternél holtsáv és kalibrálás (végállások, közép)
 // ═══════════════════════════════════════════════════════════════════════════════
 namespace {
@@ -20,17 +22,18 @@ const char* const FUNC_A[] = { "Off", "Button", "Pot / axis" };
 const char* const DIR_BTN[] = { "To GND", "To 3V3" };
 const char* const DIR_AX[]  = { "Normal", "Reversed" };
 const char* const FUNC_ADS[] = { "Off", "Pot / axis" };      // az ADS-nél a választó 1 = PF_AXIS
-const char* const FUNC_T[LINK_PANEL_SLOTS] = { "IO28 function", "IO29 function", "IO34 function", "IO49 function", "IO50 function", "IO51 function", "IO52 function",
-                                               "ADS A0 function", "ADS A1 function", "ADS A2 function", "ADS A3 function" };
-const char* const DIR_T[LINK_PANEL_SLOTS]  = { "IO28 direction", "IO29 direction", "IO34 direction", "IO49 direction", "IO50 direction", "IO51 direction", "IO52 direction",
-                                               "ADS A0 direction", "ADS A1 direction", "ADS A2 direction", "ADS A3 direction" };
+// a mezők címe ("IO49 function"): tartós szöveg kell, a választó a mutatót tartja
+const char* slot_title(int i, bool dir) {
+    static char t[2][LINK_PANEL_SLOTS][28];
+    snprintf(t[dir][i], sizeof t[0][0], "%s %s", pio_pin_name(i), dir ? "direction" : "function"); return t[dir][i];
+}
 const NumSpec DB_SPEC = { 0, 25, 1, 0, "%", "Deadband" };
 
 struct Ctx {
     Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
     lv_obj_t *page = nullptr, *title = nullptr, *back = nullptr, *list = nullptr;
     bool open = false, dirty = false; int edit = -1;
-    lv_obj_t *live[LINK_PANEL_SLOTS] = {}, *editBtn[LINK_PANEL_SLOTS] = {}, *use = nullptr, *adsState = nullptr;
+    lv_obj_t *live[LINK_PANEL_SLOTS] = {}, *editBtn[LINK_PANEL_SLOTS] = {}, *use = nullptr, *adsState = nullptr, *ioxState = nullptr, *ioxBtns = nullptr;
     lv_obj_t *dLive = nullptr, *dBar = nullptr, *calBtn = nullptr, *calLbl = nullptr, *calText = nullptr, *calReset = nullptr;
     int calStep = 0; int16_t cmin = 4095, cmax = 0;
     uint32_t seenRev = 0;
@@ -38,16 +41,31 @@ struct Ctx {
 
 bool analog(int i) { return i >= 3; }
 bool ads(int i) { return linkSlotIsAds((uint8_t)i); }
-int  rawMax(int i) { return ads(i) ? 32767 : 4095; }
+bool iox(int i) { return linkSlotIsIox((uint8_t)i); }
+bool potOnly(int i) { return i >= LINK_PANEL_PINS; }        // ADS vagy bővítő: "Button" nincs
+int  rawMax(int i) { return potOnly(i) ? 32767 : 4095; }
 // a funkció-választó listája és a választott index <-> PF_* átváltás (az ADS-nél nincs "Button")
-const char* const* func_opts(int i, int* n) { if (ads(i)) { *n = 2; return FUNC_ADS; } *n = analog(i) ? 3 : 2; return analog(i) ? FUNC_A : FUNC_D; }
-int  func_to_idx(int i, uint8_t f) { if (f > PF_AXIS) f = PF_OFF; return ads(i) ? (f == PF_AXIS ? 1 : 0) : f; }
-uint8_t idx_to_func(int i, int k) { return ads(i) ? (k ? PF_AXIS : PF_OFF) : (uint8_t)k; }
+const char* const* func_opts(int i, int* n) { if (potOnly(i)) { *n = 2; return FUNC_ADS; } *n = analog(i) ? 3 : 2; return analog(i) ? FUNC_A : FUNC_D; }
+int  func_to_idx(int i, uint8_t f) { if (f > PF_AXIS) f = PF_OFF; return potOnly(i) ? (f == PF_AXIS ? 1 : 0) : f; }
+uint8_t idx_to_func(int i, int k) { return potOnly(i) ? (k ? PF_AXIS : PF_OFF) : (uint8_t)k; }
 void ads_state_text(char* b, size_t n) {
     uint8_t a = c.m->have_fast ? c.m->fast.ads_addr : 0;
     if (a >= 0x48) snprintf(b, n, "Found at 0x%02X", a);
     else if (a == 1) snprintf(b, n, "Not found - check SDA, SCL, 3V3, GND");
     else snprintf(b, n, "Not used (no input set to Pot)");
+}
+uint8_t iox_status() { return c.m->have_fast ? c.m->fast.iox : 0; }
+void iox_state_text(char* b, size_t n) {
+    uint8_t s = iox_status();
+    if (s == 2) snprintf(b, n, "Connected");
+    else if (s == 1) snprintf(b, n, "Not found - " BOARD_IOX_WIRE ", and GND");
+    else snprintf(b, n, "Off - the input device uses this serial port");
+}
+void iox_btn_text(char* b, size_t n) {
+    if (iox_status() != 2) { snprintf(b, n, "-"); return; }
+    uint32_t v = c.m->fast.pio_btn >> LINK_PANEL_PINS; int k = 0; b[0] = 0;
+    for (int i = 0; i < IOX_BTNS && k < (int)n - 8; i++) if ((v >> i) & 1u) k += snprintf(b + k, n - k, "%sGP%d", k ? ", " : "Pressed: ", IOX_BTN_GPIO0 + i);
+    if (!k) snprintf(b, n, "None pressed");
 }
 void vis(lv_obj_t* o, bool s) { if (!o) return; if (s) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 lv_obj_t* sec(const char* t) { lv_obj_t* l = make_title(c.list, t, F14, ACC); lv_obj_set_style_pad_top(l, SY(10), 0); lv_obj_set_style_pad_left(l, 6, 0); return l; }
@@ -58,6 +76,7 @@ void live_text(int i, char* b, size_t n) {
     const WirePanelPin& p = c.m->pio[i];
     if (!c.m->have_fast) { snprintf(b, n, "-"); return; }
     if (ads(i) && p.func == PF_AXIS && c.m->fast.ads_addr < 0x48) { snprintf(b, n, "No ADS1115"); return; }
+    if (iox(i) && p.func == PF_AXIS && iox_status() != 2) { snprintf(b, n, "No expander"); return; }
     if (p.func == PF_BUTTON) snprintf(b, n, "%s", (c.m->fast.pio_btn >> i) & 1u ? "PRESSED" : "released");
     else if (p.func == PF_AXIS) { int pct = (int)c.m->fast.pio_val[i] * 100 / 32767; snprintf(b, n, "%d  -  %+d%%", c.m->fast.pio_raw[i], pct); }
     else snprintf(b, n, "Not used");
@@ -77,17 +96,23 @@ void build_main() {
         WireProfileMeta pm = c.m->prof; pm.panel_io = on ? 1 : 0; c.link->setProfileMeta(pm);
     }, nullptr);
     lv_obj_align(c.use, LV_ALIGN_RIGHT_MID, -14, 0);
-    sec("JP1 pins");
+    sec(BOARD_PANEL_TITLE);
     for (int i = 0; i < LINK_PANEL_SLOTS; i++) {
+        if (!pio_src_here(true, i)) continue;                    // ezen a lapon nincs ilyen láb
         const WirePanelPin& p = c.m->pio[i];
         if (i == LINK_PANEL_PINS) {
-            sec("ADS1115 (I2C: JP1 SDA / SCL)");
+            sec(BOARD_ADS_TITLE);
             r = row_card(c.list, "ADS1115", "", &c.adsState); lv_obj_set_width(c.adsState, 400);
         }
-        snprintf(t, sizeof t, "%s%s", pio_pin_name(i), (analog(i) && !ads(i)) ? "  (analog)" : "");
+        if (i == LINK_PANEL_IOX0) {
+            sec("RP2040 I/O expander");
+            r = row_card(c.list, "Expander", "", &c.ioxState); lv_obj_set_width(c.ioxState, 400);
+            r = row_card(c.list, "Buttons GP2-GP15", "", &c.ioxBtns); lv_obj_set_width(c.ioxBtns, 430); lv_label_set_long_mode(c.ioxBtns, LV_LABEL_LONG_DOT);
+        }
+        snprintf(t, sizeof t, "%s%s", pio_pin_name(i), (analog(i) && !potOnly(i)) ? "  (analog)" : "");
         r = row_card(c.list, t, "", &c.live[i]); lv_obj_set_width(c.live[i], 190); lv_label_set_long_mode(c.live[i], LV_LABEL_LONG_DOT);
         int nf; const char* const* fo = func_opts(i, &nf);
-        lv_obj_t* f = choice_field_create(r, FUNC_T[i], fo, nf, func_to_idx(i, p.func), [](int k, void* u) {
+        lv_obj_t* f = choice_field_create(r, slot_title(i, false), fo, nf, func_to_idx(i, p.func), [](int k, void* u) {
             int idx = (int)(intptr_t)u; WirePanelPin w = c.m->pio[idx]; w.func = idx_to_func(idx, k); set_pin(idx, w); c.dirty = true;
         }, (void*)(intptr_t)i);
         lv_obj_set_width(f, 150); row_right(f);
@@ -97,12 +122,14 @@ void build_main() {
             lv_obj_add_event_cb(c.editBtn[i], [](lv_event_t* e) { c.edit = (int)(intptr_t)lv_event_get_user_data(e); c.calStep = 0; c.dirty = true; }, LV_EVENT_CLICKED, (void*)(intptr_t)i);
         }
     }
-    note("One pin = one button or one pot (IO49-52 can be either). Buttons switch to GND (internal pull-up) or "
+    note("One pin = one button or one pot (" BOARD_PANEL_EITHER " can be either). Buttons switch to GND (internal pull-up) or "
          "to 3V3; pots go between 3V3 and GND with the wiper on the pin. In a channel pick Input type = Panel pot / "
          "Panel button. The pins are read every 0.5 ms.");
     note("ADS1115: VDD to 3V3 (not 5 V), GND, SDA, SCL; ADDR to GND. Pots between 3V3 and GND, wipers on A0-A3. "
          "16-bit and quiet, but it measures one input at a time: about 1.3 ms per input in use, so switch "
          "off the ones you do not need.");
+    note("Expander (RP2040-Zero): 5V, GND, " BOARD_IOX_WIRE ". Buttons and switches between GP2-GP15 and GND, always on; "
+         "pots between 3V3 and GND, wipers on GP26-GP29. If it stops answering while a model uses it, the channels go to failsafe.");
 }
 
 void build_pin() {
@@ -114,11 +141,11 @@ void build_pin() {
     if (ax) { c.dBar = make_bar(r, 150, SY(12), true, BAR2, BAR, -100, 100); lv_obj_align(c.dBar, LV_ALIGN_RIGHT_MID, -16, 0); }
     r = row_card(c.list, "Function", "");
     int nf; const char* const* fo = func_opts(i, &nf);
-    lv_obj_t* f = choice_field_create(r, FUNC_T[i], fo, nf, func_to_idx(i, p.func), [](int k, void*) {
+    lv_obj_t* f = choice_field_create(r, slot_title(i, false), fo, nf, func_to_idx(i, p.func), [](int k, void*) {
         WirePanelPin w = c.m->pio[c.edit]; w.func = idx_to_func(c.edit, k); set_pin(c.edit, w); c.dirty = true; }, nullptr); row_right(f);
     if (p.func == PF_OFF) return;
     r = row_card(c.list, ax ? "Direction" : "Button switches", ax ? "" : "GND: internal pull-up");
-    f = choice_field_create(r, DIR_T[i], ax ? DIR_AX : DIR_BTN, 2, p.invert ? 1 : 0, [](int k, void*) {
+    f = choice_field_create(r, slot_title(i, true), ax ? DIR_AX : DIR_BTN, 2, p.invert ? 1 : 0, [](int k, void*) {
         WirePanelPin w = c.m->pio[c.edit]; w.invert = (uint8_t)k; set_pin(c.edit, w); c.dirty = true; }, nullptr); row_right(f);
     if (!ax) { note("The change is taken at once (no delay), further changes are ignored for 15 ms against contact bounce."); return; }
     r = row_card(c.list, "Deadband", "Around the centre");
@@ -142,7 +169,8 @@ void build_pin() {
     c.calReset = pill_button(r, LV_SYMBOL_REFRESH "  Reset", 112, WARN); row_right(c.calReset);
     lv_obj_add_event_cb(c.calReset, [](lv_event_t*) {
         WirePanelPin w = c.m->pio[c.edit];
-        if (ads(c.edit)) { w.min = 200; w.center = 13200; w.max = 26200; } else { w.min = 100; w.center = 2048; w.max = 3995; }
+        if (iox(c.edit)) { w.min = 800; w.center = 16380; w.max = 31960; }
+        else if (ads(c.edit)) { w.min = 200; w.center = 13200; w.max = 26200; } else { w.min = 100; w.center = 2048; w.max = 3995; }
         set_pin(c.edit, w); c.calStep = 0; cal_show();
     }, LV_EVENT_CLICKED, nullptr);
     cal_show();
@@ -151,7 +179,7 @@ void build_pin() {
 void rebuild() {
     c.dirty = false;
     memset(c.live, 0, sizeof c.live); memset(c.editBtn, 0, sizeof c.editBtn);
-    c.use = c.dLive = c.dBar = c.calBtn = c.calLbl = c.calText = c.calReset = c.adsState = nullptr;
+    c.use = c.dLive = c.dBar = c.calBtn = c.calLbl = c.calText = c.calReset = c.adsState = c.ioxState = c.ioxBtns = nullptr;
     int y = lv_obj_get_scroll_y(c.list);
     lv_obj_clean(c.list);
     if (c.edit >= LINK_PANEL_SLOTS) c.edit = -1;
@@ -162,20 +190,40 @@ void rebuild() {
 } // namespace
 
 const char* pio_pin_name(int i) {
-    static const char* const N[LINK_PANEL_SLOTS] = { "IO28", "IO29", "IO34", "IO49", "IO50", "IO51", "IO52", "ADS A0", "ADS A1", "ADS A2", "ADS A3" };
-    return (i >= 0 && i < LINK_PANEL_SLOTS) ? N[i] : "IO?";
+    static char n[LINK_PANEL_SLOTS][16];
+    if (i < 0 || i >= LINK_PANEL_SLOTS) return "IO?";
+    if (iox(i))      snprintf(n[i], sizeof n[0], "Exp GP%d", IOX_ADC_GPIO0 + i - LINK_PANEL_IOX0);
+    else if (ads(i)) snprintf(n[i], sizeof n[0], "ADS A%d", i - LINK_PANEL_PINS);
+    else if (LINK_PANEL_GPIO[i] >= 0) snprintf(n[i], sizeof n[0], "IO%d", LINK_PANEL_GPIO[i]);
+    else             snprintf(n[i], sizeof n[0], "No pin %d", i + 1);         // másik lapon mentett modellben fordulhat elő
+    return n[i];
 }
 const char* pio_src_label(int i, bool axis, char* b, size_t n) {
-    if (ads(i)) snprintf(b, n, "%s", pio_pin_name(i)); else snprintf(b, n, "%s %s", pio_pin_name(i), axis ? "pot" : "button");
+    if (!axis && i >= LINK_PANEL_PINS) snprintf(b, n, "Exp GP%d", IOX_BTN_GPIO0 + i - LINK_PANEL_PINS);
+    else if (i >= LINK_PANEL_PINS) snprintf(b, n, "%s", pio_pin_name(i));
+    else snprintf(b, n, "%s %s", pio_pin_name(i), axis ? "pot" : "button");
     return b;
 }
-const char* const* pio_opts() {
-    static char txt[LINK_PANEL_SLOTS][24]; static const char* opts[LINK_PANEL_SLOTS];
-    for (int i = 0; i < LINK_PANEL_SLOTS; i++) {
-        uint8_t f = c.m ? c.m->pio[i].func : 0;
-        snprintf(txt[i], sizeof txt[i], "%s  (%s)", pio_pin_name(i), f == PF_AXIS ? "pot" : (f == PF_BUTTON ? "button" : "off"));
-        opts[i] = txt[i];
+bool pio_src_here(bool axis, int i) { (void)axis; return i >= LINK_PANEL_PINS || LINK_PANEL_GPIO[i] >= 0; }
+int pio_src_at(bool axis, int pos) {
+    int n = axis ? LINK_PANEL_SLOTS : LINK_PANEL_BTNS;
+    for (int i = 0; i < n; i++) if (pio_src_here(axis, i) && pos-- == 0) return i;
+    return -1;
+}
+int pio_src_pos(bool axis, int idx) {
+    for (int k = 0, i; (i = pio_src_at(axis, k)) >= 0; k++) if (i == idx) return k;
+    return -1;
+}
+const char* const* pio_opts(int* cnt) {
+    static char txt[LINK_PANEL_BTNS][24]; static const char* opts[LINK_PANEL_BTNS];
+    int k = 0;
+    for (int i; (i = pio_src_at(false, k)) >= 0; k++) {
+        char nm[16]; uint8_t f = c.m && i < LINK_PANEL_PINS ? c.m->pio[i].func : (uint8_t)PF_BUTTON;
+        if (i < LINK_PANEL_PINS) snprintf(nm, sizeof nm, "%s", pio_pin_name(i)); else pio_src_label(i, false, nm, sizeof nm);
+        snprintf(txt[k], sizeof txt[k], "%s  (%s)", nm, f == PF_AXIS ? "pot" : (f == PF_BUTTON ? "button" : "off"));
+        opts[k] = txt[k];
     }
+    if (cnt) *cnt = k;
     return opts;
 }
 
@@ -199,9 +247,14 @@ void pio_refresh() { if (c.open && c.use) switch_set(c.use, c.m->prof.panel_io !
 void pio_update() {
     if (!c.open) return;
     if (c.dirty) { int prev = c.edit; rebuild(); static int last = -2; if (prev != last) lv_obj_scroll_to_y(c.list, 0, LV_ANIM_OFF); last = c.edit; }
-    char b[48];
+    char b[64];
     if (c.edit < 0) {
         for (int i = 0; i < LINK_PANEL_SLOTS; i++) if (c.live[i]) { live_text(i, b, sizeof b); set_text_if_changed(c.live[i], b); }
+        if (c.ioxState) {
+            iox_state_text(b, sizeof b); set_text_if_changed(c.ioxState, b);
+            lv_obj_set_style_text_color(c.ioxState, col(iox_status() == 2 ? OK : (iox_status() == 1 ? WARN : DIM)), 0);
+            char lb[96]; iox_btn_text(lb, sizeof lb); set_text_if_changed(c.ioxBtns, lb);
+        }
         if (c.adsState) {
             ads_state_text(b, sizeof b); set_text_if_changed(c.adsState, b);
             uint8_t a = c.m->have_fast ? c.m->fast.ads_addr : 0;
@@ -225,6 +278,8 @@ lv_obj_t* pio_dbg_list() { return c.list; }
 lv_obj_t* pio_dbg_back() { return c.back; }
 lv_obj_t* pio_dbg_live(int i) { return (i >= 0 && i < LINK_PANEL_SLOTS) ? c.live[i] : nullptr; }
 lv_obj_t* pio_dbg_ads_state() { return c.adsState; }
+lv_obj_t* pio_dbg_iox_state() { return c.ioxState; }
+lv_obj_t* pio_dbg_iox_btns() { return c.ioxBtns; }
 lv_obj_t* pio_dbg_title() { return c.title; }
 lv_obj_t* pio_dbg_btn(const char* what, int i) {
     if (!strcmp(what, "edit"))     return (i >= 0 && i < LINK_PANEL_SLOTS) ? c.editBtn[i] : nullptr;
