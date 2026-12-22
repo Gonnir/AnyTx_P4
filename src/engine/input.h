@@ -182,15 +182,13 @@ private:
 // ─── CHANNEL MIXER ───────────────────────────────────────────────────────────
 class ChannelMixer {
 public:
-    // rate2 / rate2_mask: dual rate - channel i uses rate2[i] (weight, expo, curve) when bit i is set
-    // and rate2[i].on. nullptr / 0: always the normal rate.
-    void mix(const ChannelConfig cfg[CRSF_NUM_CHANNELS],
-             const InputState&   in,
-             uint16_t            out[CRSF_NUM_CHANNELS],
-             const ChannelRate2* rate2 = nullptr, uint16_t rate2_mask = 0,
-             const ChannelOut* chout = nullptr,    // servo layer: subtrim, min/max, slow (nullptr: none)
-             const WireMixLine* mixl = nullptr);   // szabad keverősorok (shared/mixes.h), a szervó-réteg előtt
-    uint16_t rate2Active() const { return _r2_active; }   // the channels that used their second rate last time
+    // Az EdgeTX-ét követő keverő (shared/model_def.h): bemenet-sorok (az első aktív sor bemenetenként) ->
+    // keverősorok (sorrendben a csatornákra, késleltetés, lassítás, Add / Multiply / Replace) -> kimenetek (görbe,
+    // subtrim, min / max skálázás, irány) -> CRSF. Belül az EdgeTX egysége: -1024..1024 = -100..100 %.
+    void mix(const ModelData& md, const InputState& in, uint16_t out[CRSF_NUM_CHANNELS]);
+    const int16_t* inputValues() const { return _inv; }     // a bemenetek értéke a trimmel (-1024..1024)
+    const uint8_t* activeLines() const { return _iline; }   // bemenetenként az aktív sor sorszáma (0xFF: nincs)
+    const int32_t* channelValues() const { return _chv; }   // a csatornák a kimeneti réteg előtt (-1024..)
 
     // True while the input link is considered lost
     bool inFailsafe() const { return _fs; }
@@ -199,17 +197,21 @@ public:
     // the configuration, and only on the press edge - holding a button must
     // not run the trim away.
     // Returns true when a value changed, so the caller can schedule a save.
-    bool applyTrimButtons(ChannelConfig cfg[CRSF_NUM_CHANNELS], const InputState& in);
+    // A T1..T8 trimek a rádió gombjaival. Visszaadja, melyik trim változott (bit i = T i+1).
+    uint8_t applyTrimButtons(WireTrims& tr, const WireTrimBtns& btn, const InputState& in);
 
 private:
     // Last values produced with a healthy link, used by HOLD failsafe.
     uint16_t _last[CRSF_NUM_CHANNELS] = {};
     bool     _fs        = false;
-    uint16_t _r2_active = 0;
-    int32_t  _slow_q8[CRSF_NUM_CHANNELS] = {};      // slow: where each channel is now (mixer units << 8)
     bool     _slow_have = false;
     uint32_t _slow_ms = 0;
     bool     _have      = false;
+    int16_t  _inv[NUM_INPUTS] = {}, _inv_nt[NUM_INPUTS] = {};   // a bemenetek értéke trimmel / trim nélkül
+    uint8_t  _iline[NUM_INPUTS] = {};
+    int32_t  _chv[CRSF_NUM_CHANNELS] = {};          // a csatornák (előző ciklus: a CHANNEL forrás)
+    struct MixRT { bool act = false, raw = false, prev = false, tgl = false; uint32_t t0 = 0; int32_t q8 = 0; bool have = false; };
+    MixRT    _mrt[MIXL_MAX];                        // a keverősorok állapota: késleltetés, lassítás, váltó
     bool     _seen_link = false;   // a good link has existed at least once
     uint32_t _trim_prev = 0;       // button state at the last trim check
     // Held-button auto-repeat for trim buttons (EdgeTX-style): one step on

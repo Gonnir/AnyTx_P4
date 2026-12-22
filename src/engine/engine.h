@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include "config.h"
 #include "config_manager.h"
-#include "profiles.h"
+#include "library.h"
 #include "crsf.h"
 #include "input.h"
 #include "logic_eval.h"
@@ -29,7 +29,7 @@ public:
     };
 
     void begin(ConfigManager* cfg, CRSFEngine* crsf, InputManager* input,
-               ProfileStore* profiles, ChannelMixer* mixer, VoiceSink* voice);
+               Library* lib, ChannelMixer* mixer, VoiceSink* voice);
 
     // ── Minden ciklusban ──────────────────────────────────────────────────────
     // Közvetlenül a keverés után, a csatornák kimenetre küldése előtt.
@@ -52,6 +52,7 @@ public:
     const TimerRT& timerRT(uint8_t i) const { return _timer_rt[i < MAX_TIMERS ? i : 0]; }
     // Logikai kapcsolók: ciklusonként a keverés előtt; prev = az előző ciklus kimenete. Az eredmény az in.logic-ba kerül.
     void     updateLogic(InputState& in, const uint16_t* prev, uint32_t now);
+    uint16_t takeGvChanged() { uint16_t m = _gv_changed; _gv_changed = 0; return m; }   // az Adjust GV által módosított GV-k (a panelnek)
     uint16_t logicState() const { return _lsev.state(); }
 
     // ── Timerek ───────────────────────────────────────────────────────────────
@@ -69,43 +70,45 @@ public:
     // A jelenlegi kimenetet rögzíti Fixed value failsafe-ként: first..first+count-1.
     void captureFailsafe(uint8_t first, uint8_t count);
 
-    // ── Profilok ──────────────────────────────────────────────────────────────
-    void refreshProfiles();
-    uint8_t profileCount() const { return _pcount; }
-    const ProfileInfo& profileAt(uint8_t i) const { return _plist[i]; }
-    bool storeAvailable() const { return _prof && _prof->available(); }
-
-    void setActiveProfile(uint16_t vid, uint16_t pid, const char* name);
-    void setModelName(const char* n);
-    bool activeProfile(uint16_t& vid, uint16_t& pid) const { vid = _active_vid; pid = _active_pid; return _active_valid; }
+    // ── Könyvtár: rádiók (input-profilok) és modelljeik (library.h) ─────────────────────────────────────────
+    Library* library() { return _lib; }
+    bool storeAvailable() const { return _lib && _lib->available(); }
+    uint16_t curRadio() const { return _radio; }
+    uint16_t curModel() const { return _model; }
+    const char* radioName() const { return _radio_name; }
     const char* modelName() const { return _model_name; }
-
-    // Betöltés: a vezérlő saját profilja csatlakozáskor (send_model_id = true: azonnal a modulnak).
-    // persist = false: eszközcsatlakozáskor / induláskor nem jelöljük szennyezettnek a konfigurációt (nincs flash-írás USB-forgalom közben).
-    bool loadProfile(uint16_t vid, uint16_t pid, bool send_model_id, bool persist = true);
-    // "Save changes": az aktív profilba ment; ha nincs, a csatlakoztatott vezérlő profiljába.
-    SaveResult saveActiveProfile();
-    // Új, névvel ellátott slot-profil (üres névnél "Slot N").
-    SaveResult saveNewProfile(const char* name);
-    bool deleteProfile(uint16_t vid, uint16_t pid);
-    bool renameProfile(uint16_t vid, uint16_t pid, const char* name);
-    // Az eszközcsere / indulás utáni alapértelmezések (nincs mentett profil).
+    // Rádió betöltése (a vezérlők, a kalibráció) és a legutóbb használt modelljéé (vagy az elsőé).
+    // persist = false: induláskor / eszközcsatlakozáskor nem jelöl szennyezettnek (nincs írás USB-forgalom közben).
+    bool loadRadio(uint16_t r, bool send_model_id, bool persist = true);
+    bool loadModel(uint16_t m, bool send_model_id, bool persist = true);
+    // Mentés: az aktív rádió + modell. Ha nincs aktív rádió: újat hoz létre (a csatlakoztatott eszközhöz kötve),
+    // ha nincs aktív modell: újat a rádió alatt.
+    SaveResult saveActive();
+    // Új rádió: kind 0 = a csatlakoztatott USB-eszközhöz kötve, 1 = a rádió saját gombjai / potjai (panel, virtuális;
+    // külső bemenet nélkül), 2 = kézi (a mostani vezérlők másolata). Betölti, és egy kezdő modellt is ment alá.
+    enum RadioKind : uint8_t { RADIO_USB = 0, RADIO_BUILTIN = 1, RADIO_MANUAL = 2 };
+    uint16_t newRadio(const char* name, uint8_t kind);
+    uint16_t newModel(const char* name, bool copyCurrent);              // az aktív rádió alá; betölti
+    bool deleteRadio(uint16_t r);
+    bool renameRadio(uint16_t r, const char* name);
+    bool bindRadio(uint16_t r);                                         // a csatlakoztatott eszközhöz köti
+    bool deleteModel(uint16_t m);
+    bool renameModel(uint16_t m, const char* name);
+    void ensureBuiltinRadio();        // üres könyvtárban: egy "BUILT-IN" rádió (a saját gombok / potok) és egy modell (nem tölti be)
+    void onDeviceConnected(uint16_t vid, uint16_t pid);                 // az eszközhöz kötött rádió betöltése (ha van; különben marad a mostani)
+    // Alapértékek mentett rádió / modell nélkül (az üzemmód szerinti bemenetek, keverők)
     void applyNoProfileDefaults();
-    void persistActiveOutput();       // a profil kimenetét (profile_out) beírja az aktív profil fájljába
-
-    // A "Slot" sorszámok és a név szabályai: A-Z, 0-9, "- _ . :" és szóköz, legfeljebb 13 karakter.
+    void persistActiveOutput();       // a modell kimenetét (profile_out) beírja az aktív modell fájljába
+    void defaultModel(ModelData& md, bool builtin) const;
+    // A nevek szabályai: A-Z, 0-9, "- _ . :" és szóköz, legfeljebb 15 karakter.
     static bool sanitizeName(const char* in, char* out, size_t out_sz);
-
-    // ── AnyTxCompanion (soros beállító-link, lásd companion.h) ────────────────
-    bool companionLoadProfile(uint16_t vid, uint16_t pid) { return loadProfile(vid, pid, false); }
-    bool companionSaveActive() { return saveActiveProfile() == SaveResult::OK; }
-    void companionProfilesChanged();
+    void companionLibraryChanged();   // a webes szerkesztő átírta a könyvtárat (lista / nevek frissítése)
 
 private:
     ConfigManager* _cfg   = nullptr;
     CRSFEngine*    _crsf  = nullptr;
     InputManager*  _input = nullptr;
-    ProfileStore*  _prof  = nullptr;
+    Library*       _lib   = nullptr;
     ChannelMixer*  _mixer = nullptr;
     VoiceSink*     _voice = nullptr;
 
@@ -129,7 +132,7 @@ private:
     bool     _voice_link_was = false, _voice_thr_warn_was = false, _link_was_found = false, _link_ever = false;
     uint8_t  _voice_sig_tier = 0;      // 0 jó, 1 gyenge, 2 kritikus
 
-    int8_t   _last_trim[CRSF_NUM_CHANNELS] = {};
+    int8_t   _last_trim[TRIM_MAX] = {};
     bool     _trim_init = false;
 
     bool     _activity_init = false;
@@ -141,11 +144,9 @@ private:
     int16_t  _last_axes_seen[MAX_INPUT_AXES] = {};
     uint32_t _last_activity_ms = 0, _last_inactivity_alarm_ms = 0;
 
-    ProfileInfo _plist[MAX_PROFILES];
-    uint8_t     _pcount = 0;
-    char        _model_name[PROFILE_NAME_LEN] = {};
-    bool        _active_valid = false;
-    uint16_t    _active_vid = 0, _active_pid = 0;
+    uint16_t    _radio = 0, _model = 0;                     // az aktív rádió és modell (0 = nincs mentve)
+    char        _radio_name[LIB_NAME] = {}, _model_name[LIB_NAME] = {};
+    void        setActive(uint16_t r, const char* rname, uint16_t m, const char* mname);
 
     void playEvent(SoundEvent se);
     void checkSoundTriggers(const InputState& in);
@@ -153,10 +154,9 @@ private:
     void checkInactivity(const InputState& in, uint32_t now);
     bool sfTriggerActive(const SpecialFunction& f, const InputState& in, const uint16_t* chv = nullptr) const;
     bool sfConditionMet(const SpecialFunction& f, const InputState& in, const uint16_t* chv = nullptr) const;
-public:
-    uint16_t dualRateMask(const InputState& in, const uint16_t* chv = nullptr) const;   // a mixer előtt (chv: az előző ciklus kimenete)
-private:
     void tickSpecialFunctions(const InputState& in);
+    void fillLs(LsInputs& x, const InputState& in, const uint16_t* chv, WireTelem& t, int32_t* tv, uint32_t now) const;
+    void adjustGv(const SpecialFunction& f, const InputState& in, bool edge);
+    uint16_t _gv_changed = 0;
     void tickTimers(uint32_t now);
-    void adoptProfile(uint16_t vid, uint16_t pid);
 };

@@ -68,7 +68,12 @@ bool LinkClient::tunnelSend(const uint8_t* d, size_t n) {
     }
     return true;
 }
-void LinkClient::requestProfileList() { Req r; r.type = MSG_PROF_LIST; r.len = 0; enqueue(r); }
+void LinkClient::requestLib(uint8_t kind, uint16_t radio, uint16_t offset) {
+    if (kind > LIB_MODELS) return;
+    _m.lib_n[kind] = 0; _m.lib_off[kind] = offset; _m.lib_have[kind] = false; if (kind == LIB_MODELS) _m.lib_radio = radio; bump();
+    WireLibReq q = { kind, radio, offset };
+    Req r; r.type = MSG_PROF_LIST; r.len = sizeof q; memcpy(r.data, &q, sizeof q); enqueue(r);
+}
 void LinkClient::elrsRequest(uint8_t op) {
     if (op == 0) { for (auto& v : _m.elrs_valid) v = false; bump(); }          // újrakeresés: a régi fa érvénytelen
     Req r; r.type = MSG_ELRS_REQ; r.len = 1; r.data[0] = op; enqueue(r); }
@@ -77,29 +82,43 @@ void LinkClient::elrsWrite(const WireElrsWrite& w) {
 }
 
 // ── szinkron ──────────────────────────────────────────────────────────────────
+// A szekciók és az indexek száma. A GET-ek fokozatosan kerülnek a sorba (feedSync), hogy a ~300 kérés ne töltse meg.
+struct SyncSec { uint8_t sec; uint8_t n; };
+static const SyncSec SYNC[] = {
+    { CS_GLOBAL, 1 }, { CS_SOUND, 1 }, { CS_PROFILE, 1 }, { CS_TRIMS, 1 }, { CS_TRIMBTN, 1 },
+    { CS_TIMER, LINK_MAX_TIMERS }, { CS_SF, LINK_MAX_SF }, { CS_TALARM, TELEM_MAX_ALARMS }, { CS_LOGIC, LS_MAX },
+    { CS_INNAME, NUM_INPUTS }, { CS_EXPO, EXPO_MAX }, { CS_MIXL, MIXL_MAX }, { CS_OUTPUT, NUM_OUTPUTS }, { CS_CURVE, CURVE_MAX },
+    { CS_GVAR, GVAR_MAX }, { CS_CONTROL, CTL_MAX }, { CS_CAL, LINK_MAX_AXES }, { CS_PANELIO, LINK_PANEL_SLOTS },
+};
+static const int SYNC_N = sizeof SYNC / sizeof SYNC[0];
+static uint16_t syncTotal() { uint16_t t = 0; for (int k = 0; k < SYNC_N; k++) t += SYNC[k].n; return t; }
+
 void LinkClient::startSync() {
     _qn = 0; _busy = false; _hold = false;            // a régi kérések az előző munkamenetéi
-    _m.ok_global = _m.ok_sound = _m.ok_prof = false;
-    _m.ok_tm = 0; _m.ok_sf = _m.ok_cal = _m.ok_ch = 0; _m.ok_pio = 0; _m.ok_talarm = 0; _m.ok_ls = 0; _m.ok_mixl = 0;
-    _m.synced = false;
-    get(CS_GLOBAL, 0); get(CS_SOUND, 0); get(CS_PROFILE, 0);
-    for (uint8_t i = 0; i < LINK_MAX_TIMERS; i++)   get(CS_TIMER,   i);
-    for (uint8_t i = 0; i < LINK_MAX_SF; i++)       get(CS_SF,      i);
-    for (uint8_t i = 0; i < TELEM_MAX_ALARMS; i++)  get(CS_TALARM,  i);
-    for (uint8_t i = 0; i < LS_MAX; i++)            get(CS_LOGIC,   i);
-    for (uint8_t i = 0; i < MIXL_MAX; i++)          get(CS_MIXL,    i);
-    for (uint8_t i = 0; i < LINK_NUM_CHANNELS; i++) get(CS_CHANNEL, i);
-    for (uint8_t i = 0; i < LINK_MAX_AXES; i++)     get(CS_CAL,     i);
-    for (uint8_t i = 0; i < LINK_PANEL_SLOTS; i++)  get(CS_PANELIO, i);
+    for (auto& o : _ok) o = 0;
+    _m.synced = false; _m.sync_left = syncTotal();
+    _sync_sec = 0; _sync_idx = 0; _syncing = true;
     command(CMD_STREAM_RATE, FAST_HZ);
-    requestProfileList();
+    feedSync();
+}
+
+void LinkClient::feedSync() {
+    while (_syncing && _qn < 24) {
+        if (_sync_sec >= SYNC_N) { _syncing = false; break; }
+        get(SYNC[_sync_sec].sec, (uint8_t)_sync_idx);
+        if (++_sync_idx >= SYNC[_sync_sec].n) { _sync_idx = 0; _sync_sec++; }
+    }
 }
 
 void LinkClient::checkSynced() {
-    _m.synced = _m.ok_global && _m.ok_sound && _m.ok_prof &&
-                _m.ok_tm == ((1u << LINK_MAX_TIMERS) - 1) &&
-                _m.ok_sf == ((1u << LINK_MAX_SF) - 1) &&
-                _m.ok_ch == 0xFFFF && _m.ok_cal == 0xFFFF && _m.ok_pio == ((1u << LINK_PANEL_SLOTS) - 1);
+    uint16_t left = 0;
+    for (int k = 0; k < SYNC_N; k++) {
+        uint8_t s = SYNC[k].sec; uint64_t want = SYNC[k].n >= 64 ? ~0ULL : ((1ULL << SYNC[k].n) - 1);
+        uint64_t got = s < 20 ? _ok[s] & want : 0;
+        left += (uint16_t)(SYNC[k].n - __builtin_popcountll(got));
+    }
+    _m.sync_left = left;
+    _m.synced = left == 0;
 }
 
 const void* LinkClient::cacheFor(uint8_t s, uint8_t i, size_t& sz) {
@@ -107,34 +126,31 @@ const void* LinkClient::cacheFor(uint8_t s, uint8_t i, size_t& sz) {
         case CS_GLOBAL:  sz = sizeof _m.global; return &_m.global;
         case CS_SOUND:   sz = sizeof _m.sound;  return &_m.sound;
         case CS_PROFILE: sz = sizeof _m.prof;   return &_m.prof;
+        case CS_TRIMS:   sz = sizeof _m.trims;  return &_m.trims;
+        case CS_TRIMBTN: sz = sizeof _m.tbtn;   return &_m.tbtn;
         case CS_TIMER:   if (i < LINK_MAX_TIMERS)   { sz = sizeof _m.tm[0];  return &_m.tm[i]; }  break;
         case CS_SF:      if (i < LINK_MAX_SF)       { sz = sizeof _m.sf[0];  return &_m.sf[i]; }  break;
         case CS_TALARM:  if (i < TELEM_MAX_ALARMS)  { sz = sizeof _m.talarm[0]; return &_m.talarm[i]; } break;
         case CS_LOGIC:   if (i < LS_MAX)            { sz = sizeof _m.ls[0]; return &_m.ls[i]; } break;
         case CS_MIXL:    if (i < MIXL_MAX)          { sz = sizeof _m.mixl[0]; return &_m.mixl[i]; } break;
+        case CS_EXPO:    if (i < EXPO_MAX)          { sz = sizeof _m.expo[0]; return &_m.expo[i]; } break;
+        case CS_INNAME:  if (i < NUM_INPUTS)        { sz = sizeof _m.in_name[0]; return &_m.in_name[i]; } break;
+        case CS_OUTPUT:  if (i < NUM_OUTPUTS)       { sz = sizeof _m.out[0]; return &_m.out[i]; } break;
+        case CS_CURVE:   if (i < CURVE_MAX)         { sz = sizeof _m.curve[0]; return &_m.curve[i]; } break;
+        case CS_GVAR:    if (i < GVAR_MAX)          { sz = sizeof _m.gv[0]; return &_m.gv[i]; } break;
+        case CS_CONTROL: if (i < CTL_MAX)           { sz = sizeof _m.ctl[0]; return &_m.ctl[i]; } break;
         case CS_CAL:     if (i < LINK_MAX_AXES)     { sz = sizeof _m.cal[0]; return &_m.cal[i]; } break;
         case CS_PANELIO: if (i < LINK_PANEL_SLOTS)  { sz = sizeof _m.pio[0]; return &_m.pio[i]; } break;
-        case CS_CHANNEL: if (i < LINK_NUM_CHANNELS) { sz = sizeof _m.ch[0];  return &_m.ch[i]; }  break;
     }
     return nullptr;
 }
 
 void LinkClient::applyCfg(uint8_t s, uint8_t i, const uint8_t* d, uint8_t n) {
-    #define TAKE(dst, okflag_set) if (n == sizeof(dst)) { memcpy(&(dst), d, sizeof(dst)); okflag_set; bump(); }
-    switch (s) {
-        case CS_GLOBAL:  TAKE(_m.global, _m.ok_global = true); break;
-        case CS_SOUND:   TAKE(_m.sound,  _m.ok_sound  = true); break;
-        case CS_PROFILE: TAKE(_m.prof,   _m.ok_prof   = true); break;
-        case CS_TIMER:   if (i < LINK_MAX_TIMERS)   { TAKE(_m.tm[i],  _m.ok_tm  |= (1u << i)); } break;
-        case CS_SF:      if (i < LINK_MAX_SF)       { TAKE(_m.sf[i],  _m.ok_sf  |= (1u << i)); } break;
-        case CS_TALARM:  if (i < TELEM_MAX_ALARMS)  { TAKE(_m.talarm[i], _m.ok_talarm |= (uint8_t)(1u << i)); } break;
-        case CS_LOGIC:   if (i < LS_MAX)            { TAKE(_m.ls[i], _m.ok_ls |= (uint16_t)(1u << i)); } break;
-        case CS_MIXL:    if (i < MIXL_MAX)          { TAKE(_m.mixl[i], _m.ok_mixl |= (uint16_t)(1u << i)); } break;
-        case CS_CHANNEL: if (i < LINK_NUM_CHANNELS) { TAKE(_m.ch[i],  _m.ok_ch  |= (1u << i)); } break;
-        case CS_CAL:     if (i < LINK_MAX_AXES)     { TAKE(_m.cal[i], _m.ok_cal |= (1u << i)); } break;
-        case CS_PANELIO: if (i < LINK_PANEL_SLOTS)  { TAKE(_m.pio[i], _m.ok_pio |= (uint16_t)(1u << i)); } break;
-    }
-    #undef TAKE
+    size_t sz = 0; void* dst = const_cast<void*>(cacheFor(s, i, sz));
+    if (!dst || n != sz) return;
+    memcpy(dst, d, sz);
+    if (s < 20 && i < 64) _ok[s] |= 1ULL << i;
+    bump();
     checkSynced();
 }
 
@@ -168,7 +184,7 @@ void LinkClient::onFrame(const LinkFrame& f, uint32_t now) {
     case MSG_EVENT:
         if (f.len == sizeof(WireEvent)) {
             WireEvent e; memcpy(&e, f.payload, sizeof e);
-            if (e.ev == EV_PROFILE) startSync();            // profilváltás: minden beállítás újraolvasása
+            if (e.ev == EV_PROFILE && e.arg == 0) startSync();   // rádió- / modellváltás: minden beállítás újraolvasása (arg 1: csak a könyvtár változott)
             if (_sink) _sink->onEvent(e.ev, e.arg);
         }
         break;
@@ -200,9 +216,16 @@ void LinkClient::onFrame(const LinkFrame& f, uint32_t now) {
         if (_tsink && f.len) _tsink->onTunnel(f.payload, f.len);
         break;
     case MSG_PROF_ITEM:
-        if (f.len == sizeof(WireProfItem)) {
-            WireProfItem p; memcpy(&p, f.payload, sizeof p);
-            if (p.index < MODEL_MAX_PROFILES) { _m.prof_list[p.index] = p; _m.prof_count = p.total < MODEL_MAX_PROFILES ? p.total : MODEL_MAX_PROFILES; bump(); }
+        if (f.len == sizeof(WireLibItem)) {
+            WireLibItem p; memcpy(&p, f.payload, sizeof p);
+            if (p.kind > LIB_MODELS) break;
+            uint8_t k = p.kind;
+            _m.lib_total[k] = p.total; _m.lib_have[k] = true;
+            if (p.id && p.index >= _m.lib_off[k] && p.index < _m.lib_off[k] + LINK_LIB_PAGE) {
+                uint8_t j = (uint8_t)(p.index - _m.lib_off[k]);
+                _m.lib[k][j] = p; if (_m.lib_n[k] < j + 1) _m.lib_n[k] = j + 1;
+            }
+            bump();
         }
         break;
     case MSG_DIAG:
@@ -265,7 +288,7 @@ void LinkClient::poll() {
     if (!_m.hello_seen && now - _last_hello >= HELLO_MS) { _last_hello = now; sendHello(); }
     if (_m.hello_seen && now - _last_ping >= PING_MS)    { _last_ping = now; sendFrame(MSG_PING, 0, &now, sizeof now); }
 
-    if (_m.hello_seen && !_m.proto_mismatch) pump(now);
+    if (_m.hello_seen && !_m.proto_mismatch) { feedSync(); pump(now); }
 
     // Virtuális gombok: változáskor azonnal, lenyomott gombnál 250 ms-onként újra (a motor 1 s után elengedettnek veszi).
     // A tengelyek változáskor és 250 ms-onként mindig mennek (a motor újraindulása után is helyreálljon az állás).

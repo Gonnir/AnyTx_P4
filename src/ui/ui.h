@@ -23,8 +23,7 @@ void open_channel(int ch);               // csatornaszerkesztő megnyitása
 
 // teszt-kapcsolók (a szimulátor ezekkel keres meg elemeket)
 lv_obj_t* dbg_tab(int i);
-lv_obj_t* dbg_trim_zero();
-lv_obj_t* dbg_sub_btn(int id);            // almenü-nyitó gomb: 0 Trim, 1 Failsafe, 2 Safety, 3 USB options, 4 Device, 5 Display, 6 Battery, 7 Servo, 8 Rates, 9 Model settings
+lv_obj_t* dbg_sub_btn(int id);            // almenü-nyitó: 2 Safety, 3 USB options, 4 Device, 5 Display, 6 Battery, 9 Model settings, 10 Flight log, 11 Trims
 lv_obj_t* dbg_sub_back();                 // a megnyitott almenü Back gombja
 bool      dbg_sub_open();
 lv_obj_t* dbg_switch(int id);              // 0 Throttle check, 1 Inactivity alert, 2 Sounds
@@ -36,15 +35,19 @@ lv_obj_t* dbg_channel_row(int i);
 lv_obj_t* dbg_back_button();
 lv_obj_t* dbg_save_button();
 lv_obj_t* dbg_edit_list();
-lv_obj_t* dbg_curve_button();
 lv_obj_t* dbg_settings_list(int tab);
 int       dbg_tab_of(lv_obj_t* o);
 lv_obj_t* dbg_channel_hint(int i);
 lv_obj_t* dbg_home_stat(int i);
 lv_obj_t* dbg_home_cfg_button();
 lv_obj_t* dbg_pio_button();     // System > Panel I/O
-lv_obj_t* dbg_pio_use();        // Model > Panel buttons and pots (kapcsoló)
-lv_obj_t* dbg_edit_btn(int id);          // 0/1 trim learn up/dn, 2/3 trim clear up/dn, 4 capture, 5 clear channel, 6 trim sound
+lv_obj_t* dbg_pio_use();        // System > Panel buttons and pots (kapcsoló, a rádióé)
+lv_obj_t* dbg_edit_btn(int id);          // a kimenet-szerkesztő: 4 capture, 5 reset, 6 mixes, 7 name, 8 reverse
+lv_obj_t* dbg_inputs_button();
+lv_obj_t* dbg_curves_button();
+lv_obj_t* dbg_gvars_button();
+lv_obj_t* dbg_controls_button();
+lv_obj_t* dbg_trim_value(int t);         // Model › Trims: a Tn mező
 lv_obj_t* dbg_home_arrow(int dir);       // -1 előző, +1 következő időzítő
 int       dbg_home_timer();
 bool      dbg_home_arc_visible();
@@ -65,14 +68,9 @@ lv_obj_t* dbg_diag_button();
 lv_obj_t* dbg_restart_button();
 lv_obj_t* dbg_safe_button();
 lv_obj_t* dbg_reset_button();
-lv_obj_t* dbg_src_card(int i);
 lv_obj_t* dbg_cal_button();
 lv_obj_t* dbg_wizard_button();
-lv_obj_t* dbg_dr_switch();
-lv_obj_t* dbg_rate_hint();              // a csatorna Rates sorának összegzése
 lv_obj_t* dbg_model_set_hint();         // Model > Model settings sor összegzése
-lv_obj_t* dbg_dr_curve_button();
-bool      dbg_dr_rows_visible();
 lv_obj_t* dbg_timers_button();
 lv_obj_t* dbg_sf_button();
 lv_obj_t* dbg_capture_all_button();

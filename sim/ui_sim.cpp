@@ -26,6 +26,10 @@
 #include "../src/ui/findmodel.h"
 #include "../src/ui/mixes.h"
 #include "../src/ui/curve.h"
+#include "../src/ui/srcpick.h"
+#include "../src/ui/inputs.h"
+#include "../src/ui/gvars.h"
+#include "../src/ui/controls.h"
 #include "test_images.h"
 #include "../src/ui/pio.h"
 #include "../src/ui/fx.h"
@@ -92,12 +96,48 @@ static void tap_obj(lv_obj_t* o) { lv_obj_scroll_to_view_recursive(o, LV_ANIM_OF
 static void scroll_list(lv_obj_t* list, int y) { lv_obj_scroll_to_y(list, y, LV_ANIM_OFF); step(60); }
 static void choose(const char* field, int item) {
     lv_obj_t* f = ui::dbg_find_field(field); CHECK(f); if (!f) return;
+    int n0 = ui::choice_dbg_count(f);
     tap_obj(f); step(250);
+    if (!ui::choice_dbg_item(0)) printf("    choose('%s'): %d items before the tap, level %d, valid %d\n", field, n0, ui::mixes_dbg_level(), lv_obj_is_valid(f));
     lv_obj_t* it = ui::choice_dbg_item(item); CHECK(it);
+    if (!it) printf("    choose('%s', %d): %d items, sheet item 0 %p\n", field, item, ui::choice_dbg_count(f), (void*)ui::choice_dbg_item(0));
     if (it) { lv_obj_scroll_to_view_recursive(it, LV_ANIM_OFF); step(30); tap_obj(it); step(200); }
 }
 static void kb_type(const char* s) { for (; *s; s++) { char k[2] = { *s, 0 }; lv_obj_t* b = ui::textkb_dbg_key(*s == ' ' ? "SPACE" : k); CHECK(b); if (b) tap_obj(b); } }
 static bool file_exists(const char* p) { struct stat st; return stat(p, &st) == 0; }
+// forrásválasztó: a (típus, index) forrás a mező listájában
+static void choose_src(const char* field, uint8_t t, uint8_t i) {
+    lv_obj_t* f = ui::dbg_find_field(field); CHECK(f); if (!f) return;
+    int k = ui::src_dbg_index(f, t, i); CHECK(k >= 0); if (k < 0) return;
+    choose(field, k);
+}
+static int mix_to(int ch, int nth = 0) { for (int k = 0; k < MIXL_MAX; k++) if (model.mixl[k].src_type && model.mixl[k].dest == ch && nth-- == 0) return k; return -1; }
+static int expo_of(int in, int nth = 0) { for (int k = 0; k < EXPO_MAX; k++) if (model.expo[k].src_type && model.expo[k].chn == in && nth-- == 0) return k; return -1; }
+static int free_mix() { for (int k = 0; k < MIXL_MAX; k++) if (!model.mixl[k].src_type) return k; return -1; }
+static WireMixLine mixline(uint8_t dest, uint8_t st, uint8_t si, int w = 100, uint8_t flags = 0) {
+    WireMixLine l{}; l.dest = dest; l.src_type = st; l.src_idx = si; l.weight = (int16_t)w; l.flags = flags; l.curve = { CURVE_DIFF, 0 }; return l;
+}
+// A modell keverési rétegeinek mentése és visszaállítása (csak a változott elemek mennek a linkre)
+struct MixSnap { WireExpo e[EXPO_MAX]; WireMixLine x[MIXL_MAX]; WireOutput o[NUM_OUTPUTS]; WireName n[NUM_INPUTS]; WireCurve c[CURVE_MAX]; WireTrims t; WireTrimBtns b; WireGVar g[GVAR_MAX]; WireSF sf[LINK_MAX_SF]; WireGlobal gl; };
+static void mix_snap(MixSnap& s) {
+    memcpy(s.e, model.expo, sizeof s.e); memcpy(s.x, model.mixl, sizeof s.x); memcpy(s.o, model.out, sizeof s.o); memcpy(s.n, model.in_name, sizeof s.n);
+    memcpy(s.c, model.curve, sizeof s.c); s.t = model.trims; s.b = model.tbtn; memcpy(s.g, model.gv, sizeof s.g); memcpy(s.sf, model.sf, sizeof s.sf); s.gl = model.global;
+}
+static void mix_restore(const MixSnap& s) {
+    for (int k = 0; k < EXPO_MAX; k++) if (memcmp(&s.e[k], &model.expo[k], sizeof s.e[k])) cl->setExpo((uint8_t)k, s.e[k]);
+    for (int k = 0; k < MIXL_MAX; k++) if (memcmp(&s.x[k], &model.mixl[k], sizeof s.x[k])) cl->setMixLine((uint8_t)k, s.x[k]);
+    for (int k = 0; k < NUM_OUTPUTS; k++) if (memcmp(&s.o[k], &model.out[k], sizeof s.o[k])) cl->setOutput((uint8_t)k, s.o[k]);
+    for (int k = 0; k < NUM_INPUTS; k++) if (memcmp(&s.n[k], &model.in_name[k], sizeof s.n[k])) cl->setInputName((uint8_t)k, s.n[k]);
+    for (int k = 0; k < CURVE_MAX; k++) if (memcmp(&s.c[k], &model.curve[k], sizeof s.c[k])) cl->setCurve((uint8_t)k, s.c[k]);
+    for (int k = 0; k < GVAR_MAX; k++) if (memcmp(&s.g[k], &model.gv[k], sizeof s.g[k])) cl->setGVar((uint8_t)k, s.g[k]);
+    for (int k = 0; k < LINK_MAX_SF; k++) if (memcmp(&s.sf[k], &model.sf[k], sizeof s.sf[k])) cl->setSF((uint8_t)k, s.sf[k]);
+    if (memcmp(&s.t, &model.trims, sizeof s.t)) cl->setTrims(s.t);
+    if (memcmp(&s.b, &model.tbtn, sizeof s.b)) cl->setTrimBtns(s.b);
+    if (memcmp(&s.gl, &model.global, sizeof s.gl)) cl->setGlobal(s.gl);
+}
+static void lib_cmd(uint8_t op, uint16_t r, uint16_t m, uint8_t arg = 0, const char* name = nullptr) {
+    WireProfCmd c{}; c.op = op; c.radio = r; c.model = m; c.arg = arg; if (name) strncpy(c.name, name, sizeof c.name - 1); cl->profileCmd(c);
+}
 static int pct_of(uint16_t crsf) { return ((int)crsf - 992) * 100 / 819; }
 
 int main(int argc, char** argv) {
@@ -154,22 +194,23 @@ int main(int argc, char** argv) {
     printf("    default page: %d units, overflow %d px\n", home_page_units(*ui::home_layout(), 0, 4), ui::home_dbg_overflow(0));
     CHECK(home_page_units(*ui::home_layout(), 0, 4) == HOME_PAGE_UNITS && ui::home_dbg_overflow(0) <= 0);   // 7 egység: görgetés nélkül kifér
 
-    printf("[4] channels: all 16 on one screen, source summaries\n");
+    printf("[4] channels: all 16 on one screen, mix summaries\n");
     ui::goto_tab(ui::TAB_CHANNELS); step(300); snap("03_channels");
-    CHECK(strstr(lv_label_get_text(ui::dbg_channel_hint(0)), "Axis") != nullptr);
+    printf("    CH1 hint: %s\n", lv_label_get_text(ui::dbg_channel_hint(0)));
+    CHECK(strstr(lv_label_get_text(ui::dbg_channel_hint(0)), "I1 Ail") != nullptr);
+    CHECK(!strncmp(lv_label_get_text(lv_obj_get_child(ui::dbg_channel_row(0), 0)), "CH1 Ail", 7));
 
-    printf("[5] channel editor, weight via keypad -> engine applies it\n");
+    printf("[5] output editor: max 50%% scales the travel (EdgeTX limits), engine applies it\n");
     tap_obj(ui::dbg_channel_row(0)); step(300); snap("04_edit");
     if (full) {
-        tap_obj(ui::dbg_sub_btn(8)); step(300); snap("04b_rates");     // Rates almenü: súly, expo, görbe, dual rate
-        lv_obj_t* wf = ui::dbg_find_field("Weight"); CHECK(wf);
+        lv_obj_t* wf = ui::dbg_find_field("Upper limit"); CHECK(wf);
         if (wf) { ui::num_field_keypad(wf); step(200); snap("05_keypad"); }
-        ui::num_field_set(wf, 50);
-        { WireChannel c = model.ch[0]; c.weight = 50; cl->setChannel(0, c); }   // a keypad OK-ja ugyanezt hívja
+        { WireOutput o = model.out[0]; o.max = 50; cl->setOutput(0, o); }   // a keypad OK-ja ugyanezt hívja
         lv_obj_t* bd = lv_obj_get_child(lv_layer_top(), 0); if (bd) lv_obj_delete(bd);
         step(600);
-        int p = pct_of(model.fast.ch[0]); printf("    CH1 after weight 50: %d%%\n", p);
-        CHECK(p > 15 && p < 35);                                    // 16000/32767*50% ≈ 24%
+        int p = pct_of(model.fast.ch[0]); printf("    CH1 after max 50: %d%%\n", p);
+        CHECK(p > 15 && p < 35);                                    // 16000/32767 = 49%, félre skálázva
+        { WireOutput o = model.out[0]; o.max = 100; cl->setOutput(0, o); } step(300);
     }
     ui::goto_tab(ui::TAB_HOME); step(200);
 
@@ -205,22 +246,31 @@ int main(int argc, char** argv) {
     CHECK(model.tm[0].enabled);
     ui::goto_tab(ui::TAB_HOME); step(1500); snap("13_home_timer");
 
-    printf("[9] profiles: save as a new named model, file on the storage\n");
+    printf("[9] library: save makes a radio and a model on the SD card; rename the model\n");
     ui::goto_tab(ui::TAB_MODEL); step(100);
     tap_obj(ui::dbg_profiles_button()); step(800); snap("14_profiles");
+    printf("    radios on the card: %d (built-in made at first boot)\n", model.lib_total[LIB_RADIOS]);
+    CHECK(model.lib_total[LIB_RADIOS] == 1 && !strncmp(model.lib[LIB_RADIOS][0].name, "BUILT-IN", 8));
     if (full) {
-        lv_obj_t* nb = ui::profiles_dbg_new(); CHECK(nb);
-        if (nb) { tap_obj(nb); step(300); kb_type("QUAD X"); snap("15_keyboard"); lv_obj_t* ok = ui::textkb_dbg_key("OK"); CHECK(ok); if (ok) tap_obj(ok); step(1500); }
-        snap("16_profiles_after");
-        bool any = false;
-        for (int i = 0; i < 4; i++) { char p[64]; snprintf(p, sizeof p, "/tmp/anytx_sim_fs/p/FFF0%04X", i); if (file_exists(p)) any = true; }
-        CHECK(any);
-        printf("    profiles in model: %d\n", model.prof_count);
-        CHECK(model.prof_count >= 1);
+        tap_obj(ui::profiles_dbg_save()); step(1500);
+        printf("    saved as radio %04X '%s' / model %04X '%s'\n", model.slow.radio, model.slow.radio_name, model.slow.model, model.slow.prof_name);
+        CHECK(model.slow.radio == 2 && model.slow.model == 1);
+        CHECK(file_exists("/tmp/anytx_sim_fs/r/0002/radio.bin") && file_exists("/tmp/anytx_sim_fs/r/0002/0001.bin"));
+        CHECK(model.lib_total[LIB_RADIOS] == 2);
+        tap_obj(ui::profiles_dbg_radio(1)); step(800);
+        CHECK(ui::profiles_dbg_level() == 1 && model.lib_total[LIB_MODELS] == 1 && model.lib[LIB_MODELS][0].active);
+        tap_obj(ui::profiles_dbg_model(0)); step(400); CHECK(ui::profiles_dbg_level() == 2);
+        tap_obj(ui::profiles_dbg_rename_model()); step(300);
+        { lv_obj_t* clr = ui::textkb_dbg_key("CLR"); CHECK(clr); if (clr) tap_obj(clr); }
+        kb_type("QUAD X"); snap("15_keyboard"); lv_obj_t* ok = ui::textkb_dbg_key("OK"); CHECK(ok); if (ok) tap_obj(ok); step(1500);
+        tap_obj(ui::profiles_dbg_back()); step(800); snap("16_profiles_after");
+        printf("    model name now '%s'\n", model.slow.prof_name);
+        CHECK(!strcmp(model.slow.prof_name, "QUAD X"));
+        tap_obj(ui::profiles_dbg_back()); step(300);
     }
 
     printf("[10] other screens\n");
-    ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_cal_button()); step(400); snap("17_calibration");
+    ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_cal_button()); step(400); snap("17_calibration");
     ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_sf_button()); step(400); snap("18_special_functions");
     ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_sound_button()); step(400); snap("19_sound");
     ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_wizard_button()); step(400); snap("20_wizard");
@@ -239,7 +289,7 @@ int main(int argc, char** argv) {
     ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_sub_btn(4)); step(400); snap("24_device");
     tap_obj(ui::dbg_reset_button()); step(300); snap("25_dialog");
     { lv_obj_t* c = ui::dbg_dialog_cancel(); if (c) tap_obj(c); step(300); }
-    ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(2)); step(300); tap_obj(ui::dbg_sub_btn(8)); step(300); tap_obj(ui::dbg_curve_button()); step(400); snap("26_curve");
+    ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_curves_button()); step(400); tap_obj(ui::curve_dbg_row(0)); step(400); snap("26_curve");
 
     printf("[11] save: settings committed to storage\n");
     ui::goto_tab(ui::TAB_HOME); step(100);
@@ -287,19 +337,24 @@ int main(int argc, char** argv) {
     CHECK(strcmp(ui::home_layout()->virt_name[0], "gear") == 0);
     snap("29_homecfg");
 
-    // CH5 = Virt 1 (a forrás-szerkesztőben), CH1 trim fel = Virt 3
+    // CH5 = Virt 1 (a CH5 keverősorában), a T1 trim fel-gombja = Virt 3 (System › Controls)
     ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(4)); step(300);
-    tap_obj(ui::dbg_src_card(0)); step(300);
-    choose("Input type", 3); step(300);
-    choose("Virtual button", 0); step(300);
-    choose("Button action", 0); step(300);                           // momentán (a korábbi forrás reteszelő volt)
+    tap_obj(ui::dbg_edit_btn(6)); step(400); CHECK(ui::mixes_is_open() && ui::mixes_dbg_level() == 1);
+    CHECK(ui::mixes_dbg_line(0)); if (ui::mixes_dbg_line(0)) tap_obj(ui::mixes_dbg_line(0)); step(400); CHECK(ui::mixes_dbg_level() == 2);
+    choose_src("Mix source", LSO_VIRT, 0); step(300);
     snap("31_source_virtual");
-    printf("    CH5 source: type %d index %d\n", model.ch[4].src[0].type, model.ch[4].src[0].index);
-    CHECK(model.ch[4].src[0].type == SRC_VIRT && model.ch[4].src[0].index == 0);
-    ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(0)); step(300);
-    tap_obj(ui::dbg_sub_btn(0)); step(300);
-    { lv_obj_t* vb = ui::dbg_edit_btn(7); CHECK(vb); if (vb) { tap_obj(vb); step(300); lv_obj_t* it = ui::choice_dbg_item(2); CHECK(it); if (it) tap_obj(it); step(400); } }
-    CHECK(model.ch[0].trim_up == LINK_TRIM_VIRT0 + 2);
+    {   int k = mix_to(4); CHECK(k >= 0);
+        if (k >= 0) { printf("    CH5 mix: src %d/%d flags %d\n", model.mixl[k].src_type, model.mixl[k].src_idx, model.mixl[k].flags);
+                      CHECK(model.mixl[k].src_type == LSO_VIRT && model.mixl[k].src_idx == 0);
+                      WireMixLine l = model.mixl[k]; l.flags &= (uint8_t)~MIXL_STICKY; cl->setMixLine((uint8_t)k, l); step(200); } }   // nyomógomb (az alap váltó volt)
+    tap_obj(ui::mixes_dbg_back()); step(300); tap_obj(ui::mixes_dbg_back()); step(300);
+    CHECK(!ui::mixes_is_open());                                           // a csatornából nyitva: vissza a kimenet-szerkesztőbe
+    ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_controls_button()); step(400); CHECK(ui::controls_is_open());
+    tap_obj(ui::controls_dbg_trim(0)); step(300);
+    { lv_obj_t* it = ui::choice_dbg_item(2); CHECK(it); if (it) tap_obj(it); step(400); }   // "Up: screen / panel button"
+    { lv_obj_t* it = ui::choice_dbg_item(2); CHECK(it); if (it) tap_obj(it); step(400); }   // Virt 3
+    printf("    T1 buttons: up %02X down %02X\n", model.tbtn.up[0], model.tbtn.dn[0]);
+    CHECK(model.tbtn.up[0] == LINK_TRIM_VIRT0 + 2);
     snap("32_trim_virtual");
     ui::goto_tab(ui::TAB_CHANNELS); step(300); snap("33_channels_virtual");
     CHECK(strstr(lv_label_get_text(ui::dbg_channel_hint(4)), "Virt 1") != nullptr);
@@ -314,10 +369,10 @@ int main(int argc, char** argv) {
         release(); step(400); int after = pct_of(model.fast.ch[4]);
         printf("    CH5 with Virt 1: %d%% -> %d%% -> %d%%\n", before, during, after);
         CHECK(during > before + 40); CHECK(after == before);
-        int t0 = model.ch[0].trim; lv_obj_t* v3 = ui::home_dbg_virt(2); CHECK(v3);
+        int t0 = model.trims.v[0], c0 = pct_of(model.fast.ch[0]); lv_obj_t* v3 = ui::home_dbg_virt(2); CHECK(v3);
         if (v3) { tap_obj(v3); step(300); tap_obj(v3); step(600); }
-        printf("    CH1 trim with Virt 3 as trim up: %d -> %d\n", t0, model.ch[0].trim);
-        CHECK(model.ch[0].trim == t0 + 2 * model.ch[0].trim_step);
+        printf("    T1 with Virt 3 as trim up: %d -> %d, CH1 %d%% -> %d%%\n", t0, model.trims.v[0], c0, pct_of(model.fast.ch[0]));
+        CHECK(model.trims.v[0] == t0 + 2 * model.trims.step && pct_of(model.fast.ch[0]) >= c0 + 1);
         lv_obj_t* v2 = ui::home_dbg_virt(1); CHECK(v2);
         if (v2) { tap_obj(v2); step(300); CHECK(ui::home_virt_mask() == 0x02); step(1500); CHECK(g_link.virtMask() == 0x02);   // reteszelve marad, a motor is látja
                   tap_obj(v2); step(400); CHECK(ui::home_virt_mask() == 0); CHECK(g_link.virtMask() == 0); }
@@ -378,17 +433,18 @@ int main(int argc, char** argv) {
     { lv_obj_t* rb = ui::homecfg_dbg_btn("renax", 0); CHECK(rb); if (rb) { tap_obj(rb); step(300); kb_type("mode"); lv_obj_t* ok = ui::textkb_dbg_key("OK"); CHECK(ok); if (ok) tap_obj(ok); step(300); } }
     CHECK(strcmp(ui::home_layout()->vax_name[0], "mode") == 0);
     scroll_list(ui::homecfg_dbg_list(), 700); snap("38_homecfg_axes");
-    // CH6 = VAxis 1, CH7 = VAxis 2 (a forrás-szerkesztőben)
+    // CH6 = VAxis 1, CH7 = VAxis 2 (új keverősor a csatornán)
     for (int ch = 5; ch <= 6; ch++) {
         ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(ch)); step(300);
-        tap_obj(ui::dbg_src_card(0)); step(300);
-        choose("Input type", 4); step(300);
-        choose("Virtual axis", ch - 5); step(300);
+        tap_obj(ui::dbg_edit_btn(6)); step(400); CHECK(ui::mixes_dbg_add());
+        if (ui::mixes_dbg_add()) tap_obj(ui::mixes_dbg_add()); step(400); CHECK(ui::mixes_dbg_level() == 2);
+        choose_src("Mix source", LSO_VAXIS, (uint8_t)(ch - 5)); step(300);
         if (ch == 5) snap("39_source_vaxis");
+        tap_obj(ui::mixes_dbg_back()); step(200); tap_obj(ui::mixes_dbg_back()); step(200);
     }
-    printf("    CH6 src type %d idx %d, CH7 src type %d idx %d\n", model.ch[5].src[0].type, model.ch[5].src[0].index, model.ch[6].src[0].type, model.ch[6].src[0].index);
-    CHECK(model.ch[5].src[0].type == SRC_VAXIS && model.ch[5].src[0].index == 0);
-    CHECK(model.ch[6].src[0].type == SRC_VAXIS && model.ch[6].src[0].index == 1);
+    {   int a = mix_to(5), b = mix_to(6); CHECK(a >= 0 && b >= 0);
+        if (a >= 0 && b >= 0) { printf("    CH6 mix %d/%d, CH7 mix %d/%d\n", model.mixl[a].src_type, model.mixl[a].src_idx, model.mixl[b].src_type, model.mixl[b].src_idx);
+            CHECK(model.mixl[a].src_type == LSO_VAXIS && model.mixl[a].src_idx == 0 && model.mixl[b].src_type == LSO_VAXIS && model.mixl[b].src_idx == 1); } }
     ui::goto_tab(ui::TAB_HOME); step(300); ui::home_dbg_goto(3); step(400);
     {   int want[6] = { -100, -60, -20, 20, 60, 100 };
         for (int k : { 3, 5, 0, 1 }) {
@@ -424,30 +480,35 @@ int main(int argc, char** argv) {
       CHECK(ui::home_layout()->pages == lp); ui::homecfg_close(); ui::goto_tab(ui::TAB_HOME); step(300); }
 
     if (full) {
-        printf("[16] home screen per model: own layout per profile, default, new profile inherits, reset, delete\n");
-        const char* q = "/tmp/anytx_sim_fs/home/FFF00000.bin";                 // QUAD X ([9]); a vezérlő újracsatlakozása NEM vált profilt
+        printf("[16] home screen per model: own layout per model, default, a copied model inherits, reset, delete\n");
+        const char* q = "/tmp/anytx_sim_fs/home/00020001.bin";                 // QUAD X ([9]: 2. rádió, 1. modell)
         step(1500);
-        printf("    active profile %04X:%04X, pages %d\n", model.slow.prof_vid, model.slow.prof_pid, ui::home_layout()->pages);
-        CHECK(model.slow.prof_vid == 0xFFF0 && model.slow.prof_pid == 0);      // a [12]-[13] kihúzás/bedugás után is QUAD X az aktív
+        printf("    active %04X/%04X, pages %d\n", model.slow.radio, model.slow.model, ui::home_layout()->pages);
+        CHECK(model.slow.radio == 2 && model.slow.model == 1);
         CHECK(ui::home_layout()->pages == 4); CHECK(file_exists(q));          // a [14]-[15] szerkesztései a QUAD X-é
         ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_home_cfg_button()); step(300);
         { lv_obj_t* sd = ui::homecfg_dbg_btn("savedef", 0); CHECK(sd); if (sd) tap_obj(sd); step(300); }   // a 4 oldal lesz az alap
         CHECK(file_exists("/tmp/anytx_sim_fs/home.bin"));
         ui::goto_tab(ui::TAB_MODEL); step(100);
         tap_obj(ui::dbg_profiles_button()); step(800);
-        lv_obj_t* nb = ui::profiles_dbg_new(); CHECK(nb);
-        if (nb) { tap_obj(nb); step(300); kb_type("PLANE"); lv_obj_t* ok = ui::textkb_dbg_key("OK"); CHECK(ok); if (ok) tap_obj(ok); step(2000); }
-        uint16_t pp = model.slow.prof_pid; char pf[64]; snprintf(pf, sizeof pf, "/tmp/anytx_sim_fs/home/%04X%04X.bin", model.slow.prof_vid, pp);
-        printf("    new profile %04X:%04X '%s', pages %d\n", model.slow.prof_vid, pp, model.slow.prof_name, ui::home_layout()->pages);
-        CHECK(model.slow.prof_vid == 0xFFF0 && pp != 0); CHECK(file_exists(pf)); CHECK(ui::home_layout()->pages == 4);   // a mostanit kapta
+        tap_obj(ui::profiles_dbg_radio(1)); step(800);                          // a QUAD X rádiója
+        tap_obj(ui::profiles_dbg_new_model()); step(300);
+        { lv_obj_t* it = ui::choice_dbg_item(1); CHECK(it); if (it) tap_obj(it); step(300); }   // a mostani másolata
+        { lv_obj_t* clr = ui::textkb_dbg_key("CLR"); if (clr) tap_obj(clr); }
+        kb_type("PLANE"); { lv_obj_t* ok = ui::textkb_dbg_key("OK"); CHECK(ok); if (ok) tap_obj(ok); } step(2000);
+        uint16_t pp = model.slow.model; char pf[64]; snprintf(pf, sizeof pf, "/tmp/anytx_sim_fs/home/%04X%04X.bin", model.slow.radio, pp);
+        printf("    new model %04X '%s', pages %d, models in the radio %d\n", pp, model.slow.prof_name, ui::home_layout()->pages, model.lib_total[LIB_MODELS]);
+        CHECK(pp == 2 && !strcmp(model.slow.prof_name, "PLANE")); CHECK(file_exists(pf)); CHECK(ui::home_layout()->pages == 4);   // a mostanit kapta
+        CHECK(model.lib_total[LIB_MODELS] == 2);
+        ui::profiles_close();
         // PLANE: a 4. oldal törlése (csak a PLANE-é)
         ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_home_cfg_button()); step(300); snap("43_homecfg_model");
         { lv_obj_t* e = ui::homecfg_dbg_btn("edit", 3); CHECK(e); if (e) tap_obj(e); step(300);
           lv_obj_t* dp = ui::homecfg_dbg_btn("delpage", 0); CHECK(dp); if (dp) { tap_obj(dp); step(300); lv_obj_t* okb = ui::dbg_dialog_ok(); CHECK(okb); if (okb) tap_obj(okb); step(300); } }
         CHECK(ui::home_layout()->pages == 3); step(1500);
-        WireProfCmd c = {}; c.op = PROF_LOAD; c.vid = 0xFFF0; c.pid = 0; cl->profileCmd(c); step(1500);
-        printf("    QUAD X: pages %d\n", ui::home_layout()->pages); CHECK(ui::home_layout()->pages == 4);
-        c.pid = pp; cl->profileCmd(c); step(1500);
+        lib_cmd(LIB_LOAD_MODEL, 2, 1); step(1500);
+        printf("    QUAD X: pages %d\n", ui::home_layout()->pages); CHECK(ui::home_layout()->pages == 4 && model.slow.model == 1);
+        lib_cmd(LIB_LOAD_MODEL, 2, pp); step(1500);
         printf("    PLANE: pages %d\n", ui::home_layout()->pages); CHECK(ui::home_layout()->pages == 3);
         // PLANE: vissza az alapra (4 oldal), majd egy új oldallal mentés alapként
         ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_home_cfg_button()); step(300);
@@ -457,11 +518,11 @@ int main(int argc, char** argv) {
         CHECK(ui::home_layout()->pages == 5); step(1500); CHECK(file_exists(pf));
         { lv_obj_t* sd = ui::homecfg_dbg_btn("savedef", 0); CHECK(sd); if (sd) tap_obj(sd); step(300); }
         // QUAD X: a saját (4 oldalas) eldobása -> az új alap (5 oldal)
-        c.pid = 0; cl->profileCmd(c); step(1500); CHECK(ui::home_layout()->pages == 4);
+        lib_cmd(LIB_LOAD_MODEL, 2, 1); step(1500); CHECK(ui::home_layout()->pages == 4);
         ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_home_cfg_button()); step(300);
         { lv_obj_t* ud = ui::homecfg_dbg_btn("usedef", 0); CHECK(ud); if (ud) { tap_obj(ud); step(300); lv_obj_t* okb = ui::dbg_dialog_ok(); CHECK(okb); if (okb) tap_obj(okb); step(400); } }
         printf("    QUAD X on the default: pages %d\n", ui::home_layout()->pages); CHECK(ui::home_layout()->pages == 5); CHECK(!file_exists(q));
-        ui::home_profile_deleted(0xFFF0, pp); CHECK(!file_exists(pf));         // a törölt profil elrendezése is megy
+        ui::home_profile_deleted(2, pp); CHECK(!file_exists(pf));               // a törölt modell elrendezése is megy
         ui::homecfg_close(); ui::goto_tab(ui::TAB_HOME); step(300);
     }
 
@@ -489,19 +550,26 @@ int main(int argc, char** argv) {
         CHECK(model.pio[3].min <= 310 && model.pio[3].min >= 290 && model.pio[3].max >= 3790 && model.pio[3].max <= 3810);
         CHECK(model.pio[3].center >= 2040 && model.pio[3].center <= 2060);
         tap_obj(ui::pio_dbg_back()); step(300); tap_obj(ui::pio_dbg_back()); step(300);
-        // CH7 = panel pot IO49, CH8 = panel button IO28
+        // CH7 = panel pot IO49 (a CH7 keverősorának forrása), CH8 = panel button IO28 (új keverősor)
+        for (int k = 0; k < MIXL_MAX; k++) if (model.mixl[k].src_type && (model.mixl[k].dest == 6 || model.mixl[k].dest == 7)) cl->setMixLine((uint8_t)k, WireMixLine{});
+        step(300);                                                     // a [16] betöltései után a CH7 / CH8 üres (a [15] nem volt mentve)
         ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(6)); step(300);
-        tap_obj(ui::dbg_src_card(0)); step(300); choose("Input type", 5); step(300); choose("Panel pot", 3); step(300);
+        tap_obj(ui::dbg_edit_btn(6)); step(400); if (ui::mixes_dbg_add()) tap_obj(ui::mixes_dbg_add()); step(400);
+        choose_src("Mix source", LSO_PAXIS, 3); step(300);
         snap("47_source_panel");
+        tap_obj(ui::mixes_dbg_back()); step(200); tap_obj(ui::mixes_dbg_back()); step(200);
         ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(7)); step(300);
-        tap_obj(ui::dbg_src_card(0)); step(300); choose("Input type", 6); step(300); choose("Panel pin", 0); step(300); choose("Button action", 0); step(300);
-        CHECK(model.ch[6].src[0].type == SRC_PAXIS && model.ch[6].src[0].index == 3);
-        CHECK(model.ch[7].src[0].type == SRC_PBTN && model.ch[7].src[0].index == 0);
+        tap_obj(ui::dbg_edit_btn(6)); step(400); if (ui::mixes_dbg_add()) tap_obj(ui::mixes_dbg_add()); step(400);
+        choose_src("Mix source", LSO_PBTN, 0); step(300);
+        tap_obj(ui::mixes_dbg_back()); step(200); tap_obj(ui::mixes_dbg_back()); step(200);
+        { int a = mix_to(6), b = mix_to(7); CHECK(a >= 0 && b >= 0);
+          if (a >= 0 && b >= 0) { CHECK(model.mixl[a].src_type == LSO_PAXIS && model.mixl[a].src_idx == 3);
+                                  CHECK(model.mixl[b].src_type == LSO_PBTN && model.mixl[b].src_idx == 0 && !(model.mixl[b].flags & MIXL_STICKY)); } }
         sim_pio_set(49, 3800); step(300);
-        int offv = pct_of(model.fast.ch[6]); printf("    panel off in this model: CH7 %d%%\n", offv);
+        int offv = pct_of(model.fast.ch[6]); printf("    panel off in this radio: CH7 %d%%\n", offv);
         CHECK(!model.prof.panel_io);
-        // bekapcsolás a modellben (Model fül)
-        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_sub_btn(9)); step(300); CHECK(ui::dbg_pio_use()); tap_obj(ui::dbg_pio_use()); step(400);
+        // bekapcsolás a rádióban (System fül)
+        ui::goto_tab(ui::TAB_SYSTEM); step(100); CHECK(ui::dbg_pio_use()); tap_obj(ui::dbg_pio_use()); step(400);
         CHECK(model.prof.panel_io == 1);
         printf("    panel on: CH7 %d%% (pot at max)\n", pct_of(model.fast.ch[6])); CHECK(pct_of(model.fast.ch[6]) >= 98);
         sim_pio_set(49, 2050); step(300); printf("    pot at centre: CH7 %d%%\n", pct_of(model.fast.ch[6])); CHECK(abs(pct_of(model.fast.ch[6])) <= 2);
@@ -511,15 +579,18 @@ int main(int argc, char** argv) {
         sim_pio_set(28, 1); step(3); sim_pio_set(28, 0); step(3); sim_pio_set(28, 1); step(200); int b2 = pct_of(model.fast.ch[7]);
         printf("    panel button: CH8 %d%% -> %d%% -> %d%% (with bounce)\n", b0, b1, b2);
         CHECK(b1 > b0 + 40); CHECK(b2 == b0);
-        // trim fel: IO29 (a "More" lista 17. eleme)
-        ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(0)); step(300); tap_obj(ui::dbg_sub_btn(0)); step(300);
-        { lv_obj_t* mb = ui::dbg_edit_btn(7); CHECK(mb); if (mb) { tap_obj(mb); step(300); lv_obj_t* it = ui::choice_dbg_item(LINK_MAX_VIRT + 1); CHECK(it); if (it) { lv_obj_scroll_to_view_recursive(it, LV_ANIM_OFF); step(30); tap_obj(it); } step(400); } }
-        CHECK(model.ch[0].trim_up == LINK_TRIM_PANEL0 + 1);
-        int t0 = model.ch[0].trim; sim_pio_set(29, 0); step(100); sim_pio_set(29, 1); step(400);
-        printf("    CH1 trim with panel IO29: %d -> %d\n", t0, model.ch[0].trim); CHECK(model.ch[0].trim == t0 + model.ch[0].trim_step);
+        // a T1 trim fel-gombja: IO29 (a lista 17. eleme)
+        ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_controls_button()); step(400);
+        tap_obj(ui::controls_dbg_trim(0)); step(300);
+        { lv_obj_t* it = ui::choice_dbg_item(2); CHECK(it); if (it) tap_obj(it); step(400); }
+        { lv_obj_t* it = ui::choice_dbg_item(LINK_MAX_VIRT + 1); CHECK(it); if (it) { lv_obj_scroll_to_view_recursive(it, LV_ANIM_OFF); step(30); tap_obj(it); } step(400); }
+        CHECK(model.tbtn.up[0] == LINK_TRIM_PANEL0 + 1);
+        snap("48b_controls");
+        int t0 = model.trims.v[0]; sim_pio_set(29, 0); step(100); sim_pio_set(29, 1); step(400);
+        printf("    T1 with panel IO29: %d -> %d\n", t0, model.trims.v[0]); CHECK(model.trims.v[0] == t0 + model.trims.step);
         ui::goto_tab(ui::TAB_CHANNELS); step(300); snap("48_channels_panel");
-        // kikapcsolva a modellben: a pot nem hat
-        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_sub_btn(9)); step(300); tap_obj(ui::dbg_pio_use()); step(400);
+        // kikapcsolva: a pot nem hat
+        ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_pio_use()); step(400);
         CHECK(model.prof.panel_io == 0); printf("    panel off again: CH7 %d%%\n", pct_of(model.fast.ch[6])); CHECK(pct_of(model.fast.ch[6]) == offv);
         ui::goto_tab(ui::TAB_HOME); step(300);
     }
@@ -533,20 +604,22 @@ int main(int argc, char** argv) {
         say("GET\n"); step(300);
         printf("    GET has pin.3: %s\n", sink.got.find("pin.3=49,2,0,300,2050,3800,0,1") != std::string::npos ? "yes" : "no");
         CHECK(sink.got.find("pin.3=49,2,0,300,2050,3800,0,1") != std::string::npos); CHECK(sink.got.find("pio=0") != std::string::npos);
-        CHECK(sink.got.find("ch.6.s0=6,3,100") != std::string::npos);
+        { char want[48]; snprintf(want, sizeof want, "mx.%d=6,6,3,100,0,0,0,", mix_to(6)); printf("    GET has %s: %s\n", want, sink.got.find(want) != std::string::npos ? "yes" : "no");
+          CHECK(sink.got.find(want) != std::string::npos); }
+        int fm = free_mix();
         sink.got.clear(); say("SET pin.2=34,1,1,100,2048,3995,0,0\n"); CHECK(sink.got.find("OK") != std::string::npos);
         sink.got.clear(); say("SET pin.0=28,2,0,100,2048,3995,0,0\n"); CHECK(sink.got.find("ERR") != std::string::npos);   // digitális lábon nincs potméter
         sink.got.clear(); say("SET pio=1\n"); CHECK(sink.got.find("OK") != std::string::npos);
-        sink.got.clear(); say("SET ch.9.s0=7,2,100,2,0\n"); CHECK(sink.got.find("OK") != std::string::npos);
-        sink.got.clear(); say("SET ch.9=1,0,0,100,0,0,0,82,255,1\n"); CHECK(sink.got.find("OK") != std::string::npos);   // trim fel: panel IO34
+        { char cmd[96]; snprintf(cmd, sizeof cmd, "SET mx.%d=9,7,2,100,0,0,0,0,0,0,0,0,0,0,0\n", fm); sink.got.clear(); say(cmd); CHECK(sink.got.find("OK") != std::string::npos); }   // CH10 = panel IO34
+        sink.got.clear(); say("SET tbtn=82,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255\n"); CHECK(sink.got.find("OK") != std::string::npos);   // T1 fel: panel IO34
         sink.got.clear(); say("APPLY\n"); step(1500);
-        printf("    after APPLY: pin2 func %d inv %d, panel_io %d, ch10 src %d/%d trim_up %02X\n", model.pio[2].func, model.pio[2].invert, model.prof.panel_io,
-               model.ch[9].src[0].type, model.ch[9].src[0].index, model.ch[9].trim_up);
+        printf("    after APPLY: pin2 func %d inv %d, panel_io %d, mix %d src %d/%d, T1 up %02X\n", model.pio[2].func, model.pio[2].invert, model.prof.panel_io,
+               fm, model.mixl[fm].src_type, model.mixl[fm].src_idx, model.tbtn.up[0]);
         CHECK(model.pio[2].func == PF_BUTTON && model.pio[2].invert == 1); CHECK(model.prof.panel_io == 1);
-        CHECK(model.ch[9].src[0].type == SRC_PBTN && model.ch[9].src[0].index == 2 && model.ch[9].trim_up == 0x52);
+        CHECK(model.mixl[fm].dest == 9 && model.mixl[fm].src_type == LSO_PBTN && model.mixl[fm].src_idx == 2 && model.tbtn.up[0] == 0x52);
         sim_pio_set(34, 1); step(200);                        // 3V3-ra kapcsoló gomb: magas = lenyomva
         printf("    IO34 (to 3V3) pressed: CH10 %d%%\n", pct_of(model.fast.ch[9])); CHECK(pct_of(model.fast.ch[9]) >= 98);
-        sim_pio_set(34, 0); step(200); CHECK(abs(pct_of(model.fast.ch[9])) <= 2);
+        sim_pio_set(34, 0); step(200); CHECK(pct_of(model.fast.ch[9]) <= -98);    // kapcsoló-forrás: -100 / +100 %
         say("LIVE 1\n"); sink.got.clear(); step(400);
         CHECK(sink.got.find("LP ") != std::string::npos); say("LIVE 0\n"); say("BYE\n");
         cl->setTunnelSink(nullptr);
@@ -578,8 +651,10 @@ int main(int argc, char** argv) {
         tap_obj(ui::pio_dbg_back()); step(300); tap_obj(ui::pio_dbg_back()); step(300);
         // CH11 = ADS A1 ("Panel pot" lista 9. eleme)
         ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(10)); step(300);
-        tap_obj(ui::dbg_src_card(0)); step(300); choose("Input type", 5); step(300); choose("Panel pot", 8); step(300);
-        CHECK(model.ch[10].src[0].type == SRC_PAXIS && model.ch[10].src[0].index == 8);
+        tap_obj(ui::dbg_edit_btn(6)); step(400); if (ui::mixes_dbg_add()) tap_obj(ui::mixes_dbg_add()); step(400);
+        choose_src("Mix source", LSO_PAXIS, 8); step(300);
+        { int k = mix_to(10); CHECK(k >= 0 && model.mixl[k].src_type == LSO_PAXIS && model.mixl[k].src_idx == 8); }
+        tap_obj(ui::mixes_dbg_back()); step(200); tap_obj(ui::mixes_dbg_back()); step(200);
         snap("51_source_ads");
         CHECK(model.prof.panel_io == 1);
         sim_ads_set(1, 26000); step(300); int hi = pct_of(model.fast.ch[10]);
@@ -757,33 +832,35 @@ int main(int argc, char** argv) {
     }
 
     if (full) {
-        printf("[23] output per profile: joystick profile restarts, same output does not, no auto-load on plug-in\n");
+        printf("[23] output per model: a joystick model restarts, the same output does not, re-plugging keeps the model\n");
         auto active = [&]() { char n[LINK_PROFILE_NAME + 1] = {}; memcpy(n, model.slow.prof_name, LINK_PROFILE_NAME); return std::string(n); };
         printf("    start: '%s' running %s, device default %s\n", active().c_str(), ui::out_name(model.slow.out_mode), ui::out_name(model.global.out_mode));
         CHECK(model.slow.out_mode == 0 && model.global.out_mode == 0);
-        uint16_t qv = model.slow.prof_vid, qp = model.slow.prof_pid;
-        // 1. az aktív profil kimenete = USB joystick -> megerősítés, újraindítás, utána joystick fut, az alap CRSF marad
+        uint16_t qm = model.slow.model;
+        // 1. az aktív modell kimenete = USB joystick -> megerősítés, újraindítás, utána joystick fut, az alap CRSF marad
         int rb = sim_reboots();
         ui::goto_tab(ui::TAB_MODEL); step(300); tap_obj(ui::dbg_sub_btn(9)); step(300);
         choose("Profile output", 3); step(300); CHECK(sim_reboots() == rb); CHECK(ui::dbg_dialog_ok()); if (ui::dbg_dialog_ok()) tap_obj(ui::dbg_dialog_ok()); step(1500);
         CHECK(sim_reboots() > rb);                         // (hoston a "reboot" visszatér, ezért ismétlődhet)
         sim_engine_reboot(&g_pipe->eng); step(2500);
         printf("    after restart: '%s' running %s, default %s, out_sel %d\n", active().c_str(), ui::out_name(model.slow.out_mode), ui::out_name(model.global.out_mode), model.prof.out_sel);
-        CHECK(model.slow.out_mode == 2 && model.global.out_mode == 0 && model.prof.out_sel == 3 && model.slow.prof_vid == qv && model.slow.prof_pid == qp);
+        CHECK(model.slow.out_mode == 2 && model.global.out_mode == 0 && model.prof.out_sel == 3 && model.slow.model == qm && model.slow.radio == 2);
         CHECK(!strcmp(lv_label_get_text(ui::dbg_status_pill()), "NO PC (USB)"));
-        // 2. egy készülék-alapú (CRSF) profil betöltése: újraindítás CRSF-fel
-        int plane = -1; for (int i = 0; i < model.prof_count; i++) if (strstr(model.prof_list[i].name, "PLANE")) plane = i;
+        // 2. egy készülék-alapú (CRSF) modell betöltése a listából: újraindítás CRSF-fel
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_profiles_button()); step(800);
+        tap_obj(ui::profiles_dbg_radio(1)); step(800);
+        int plane = -1; for (int i = 0; i < model.lib_n[LIB_MODELS]; i++) if (strstr(model.lib[LIB_MODELS][i].name, "PLANE")) plane = i;
         CHECK(plane >= 0);
         if (plane >= 0) {
-            ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_profiles_button()); step(800);
-            tap_obj(ui::profiles_dbg_row(plane)); step(400); snap("81_profile_load_restart");
-            rb = sim_reboots(); tap_obj(ui::profiles_dbg_load()); step(300); tap_obj(ui::dbg_dialog_ok()); step(1500);
+            tap_obj(ui::profiles_dbg_model(plane)); step(400); snap("81_profile_load_restart");
+            rb = sim_reboots(); tap_obj(ui::profiles_dbg_load_model()); step(300); tap_obj(ui::dbg_dialog_ok()); step(1500);
             CHECK(sim_reboots() > rb);
             sim_engine_reboot(&g_pipe->eng); step(2500);
             printf("    loaded '%s': running %s\n", active().c_str(), ui::out_name(model.slow.out_mode));
             CHECK(active().find("PLANE") != std::string::npos && model.slow.out_mode == 0);
         }
-        // 3. ugyanolyan kimenet: nincs újraindítás (PLANE kifejezetten CRSF lesz, ebből egy új "CAR" profil, oda-vissza)
+        uint16_t pm = model.slow.model;
+        // 3. ugyanolyan kimenet: nincs újraindítás (PLANE kifejezetten CRSF lesz, ebből egy új "CAR" modell, oda-vissza)
         rb = sim_reboots();
         ui::profiles_close(); ui::goto_tab(ui::TAB_MODEL); step(300); tap_obj(ui::dbg_sub_btn(9)); step(300);
         choose("Profile output", 1); step(500); CHECK(ui::dbg_dialog_ok() == nullptr);
@@ -792,20 +869,20 @@ int main(int argc, char** argv) {
         CHECK(!strcmp(lv_label_get_text(ui::dbg_model_set_hint()), "CRSF (ELRS)") || strstr(lv_label_get_text(ui::dbg_model_set_hint()), "CRSF (ELRS),") != nullptr);
         tap_obj(ui::dbg_sub_back()); step(300);
         cl->commit(true); step(800);
-        tap_obj(ui::dbg_profiles_button()); step(800);
-        { lv_obj_t* nb = ui::profiles_dbg_new(); if (nb) { tap_obj(nb); step(300); kb_type("CAR"); lv_obj_t* ok = ui::textkb_dbg_key("OK"); if (ok) tap_obj(ok); step(2000); } }
-        std::string car = active(); uint16_t cv = model.slow.prof_vid, cp = model.slow.prof_pid;
-        { WireProfCmd c = {}; c.op = PROF_LOAD; c.vid = 0xFFF0; c.pid = model.prof_list[plane].pid; cl->profileCmd(c); step(1500); }
+        lib_cmd(LIB_NEW_MODEL, 2, 0, 1, "CAR"); step(2000);
+        std::string car = active(); uint16_t cm = model.slow.model;
+        lib_cmd(LIB_LOAD_MODEL, 2, pm); step(1500);
         printf("    '%s' -> '%s' (both CRSF): restarts %d\n", car.c_str(), active().c_str(), sim_reboots() - rb);
-        CHECK(active().find("PLANE") != std::string::npos && sim_reboots() == rb);
-        { WireProfCmd c = {}; c.op = PROF_LOAD; c.vid = cv; c.pid = cp; cl->profileCmd(c); step(1500); }
+        CHECK(car == "CAR" && active().find("PLANE") != std::string::npos && sim_reboots() == rb);
+        lib_cmd(LIB_LOAD_MODEL, 2, cm); step(1500);
         CHECK(active() == car && sim_reboots() == rb);
-        // 4. a vezérlő kihúzása / bedugása nem tölt be profilt
+        // 4. a vezérlő kihúzása / bedugása: a hozzá kötött rádió már aktív, a modell marad
         sim_pad_plug(false); step(1500); sim_pad_plug(true); step(2500);
         printf("    after re-plugging the controller: '%s'\n", active().c_str());
         CHECK(active() == car && sim_reboots() == rb);
-        // a listában látszik a profilok kimenete
-        bool seen = false; for (int i = 0; i < model.prof_count; i++) if (model.prof_list[i].vid == qv && model.prof_list[i].pid == qp) seen = model.prof_list[i].out_sel == 3;
+        // a listában látszik a modellek kimenete
+        cl->requestLib(LIB_MODELS, 2, 0); step(600);
+        bool seen = false; for (int i = 0; i < model.lib_n[LIB_MODELS]; i++) if (model.lib[LIB_MODELS][i].id == qm) seen = model.lib[LIB_MODELS][i].out_sel == 3;
         CHECK(seen);
         ui::profiles_close(); ui::goto_tab(ui::TAB_HOME); step(300);
     }
@@ -822,7 +899,7 @@ int main(int argc, char** argv) {
             return sink.got.find("none") != std::string::npos ? std::string("none") : hx; };
         say("HELLO\n"); step(200);
         ui::goto_tab(ui::TAB_HOME); step(300);
-        char id[16]; snprintf(id, sizeof id, "%04X %04X", model.slow.prof_vid, model.slow.prof_pid);
+        char id[16]; snprintf(id, sizeof id, "%04X %04X", model.slow.radio, model.slow.model);
         int pages0 = ui::home_dbg_pages();
         std::string before = hget(id);
         printf("    active %s: %d page(s), own layout: %s\n", id, pages0, before == "none" ? "no (uses the default)" : "yes");
@@ -880,37 +957,39 @@ int main(int argc, char** argv) {
         // a szervó- és riasztás-kulcsok a webes szerkesztőnek: GET / SET, érvénytelen elutasítva
         port.got.clear();
         const char* a5 = "GET\n"; br.onData(7, (const uint8_t*)a5, strlen(a5), t); pump("\nOK\n");
-        CHECK(port.got.find("ch.0.out=-100,100,0,0,0\n") != std::string::npos && port.got.find("ta.3=0,0,0,0\n") != std::string::npos);
+        CHECK(port.got.find("out.0=0,-100,100,0,0,0,0\n") != std::string::npos && port.got.find("ta.3=0,0,0,0\n") != std::string::npos);
         port.got.clear();
-        const char* a6 = "SET ch.2.out=-80,90,-25,15,0\nSET ta.1=1,0,110,5\nSET ta.2=18,0,0,0\nSET ch.3.out=50,40,0,0,0\nSET ta.0=4,0,150,0\nAPPLY\n";
+        const char* a6 = "SET out.2=0,-80,90,-25,0,0,0\nSET ta.1=1,0,110,5\nSET ta.2=18,0,0,0\nSET out.3=0,50,40,0,0,0,0\nSET ta.0=4,0,150,0\nAPPLY\n";
         for (const char* q = a6; *q; ) { const char* e = strchr(q, '\n'); size_t before = port.got.size(); br.onData(7, (const uint8_t*)q, e - q + 1, t); q = e + 1;
             for (int i = 0; i < 200 && port.got.size() == before; i++) { br.poll(t += 5); step(5); } }
         for (int i = 0; i < 60; i++) { br.poll(t += 5); step(5); }
         printf("    servo/alarm SET: '%s'\n", port.got.c_str());
         size_t errs = 0; k = 0; while ((k = port.got.find("ERR", k)) != std::string::npos) { errs++; k += 3; }
         CHECK(errs == 2);                                                      // szöveges szenzor, 150 % (a végkitérés a tartományába vágva)
-        CHECK(model.ch[2].lim_min == -80 && model.ch[2].lim_max == 90 && model.ch[2].subtrim == -25 && model.ch[2].slow_up == 15);
+        CHECK(model.out[2].min == -80 && model.out[2].max == 90 && model.out[2].subtrim == -25);
         CHECK(model.talarm[1].sensor == TS_VOLT && model.talarm[1].value == 110 && model.talarm[1].track == 5 && model.talarm[2].sensor == 0);
-        CHECK(model.ch[3].lim_min == 0 && model.ch[3].lim_max == 40);
+        CHECK(model.out[3].min == 0 && model.out[3].max == 40);
         port.got.clear();
-        const char* a7 = "SET ch.2.out=-100,100,0,0,0\nSET ch.3.out=-100,100,0,0,0\nSET ta.1=0,0,0,0\nAPPLY\n";
+        const char* a7 = "SET out.2=0,-100,100,0,0,0,0\nSET out.3=0,-100,100,0,0,0,0\nSET ta.1=0,0,0,0\nAPPLY\n";
         for (const char* q = a7; *q; ) { const char* e = strchr(q, '\n'); size_t before = port.got.size(); br.onData(7, (const uint8_t*)q, e - q + 1, t); q = e + 1;
             for (int i = 0; i < 200 && port.got.size() == before; i++) { br.poll(t += 5); step(5); } }
         for (int i = 0; i < 60; i++) { br.poll(t += 5); step(5); }
-        CHECK(model.ch[2].lim_min == -100 && model.talarm[1].sensor == 0);
+        CHECK(model.out[2].min == -100 && model.out[3].max == 100 && model.talarm[1].sensor == 0);
         // logikai kapcsoló és keverősor a webes szerkesztőnek
         port.got.clear();
-        const char* a8 = "SET ls.4=2,9,1,0,0,0,2,3,105,0,10,0\nSET mx.3=7,3,0,50,-10,8,4,1\nSET ls.5=1,2,0,0,0,0,0,0,50,0,0,0\nSET mx.4=20,1,0,50,0,0,0,0\nAPPLY\n";
+        int fx = free_mix();
+        char a8[320]; snprintf(a8, sizeof a8, "SET ls.4=2,9,1,0,0,0,2,3,105,0,10,0\nSET mx.%d=7,3,0,50,-10,0,0,8,4,1,0,0,0,0,0\nSET ls.5=1,2,0,0,0,0,0,0,50,0,0,0\nSET mx.%d=20,1,0,50,0,0,0,0,0,0,0,0,0,0,0\nAPPLY\n", fx, fx + 1);
         for (const char* q = a8; *q; ) { const char* e = strchr(q, '\n'); size_t before = port.got.size(); br.onData(7, (const uint8_t*)q, e - q + 1, t); q = e + 1;
             for (int i = 0; i < 200 && port.got.size() == before; i++) { br.poll(t += 5); step(5); } }
         for (int i = 0; i < 60; i++) { br.poll(t += 5); step(5); }
         { size_t e2 = 0, kk = 0; while ((kk = port.got.find("ERR", kk)) != std::string::npos) { e2++; kk += 3; } CHECK(e2 == 2); }   // gomb analóg helyett, 20-as csatorna
         CHECK(model.ls[4].func == LS_A_LT_X && model.ls[4].a_type == LSO_TELEM && model.ls[4].x == 105 && model.ls[4].and_type == LSO_BUTTON && model.ls[4].delay == 10);
-        CHECK(model.mixl[3].dest == 7 && model.mixl[3].src_type == LSO_CHANNEL && model.mixl[3].offset == -10 && model.mixl[3].sw_type == LSO_LOGIC && model.mixl[3].flags == 1);
+        CHECK(model.mixl[fx].dest == 7 && model.mixl[fx].src_type == LSO_CHANNEL && model.mixl[fx].offset == -10 && model.mixl[fx].sw_type == LSO_LOGIC && model.mixl[fx].flags == 1);
         port.got.clear();
         { const char* g8 = "GET\n"; br.onData(7, (const uint8_t*)g8, strlen(g8), t); pump("\nOK\n"); }
-        CHECK(port.got.find("ls.4=2,9,1,0,0,0,2,3,105,0,10,0\n") != std::string::npos && port.got.find("mx.3=7,3,0,50,-10,8,4,1\n") != std::string::npos);
-        cl->setLogic(4, WireLogic{}); cl->setMixLine(3, WireMixLine{}); step(300);
+        { char w[64]; snprintf(w, sizeof w, "mx.%d=7,3,0,50,-10,0,0,8,4,1,0,0,0,0,0\n", fx);
+          CHECK(port.got.find("ls.4=2,9,1,0,0,0,2,3,105,0,10,0\n") != std::string::npos && port.got.find(w) != std::string::npos); }
+        cl->setLogic(4, WireLogic{}); cl->setMixLine((uint8_t)fx, WireMixLine{}); step(300);
         br.onDisconnect(7); for (int i = 0; i < 20; i++) { br.poll(t += 5); step(5); }
         cl->setTunnelSink(nullptr);
     }
@@ -1010,8 +1089,7 @@ int main(int argc, char** argv) {
 
     if (full) {
         printf("[28] setup wizard: car (crawler) and twin-motor boat\n");
-        WireChannel saved[6]; for (int i = 0; i < 6; i++) saved[i] = model.ch[i];
-        WireGlobal savedG = model.global;
+        static MixSnap saved; mix_snap(saved);
         auto next_to = [&](const char* name) {
             for (int k = 0; k < 10 && strcmp(ui::wizard_dbg_step_name(), name); k++) { tap_obj(ui::wizard_dbg_next()); step(250); }
             CHECK(!strcmp(ui::wizard_dbg_step_name(), name));
@@ -1033,13 +1111,16 @@ int main(int argc, char** argv) {
         next_to("Switches"); choose("Extra channels", 2); ui::wizard_dbg_aux(0, SRC_BUTTON, 0); ui::wizard_dbg_aux(1, SRC_BUTTON, 1); step(200); snap("92_wizard_car_aux");
         next_to("Review"); snap("92_wizard_car_review");
         apply();
-        const WireChannel& st = model.ch[0]; const WireChannel& th = model.ch[1];
-        printf("    car: CH1 src axis%d w%d expo %d fs %d/%d | CH2 curve %d/%d/%d/%d/%d fs %d/%d | thr check CH%d | CH3 src %d\n",
-               st.src[0].index, st.src[0].weight, st.expo, st.fs_mode, st.fs_value, th.curve[0], th.curve[1], th.curve[2], th.curve[3], th.curve[4], th.fs_mode, th.fs_value,
-               model.global.thr_ch + 1, model.ch[2].src[0].type);
-        CHECK(st.src[0].type == SRC_AXIS && st.src[0].index == 0 && st.weight == 100 && st.expo == 0 && st.fs_mode == 1 && st.fs_value == 0);
-        CHECK(th.curve_on && th.curve[0] == -100 && th.curve[2] == 0 && th.curve[4] == 100 && th.curve[3] > 25 && th.curve[3] < 40 && th.fs_mode == 1 && th.fs_value == 0);
-        CHECK(model.global.thr_ch == 1 && model.ch[2].src[0].type == SRC_BUTTON && model.ch[3].src[0].type == SRC_BUTTON);
+        {   int ks = mix_to(0), kt = mix_to(1), ki = expo_of(0); CHECK(ks >= 0 && kt >= 0 && ki >= 0);
+            const WireExpo& e = model.expo[ki >= 0 ? ki : 0]; const WireOutput& so = model.out[0]; const WireOutput& to = model.out[1]; const WireCurve& cv = model.curve[0];
+            printf("    car: I1 axis%d w%d expo %d | CH1 fs %d/%d | CH2 curve CV%d %d/%d/%d/%d/%d fs %d/%d | thr check CH%d | CH3 src %d\n",
+                   e.src_idx, e.weight, e.curve.value, so.fs_mode, so.fs_value, to.curve, cv.y[0], cv.y[1], cv.y[2], cv.y[3], cv.y[4], to.fs_mode, to.fs_value,
+                   model.global.thr_ch + 1, mix_to(2) >= 0 ? model.mixl[mix_to(2)].src_type : -1);
+            CHECK(ks >= 0 && model.mixl[ks].src_type == LSO_INPUT && model.mixl[ks].src_idx == 0 && e.src_type == LSO_AXIS && e.src_idx == 0 && e.weight == 100 && e.curve.value == 0);
+            CHECK(so.fs_mode == 1 && so.fs_value == 0 && !strncmp(so.name, "Steering", 8));
+            CHECK(to.curve == 1 && cv.points == 5 && cv.y[0] == -100 && cv.y[2] == 0 && cv.y[4] == 100 && cv.y[3] > 25 && cv.y[3] < 40 && to.fs_mode == 1 && to.fs_value == 0);
+            CHECK(model.global.thr_ch == 1 && mix_to(2) >= 0 && model.mixl[mix_to(2)].src_type == LSO_BUTTON && mix_to(3) >= 0 && model.mixl[mix_to(3)].src_type == LSO_BUTTON);
+            CHECK(!(model.mixl[mix_to(2)].flags & MIXL_STICKY)); }             // a varázsló alapja: nyomógomb (Toggle ki)
         sim_pad_axis(3, 0); step(300);       CHECK(abs(pct_of(model.fast.ch[1])) <= 2);            // középen: áll
         sim_pad_axis(3, 32767); step(300);   CHECK(pct_of(model.fast.ch[1]) >= 97);                // teljes gáz
         sim_pad_axis(3, -32767); step(300);  CHECK(pct_of(model.fast.ch[1]) <= -97);               // fék / hátra (crawler: 100%)
@@ -1060,12 +1141,17 @@ int main(int argc, char** argv) {
         next_to("Switches"); choose("Extra channels", 0);
         next_to("Review"); snap("93_wizard_boat_review");
         apply();
-        const WireChannel& ru = model.ch[0]; const WireChannel& ml = model.ch[1]; const WireChannel& mr = model.ch[2];
-        printf("    boat: CH1 rudder expo %d w%d | CH2 %d/%d/%d/%d/%d fs %d | CH3 src w %d,%d | thr check CH%d\n",
-               ru.expo, ru.weight, ml.curve[0], ml.curve[1], ml.curve[2], ml.curve[3], ml.curve[4], ml.fs_value, mr.src[0].weight, mr.src[1].weight, model.global.thr_ch + 1);
-        CHECK(ru.src[0].index == 0 && ru.expo == 30 && ru.weight == 90);
-        CHECK(ml.curve_on && ml.curve[0] == -100 && ml.curve[4] == 100 && ml.fs_value == -100 && mr.fs_value == -100 && model.global.thr_ch == 1);
-        CHECK(ml.src[1].weight == -mr.src[1].weight && ml.src[1].weight != 0);
+        {   int ki = expo_of(0); const WireExpo& ru = model.expo[ki >= 0 ? ki : 0]; const WireOutput& ml = model.out[1]; const WireOutput& mr = model.out[2];
+            int wl = 0, wr = 0; for (int n = 0; n < 2; n++) { int a = mix_to(1, n), b = mix_to(2, n);
+                if (a >= 0 && model.mixl[a].src_idx == 0) wl = model.mixl[a].weight; if (b >= 0 && model.mixl[b].src_idx == 0) wr = model.mixl[b].weight; }
+            printf("    boat: I1 rudder expo %d w%d | CH2 CV%d fs %d | steering into the motors %d / %d | thr check CH%d\n",
+                   ru.curve.value, ru.weight, ml.curve, ml.fs_value, wl, wr, model.global.thr_ch + 1);
+            CHECK(ru.src_idx == 0 && ru.curve.type == CURVE_EXPO && ru.curve.value == 30 && ru.weight == 90);
+            CHECK(ml.curve == 1 && mr.curve == 1 && model.curve[0].y[0] == -100 && model.curve[0].y[4] == 100 && ml.fs_value == -100 && mr.fs_value == -100 && model.global.thr_ch == 1);
+            CHECK(wl == -wr && wl != 0); }
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_inputs_button()); step(400); snap("93b_wizard_boat_inputs");
+        ui::inputs_close(); ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_mixes_button()); step(400); snap("93c_wizard_boat_mixes");
+        ui::mixes_close(); ui::goto_tab(ui::TAB_HOME); step(100);
         sim_pad_axis(3, -32767); sim_pad_axis(0, 0); step(300);
         CHECK(pct_of(model.fast.ch[1]) <= -97 && pct_of(model.fast.ch[2]) <= -97);                 // kar alul: mindkét motor áll
         sim_pad_axis(3, 0); step(300); int l0 = pct_of(model.fast.ch[1]), r0 = pct_of(model.fast.ch[2]);
@@ -1074,79 +1160,75 @@ int main(int argc, char** argv) {
         CHECK(abs(l0 - r0) <= 2 && l0 > -60 && l0 < 40 && l1 > l0 + 10 && r1 < r0 - 10);          // jobbra: a bal motor gyorsul
         sim_pad_axis(0, 16000); sim_pad_axis(3, -32767); step(300);
         // visszaállítás
-        for (int i = 0; i < 6; i++) cl->setChannel((uint8_t)i, saved[i]);
-        cl->setGlobal(savedG); step(400);
+        mix_restore(saved); step(800);
     }
 
     if (full) {
-        printf("[29] dual rate: per-channel second rate, switched by a special function\n");
-        WireChannel saved0 = model.ch[0]; WireSF savedSf[LINK_MAX_SF]; memcpy(savedSf, model.sf, sizeof savedSf);
-        { WireChannel c = model.ch[0];                                    // CH1 = 1. tengely, 100%, lineáris
-          c.src[0].type = SRC_AXIS; c.src[0].index = 0; c.src[0].weight = 100; c.src[1].type = SRC_NONE; c.src[2].type = SRC_NONE;
-          c.weight = 100; c.expo = 0; c.curve_on = 0; c.trim = 0; c.dr_on = 0; c.dr_weight = 100; c.dr_expo = 0; c.dr_curve_on = 0;
-          cl->setChannel(0, c); }
-        for (int i = 0; i < LINK_MAX_SF; i++) cl->setSF((uint8_t)i, WireSF{});
-        sim_pad_axis(0, 32767); sim_pad_buttons(0); step(300);
-        // 1) a csatorna-szerkesztőben: a kapcsoló ki -> a rate 2 sorai rejtve; be -> látszanak
-        ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(0)); step(300);
-        CHECK(strstr(lv_label_get_text(ui::dbg_rate_hint()), "100%") != nullptr);
-        tap_obj(ui::dbg_sub_btn(8)); step(300);
-        CHECK(ui::dbg_dr_switch() && !ui::dbg_dr_rows_visible());
-        snap("94_dr_off");
-        tap_obj(ui::dbg_dr_switch()); step(300);
-        CHECK(model.ch[0].dr_on == 1 && ui::dbg_dr_rows_visible());
-        { WireChannel c = model.ch[0]; c.dr_weight = 50; cl->setChannel(0, c); } step(300);
-        { lv_obj_t* fw = ui::dbg_find_field("Rate 2 weight"); CHECK(fw && !ui::num_field_busy(fw) && ui::num_field_get(fw) == 50); }   // a mező követi a modellt
-        snap("94_dr_on");
-        // a rate 2 görbéje a görbeszerkesztőben (külön a csatorna saját görbéjétől)
-        tap_obj(ui::dbg_dr_curve_button()); step(400);
-        CHECK(ui::curve_dbg_switch()); if (ui::curve_dbg_switch()) tap_obj(ui::curve_dbg_switch()); step(300);
-        CHECK(model.ch[0].dr_curve_on == 1 && model.ch[0].curve_on == 0);
-        tap_obj(ui::curve_dbg_switch()); step(300); CHECK(model.ch[0].dr_curve_on == 0);
-        snap("94_dr_curve");
-        tap_obj(ui::curve_dbg_back()); step(300);
-        CHECK(ui::dbg_sub_open() && ui::dbg_visible(ui::dbg_dr_switch()));          // a görbéből a Rates almenübe tér vissza
-        tap_obj(ui::dbg_sub_back()); step(300);
-        printf("    Rates row: %s\n", lv_label_get_text(ui::dbg_rate_hint()));
-        CHECK(strstr(lv_label_get_text(ui::dbg_rate_hint()), "dual rate 50% (no switch)") != nullptr);
-        // 2) a Dual rate special function az 1. gombra, CH1-re
-        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_sf_button()); step(400);
-        tap_obj(ui::sf_dbg_add()); step(400); CHECK(ui::sf_dbg_in_edit());
-        int slot = ui::sf_dbg_selected();
-        choose("Function", 1); step(300);
-        CHECK(model.sf[slot].type == SF_DUAL_RATE);
-        choose("Dual rate channel", 1); step(300);
-        CHECK(model.sf[slot].override_ch == 0);
-        { WireSF f = model.sf[slot]; f.trig_type = SRC_BUTTON; f.trig_index = 0; f.fire_active = 1; cl->setSF((uint8_t)slot, f); } step(300);
-        snap("95_sf_dual_rate");
-        tap_obj(ui::sf_dbg_back()); step(300); snap("95_sf_list");
-        // 3) a kimenet: gomb fel 100%, gomb le 50% (rate 2), a fast-keretben jelezve
-        int hi = pct_of(model.fast.ch[0]);
-        sim_pad_buttons(1); step(300);
-        int lo = pct_of(model.fast.ch[0]); bool act = (model.fast.dr_active & 1) != 0;
+        printf("[29] EdgeTX inputs: rates on a switch (first active line), expo, diff, custom curve, GV weight, Adjust GV\n");
+        static MixSnap sv; mix_snap(sv);
+        for (int i = 0; i < LINK_MAX_SF; i++) if (model.sf[i].type) cl->setSF((uint8_t)i, WireSF{});
+        int k0 = expo_of(0); CHECK(k0 >= 0);
+        { WireExpo e = model.expo[k0]; e.src_type = LSO_AXIS; e.src_idx = 0; e.weight = 100; e.offset = 0; e.curve = { CURVE_EXPO, 0 }; e.sw_type = 0; e.trim = 1; cl->setExpo((uint8_t)k0, e); }
+        { WireTrims t = model.trims; t.v[0] = 0; cl->setTrims(t); }
+        { WireOutput o = output_default(); io_set_name(o.name, IO_NAME, "Ail"); cl->setOutput(0, o); }
+        sim_pad_axis(0, 32767); sim_pad_buttons(0); step(400);
+        // 1) új sor az I1-en a kijelzőn: a meglévő után kerül, a kapcsolója Button 1
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_inputs_button()); step(400); CHECK(ui::inputs_is_open()); snap("94_inputs");
+        tap_obj(ui::inputs_dbg_input(0)); step(400); CHECK(ui::inputs_dbg_level() == 1 && ui::inputs_dbg_line(0) && !ui::inputs_dbg_line(1));
+        tap_obj(ui::inputs_dbg_add()); step(500); CHECK(ui::inputs_dbg_level() == 2);
+        int k1 = ui::inputs_dbg_sel_line(); CHECK(k1 > k0 && model.expo[k1].chn == 0);
+        choose_src("Input switch", LSO_BUTTON, 0); step(300);
+        CHECK(model.expo[k1].sw_type == LSO_BUTTON && model.expo[k1].sw_idx == 0);
+        snap("94a_input_line");
+        // a kapcsolós sor kerüljön előre, 50%-kal (rate 2)
+        { WireExpo a = model.expo[k0], b = model.expo[k1]; b.weight = 50; cl->setExpo((uint8_t)k0, b); cl->setExpo((uint8_t)k1, a); } step(300);
+        tap_obj(ui::inputs_dbg_back()); step(400); CHECK(ui::inputs_dbg_level() == 1 && ui::inputs_dbg_line(1));
+        snap("94b_input_lines");
+        int hi = pct_of(model.fast.ch[0]); uint8_t l_hi = model.fast.iline[0];
+        sim_pad_buttons(1); step(300); int lo = pct_of(model.fast.ch[0]); uint8_t l_lo = model.fast.iline[0];
         sim_pad_buttons(0); step(300);
-        int back = pct_of(model.fast.ch[0]);
-        printf("    CH1: rate 1 %d%%, rate 2 %d%% (flag %d), released %d%%\n", hi, lo, act, back);
-        CHECK(hi >= 98 && lo >= 48 && lo <= 52 && act && back >= 98 && !(model.fast.dr_active & 1));
-        // a csatornalista jelzi: "CH1  R2"
-        sim_pad_buttons(1); ui::goto_tab(ui::TAB_CHANNELS); step(400); snap("96_channels_rate2");
-        // 4) rate 2 görbével: a 100% bemenet a görbe utolsó pontjára kerül
-        { WireChannel c = model.ch[0]; c.dr_curve_on = 1; c.dr_curve[0] = -40; c.dr_curve[1] = -20; c.dr_curve[2] = 0; c.dr_curve[3] = 20; c.dr_curve[4] = 40; c.dr_weight = 100; cl->setChannel(0, c); }
-        step(300); int cv = pct_of(model.fast.ch[0]); CHECK(cv >= 38 && cv <= 42);
-        // 5) a csatornán kikapcsolt dual rate: a kapcsoló nem hat rá
-        { WireChannel c = model.ch[0]; c.dr_on = 0; cl->setChannel(0, c); } step(300);
-        CHECK(pct_of(model.fast.ch[0]) >= 98 && !(model.fast.dr_active & 1));
-        // 6) "minden csatorna": csak a bekapcsolt dual rate-ű csatornák váltanak
-        { WireChannel c = model.ch[0]; c.dr_on = 1; c.dr_curve_on = 0; c.dr_weight = 30; cl->setChannel(0, c); }
-        { WireSF f = model.sf[slot]; f.override_ch = LINK_DR_ALL; cl->setSF((uint8_t)slot, f); } step(300);
-        printf("    all channels: CH1 %d%%, active mask 0x%04X\n", pct_of(model.fast.ch[0]), model.fast.dr_active);
-        CHECK(model.sf[slot].override_ch == LINK_DR_ALL && pct_of(model.fast.ch[0]) >= 28 && pct_of(model.fast.ch[0]) <= 32 && model.fast.dr_active == 1);
-        // a link elutasítja a hibás értéket (17. csatorna)
-        { WireSF f = model.sf[slot]; f.override_ch = 17; cl->setSF((uint8_t)slot, f); } step(300);
-        CHECK(model.sf[slot].override_ch == LINK_DR_ALL || model.err_count > 0);
+        printf("    I1: no switch %d%% (line %d), Button 1 %d%% (line %d)\n", hi, l_hi, lo, l_lo);
+        CHECK(hi >= 98 && lo >= 48 && lo <= 52 && l_hi == k1 && l_lo == k0);
+        tap_obj(ui::inputs_dbg_back()); step(300); tap_obj(ui::inputs_dbg_back()); step(300);
+        // 2) a görbék az alap soron (k1): expo 50 fél botnál, diff 50 a pozitív oldalon, CV2 és tükrözve
+        auto base = [&](WireCurveRef r, int16_t w = 100) { WireExpo e = model.expo[k1]; e.curve = r; e.weight = w; cl->setExpo((uint8_t)k1, e); step(300); };
+        sim_pad_axis(0, 16384); base({ CURVE_EXPO, 50 }); int ex = pct_of(model.fast.ch[0]);
+        sim_pad_axis(0, 32767); base({ CURVE_DIFF, 50 }); int dp = pct_of(model.fast.ch[0]);
+        sim_pad_axis(0, -32767); step(300); int dn = pct_of(model.fast.ch[0]);
+        { WireCurve c = curve_default(); c.points = 3; c.y[0] = -100; c.y[1] = 0; c.y[2] = 60; io_set_name(c.name, CURVE_NAME, "Soft"); cl->setCurve(1, c); }
+        sim_pad_axis(0, 32767); base({ CURVE_CUSTOM, 2 }); int cvp = pct_of(model.fast.ch[0]);
+        base({ CURVE_CUSTOM, -2 }); int cvm = pct_of(model.fast.ch[0]);
+        printf("    expo 50 @50%%: %d%% | diff 50: +%d%% / %d%% | CV2 @100%%: %d%%, !CV2: %d%%\n", ex, dp, dn, cvp, cvm);
+        CHECK(ex >= 29 && ex <= 33 && dp >= 48 && dp <= 52 && dn <= -98 && cvp >= 58 && cvp <= 62 && cvm <= -98);
+        // a görbeszerkesztő: a CV2 3 pontja
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_curves_button()); step(400); tap_obj(ui::curve_dbg_row(1)); step(400);
+        tap_obj(ui::curve_dbg_next()); step(200); CHECK(ui::curve_dbg_selected() == 1);
+        snap("95_curve_cv2");
+        tap_obj(ui::curve_dbg_back()); step(300); snap("95b_curves"); tap_obj(ui::curve_dbg_back()); step(300);
+        // 3) súly egy GV-ből: GV1 = 40 -> 40%; az "Adjust GV" a Button 2-re 80-at ír
+        { WireGVar g = gvar_default(); g.value = 40; io_set_name(g.name, CURVE_NAME, "Rate"); cl->setGVar(0, g); }
+        base({ CURVE_EXPO, 0 }, GV_REF + 1); int g40 = pct_of(model.fast.ch[0]);
+        { WireSF f{}; f.type = SF_ADJUST_GV; f.trig_type = SRC_BUTTON; f.trig_index = 1; f.fire_active = 1; f.override_ch = 0; f.timer_idx = 0; f.sound_track = 80; cl->setSF(0, f); }
+        step(300); sim_pad_buttons(2); step(400); int g80 = pct_of(model.fast.ch[0]); sim_pad_buttons(0); step(300);
+        printf("    weight GV1: %d%%, after Adjust GV1 = 80: %d%% (GV1 = %d)\n", g40, g80, model.gv[0].value);
+        CHECK(g40 >= 38 && g40 <= 42 && g80 >= 78 && g80 <= 82 && model.gv[0].value == 80);
+        { char b[48]; CHECK(!strcmp(ui::sf_function_text(model.sf[0], b, sizeof b), "GV1 = 80")); }
+        // léptetés: Button 3 minden nyomásra -30
+        { WireSF f{}; f.type = SF_ADJUST_GV; f.trig_type = SRC_BUTTON; f.trig_index = 2; f.fire_active = 1; f.override_ch = 0; f.timer_idx = 2; f.sound_track = (uint16_t)(int16_t)-30; cl->setSF(1, f); }
+        step(300); for (int n = 0; n < 2; n++) { sim_pad_buttons(4); step(200); sim_pad_buttons(0); step(200); }
+        printf("    two steps of -30: GV1 = %d, CH1 %d%%\n", model.gv[0].value, pct_of(model.fast.ch[0]));
+        CHECK(model.gv[0].value == 20 && pct_of(model.fast.ch[0]) >= 18 && pct_of(model.fast.ch[0]) <= 22);
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_gvars_button()); step(400); CHECK(ui::gvars_is_open()); snap("96_gvars");
+        tap_obj(ui::gvars_dbg_row(0)); step(400); CHECK(ui::gvars_dbg_in_edit()); snap("96b_gvar_edit");
+        tap_obj(ui::gvars_dbg_back()); step(300); tap_obj(ui::gvars_dbg_back()); step(300);
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_sf_button()); step(400); tap_obj(ui::sf_dbg_row(1)); step(400); snap("96c_sf_adjust_gv");
+        tap_obj(ui::sf_dbg_back()); step(200); tap_obj(ui::sf_dbg_back()); step(200);
+        // érvénytelen: GV-hivatkozás a tartományon kívül (GV10)
+        { WireExpo e = model.expo[k1]; e.weight = GV_REF + 10; cl->setExpo((uint8_t)k1, e); } step(300);
+        CHECK(model.expo[k1].weight == GV_REF + 1 || model.err_count > 0);
         // visszaállítás
         sim_pad_buttons(0); sim_pad_axis(0, 16000);
-        cl->setChannel(0, saved0); for (int i = 0; i < LINK_MAX_SF; i++) cl->setSF((uint8_t)i, savedSf[i]); step(400);
+        mix_restore(sv); step(800);
         ui::goto_tab(ui::TAB_HOME); step(200);
     }
 
@@ -1154,22 +1236,22 @@ int main(int argc, char** argv) {
         printf("[30] trim: held virtual button stops at centre, continues after a pause; trim beeps\n");
         ui::goto_tab(ui::TAB_HOME); ui::home_dbg_goto(1); step(400);
         lv_obj_t* v3 = ui::home_dbg_virt(2); CHECK(v3);
-        WireChannel savedT = model.ch[0];
-        CHECK(savedT.trim_up == TRIM_BTN_VIRT0 + 2);                       // a [6]-os tesztből: Virt 3 = CH1 trim fel
-        { WireChannel c = model.ch[0]; c.trim = -3; c.trim_step = 1; cl->setChannel(0, c); } step(300);
+        WireTrims savedT = model.trims; WireTrimBtns savedB = model.tbtn;
+        { WireTrimBtns b = model.tbtn; b.up[0] = TRIM_BTN_VIRT0 + 2; cl->setTrimBtns(b); }   // Virt 3 = T1 fel (mint a [14]-ben)
+        { WireTrims t = model.trims; t.v[0] = -3; t.step = 1; cl->setTrims(t); } step(300);
         sink.beeps.clear();
         int x = 0, y = 0; if (v3) center(v3, &x, &y);
         press(x, y);
         int t_zero = -1, t_left = -1, maxT = -100;
         for (int ms = 0; ms < 2500; ms += 10) {
-            step(10); int t = model.ch[0].trim; if (t > maxT) maxT = t;
+            step(10); int t = model.trims.v[0]; if (t > maxT) maxT = t;
             if (t == 0 && t_zero < 0) t_zero = ms;
             if (t_zero >= 0 && t > 0 && t_left < 0) t_left = ms;
         }
         release(); step(300);
-        printf("    held from -3: reached 0 at %d ms, moved on at %d ms (pause %d ms), ended at %+d\n", t_zero, t_left, t_left - t_zero, model.ch[0].trim);
+        printf("    held from -3: reached 0 at %d ms, moved on at %d ms (pause %d ms), ended at %+d\n", t_zero, t_left, t_left - t_zero, model.trims.v[0]);
         CHECK(t_zero >= 0 && t_left > t_zero && t_left - t_zero >= 750 && t_left - t_zero <= 1000);
-        CHECK(model.ch[0].trim > 0);
+        CHECK(model.trims.v[0] > 0);
         // a csipogások: lépésenként egy, középen a külön jelzés, magasság a helyzet szerint
         int nTrim = 0, nCenter = 0; bool rising = true; int lastP = -1;
         for (uint16_t b : sink.beeps) {
@@ -1180,12 +1262,17 @@ int main(int argc, char** argv) {
         printf("    beeps: %zu (trim %d, centre %d)\n", sink.beeps.size(), nTrim, nCenter);
         CHECK(nCenter == 1 && nTrim >= 3 && rising);
         // átugrás: 3-as lépésközzel -2-ről nem megy át +1-re, hanem 0-n megáll
-        { WireChannel c = model.ch[0]; c.trim = -2; c.trim_step = 3; cl->setChannel(0, c); } step(300);
+        { WireTrims t = model.trims; t.v[0] = -2; t.step = 3; cl->setTrims(t); } step(300);
         tap_obj(v3); step(300);
-        CHECK(model.ch[0].trim == 0);
+        CHECK(model.trims.v[0] == 0);
         tap_obj(v3); step(300);
-        CHECK(model.ch[0].trim == 3);                                       // egy új nyomás azonnal továbbvisz
-        cl->setChannel(0, savedT); step(400);
+        CHECK(model.trims.v[0] == 3);                                       // egy új nyomás azonnal továbbvisz
+        // a Model › Trims almenü
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_sub_btn(11)); step(400); CHECK(ui::dbg_sub_open());
+        { lv_obj_t* f = ui::dbg_trim_value(0); CHECK(f && ui::num_field_get(f) == 3); }
+        snap("97a_trims");
+        tap_obj(ui::dbg_sub_back()); step(300);
+        cl->setTrims(savedT); cl->setTrimBtns(savedB); step(400);
         // a hangbeállítások: a Beeps kapcsoló kikapcsolva elrejti a sorait
         ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_sound_button()); step(400);
         tap_obj(ui::sound_dbg_beeps()); step(400); CHECK(ui::sound_dbg_view() == 4);
@@ -1202,34 +1289,45 @@ int main(int argc, char** argv) {
     }
 
     if (full) {
-        printf("[31] servo layer: limits, subtrim, slow\n");
-        WireChannel saved0 = model.ch[0];
-        { WireChannel c = model.ch[0];
-          c.src[0].type = SRC_AXIS; c.src[0].index = 0; c.src[0].weight = 100; c.src[1].type = SRC_NONE; c.src[2].type = SRC_NONE;
-          c.weight = 100; c.expo = 0; c.curve_on = 0; c.trim = 0; c.dr_on = 0; c.lim_min = -100; c.lim_max = 100; c.subtrim = 0; c.slow_up = 0; c.slow_dn = 0;
-          cl->setChannel(0, c); }
+        printf("[31] outputs and mix timing (EdgeTX): limits scale, subtrim, reverse, output curve; mix slow and delay\n");
+        static MixSnap sv; mix_snap(sv);
+        int km = mix_to(0); CHECK(km >= 0);
+        { WireOutput o = output_default(); cl->setOutput(0, o); WireTrims t = model.trims; memset(t.v, 0, sizeof t.v); cl->setTrims(t); }
         sim_pad_axis(0, 32767); step(300); int full_ = pct_of(model.fast.ch[0]);
-        { WireChannel c = model.ch[0]; c.lim_max = 60; c.lim_min = -40; cl->setChannel(0, c); } step(300);
+        { WireOutput o = model.out[0]; o.max = 60; o.min = -40; cl->setOutput(0, o); } step(300);
         int hi = pct_of(model.fast.ch[0]); sim_pad_axis(0, -32767); step(300); int lo = pct_of(model.fast.ch[0]);
-        printf("    limits -40/+60: full %d%% -> %d%%, low %d%%\n", full_, hi, lo);
-        CHECK(full_ >= 99 && hi >= 59 && hi <= 61 && lo <= -39 && lo >= -41);
-        { WireChannel c = model.ch[0]; c.lim_min = -100; c.lim_max = 100; c.subtrim = 55; cl->setChannel(0, c); }
+        sim_pad_axis(0, 16384); step(300); int half = pct_of(model.fast.ch[0]);
+        printf("    limits -40/+60: full %d%% -> %d%%, low %d%%, half stick %d%% (scaled, not clipped)\n", full_, hi, lo, half);
+        CHECK(full_ >= 99 && hi >= 59 && hi <= 61 && lo <= -39 && lo >= -41 && half >= 28 && half <= 32);
+        { WireOutput o = model.out[0]; o.min = -100; o.max = 100; o.subtrim = 55; cl->setOutput(0, o); }
         sim_pad_axis(0, 0); step(300); int st = pct_of(model.fast.ch[0]);
         printf("    subtrim +5.5%%: centre %d%%\n", st); CHECK(st >= 5 && st <= 6);
-        // lassítás: fel 1,0 s a teljes útra, le azonnal
-        { WireChannel c = model.ch[0]; c.subtrim = 0; c.slow_up = 10; c.slow_dn = 0; cl->setChannel(0, c); }
+        { WireOutput o = model.out[0]; o.subtrim = 0; o.flags = OUT_REVERSE; cl->setOutput(0, o); }
+        sim_pad_axis(0, 32767); step(300); int rv = pct_of(model.fast.ch[0]); CHECK(rv <= -99);
+        { WireCurve c = curve_default(); c.points = 2; c.y[0] = -50; c.y[1] = 50; cl->setCurve(2, c);
+          WireOutput o = model.out[0]; o.flags = 0; o.curve = 3; cl->setOutput(0, o); } step(300);
+        int oc = pct_of(model.fast.ch[0]); printf("    reversed %d%%, output curve CV3 (-50..50) %d%%\n", rv, oc); CHECK(oc >= 49 && oc <= 51);
+        { WireOutput o = model.out[0]; o.curve = 0; cl->setOutput(0, o); }
+        // lassítás a keverősoron: fel 1,0 s a teljes útra, le azonnal
+        { WireMixLine l = model.mixl[km]; l.slow_up = 10; l.slow_dn = 0; cl->setMixLine((uint8_t)km, l); }
         sim_pad_axis(0, -32767); step(300);
         sim_pad_axis(0, 32767); step(250); int a250 = pct_of(model.fast.ch[0]); step(250); int a500 = pct_of(model.fast.ch[0]); step(700); int a1200 = pct_of(model.fast.ch[0]);
         sim_pad_axis(0, -32767); step(60); int down = pct_of(model.fast.ch[0]);
         printf("    slow up 1.0 s: %d%% @250 ms, %d%% @500 ms, %d%% @1200 ms; down (instant) %d%%\n", a250, a500, a1200, down);
         CHECK(a250 > -70 && a250 < -30 && a500 > -20 && a500 < 20 && a1200 >= 99 && down <= -99);
-        // a kijelzős aloldal
-        ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(0)); step(300);
-        tap_obj(ui::dbg_sub_btn(7)); step(400); snap("98_servo");
+        // késleltetés: egy MAX-sor a CH9-re, Button 6-ra, 0,5 s késleltetéssel be
+        { int f = free_mix(); WireMixLine l = mixline(8, LSO_MAX, 0, 100); l.sw_type = LSO_BUTTON; l.sw_idx = 5; l.delay_up = 5; cl->setMixLine((uint8_t)f, l); step(300);
+          sim_pad_buttons(0x20); step(300); int d300 = pct_of(model.fast.ch[8]); step(400); int d700 = pct_of(model.fast.ch[8]); sim_pad_buttons(0); step(200);
+          printf("    delay 0.5 s: CH9 %d%% @300 ms, %d%% @700 ms\n", d300, d700); CHECK(abs(d300) <= 1 && d700 >= 99);
+          cl->setMixLine((uint8_t)f, WireMixLine{}); }
+        // a kijelzős szerkesztők
+        ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(0)); step(300); snap("98_output");
         { lv_obj_t* f = ui::dbg_find_field("Lower limit"); CHECK(f && ui::num_field_get(f) == -100); }
-        { lv_obj_t* f = ui::dbg_find_field("Slow"); CHECK(f); }
-        // a varázsló nem írja felül a szervóbeállításokat
-        cl->setChannel(0, saved0); sim_pad_axis(0, 16000); step(300);
+        tap_obj(ui::dbg_edit_btn(6)); step(400); if (ui::mixes_dbg_line(0)) tap_obj(ui::mixes_dbg_line(0)); step(400);
+        { lv_obj_t* f = ui::dbg_find_field("Mix slow up"); CHECK(f && ui::num_field_get(f) == 10); }
+        snap("98b_mix_line");
+        ui::mixes_close(); ui::goto_tab(ui::TAB_HOME); step(100);
+        mix_restore(sv); sim_pad_axis(0, 16000); step(400);
         ui::goto_tab(ui::TAB_HOME); step(200);
     }
 
@@ -1308,7 +1406,7 @@ int main(int argc, char** argv) {
         CHECK(ui::logic_is_open()); snap("A0_logic_list_empty");
         tap_obj(ui::logic_dbg_row(0)); step(400); CHECK(ui::logic_dbg_in_edit());
         choose("Logic function", 2); step(300);                               // a < x
-        choose("Logic A source", 4); step(300);                               // Telemetry -> Battery, 10.5 V
+        choose("Logic A source", 7); step(300);                               // Telemetry -> Battery, 10.5 V
         const WireLogic& l0 = model.ls[0];
         printf("    L1: func %u a %u/%u x %ld\n", l0.func, l0.a_type, l0.a_idx, (long)l0.x);
         CHECK(l0.func == LS_A_LT_X && l0.a_type == LSO_TELEM && l0.a_idx == TS_VOLT && l0.x == 105);
@@ -1338,8 +1436,9 @@ int main(int argc, char** argv) {
         snap("A3_logic_list");
         // speciális funkció L2-re: CH5 felülírva +40 %-ra; csatornaforrás L1: CH6 magasra
         { WireSF f{}; f.type = SF_OVERRIDE; f.trig_type = SRC_LOGIC; f.trig_index = 1; f.override_pct = 0; f.fire_active = 1; f.override_ch = 4; f.override_pct = 40; cl->setSF(11, f); }
-        WireChannel orig6 = model.ch[5];
-        { WireChannel w = model.ch[5]; for (auto& m : w.src) m = WireMix{}; w.src[0].type = SRC_LOGIC; w.src[0].index = 0; w.src[0].weight = 100; w.src[0].target = TGT_HIGH; w.base = TGT_LOW; cl->setChannel(5, w); }
+        static MixSnap sv6; mix_snap(sv6);
+        for (int k = 0; k < MIXL_MAX; k++) if (model.mixl[k].src_type && model.mixl[k].dest == 5) cl->setMixLine((uint8_t)k, WireMixLine{});
+        int k6 = free_mix(); cl->setMixLine((uint8_t)k6, mixline(5, LSO_LOGIC, 0));            // CH6 = L1 (kapcsoló: -100 / +100 %)
         step(400);
         printf("    with L2 on: CH5 %d%%, CH6 %d%%\n", pct_of(model.fast.ch[4]), pct_of(model.fast.ch[5]));
         CHECK(abs(pct_of(model.fast.ch[4]) - 40) <= 1 && pct_of(model.fast.ch[5]) >= 99);
@@ -1353,7 +1452,7 @@ int main(int argc, char** argv) {
         tap_obj(ui::sf_dbg_back()); step(200); tap_obj(ui::sf_dbg_back()); step(200);
         // takarítás
         cl->setSF(11, WireSF{}); for (int i = 0; i < 3; i++) cl->setLogic((uint8_t)i, WireLogic{});
-        cl->setChannel(5, orig6);
+        mix_restore(sv6);
         sim_telem_enable(false); step(400);
     }
 
@@ -1405,49 +1504,122 @@ int main(int argc, char** argv) {
         // újraindítás után a fájlból jön vissza
         ui::gpslog_begin("/tmp/anytx_sim_fs", nullptr);
         CHECK(ui::gpslog_last().valid && ui::gpslog_last().from_file && ui::gpslog_last().lat == 475012345);
-        CHECK(!strcmp(ui::gpslog_last().model, "SLOT 3CAR"));
+        printf("    last model: '%s'\n", ui::gpslog_last().model); CHECK(!strcmp(ui::gpslog_last().model, "CAR"));
         { char b[40]; CHECK(!strcmp(ui::gps_age_text(ui::gpslog_last(), 0, b, sizeof b), "Before the last restart")); }
         cl->setSF(10, WireSF{}); step(200);
     }
 
     if (full) {
-        printf("[35] free mixes: CH1 into CH8, switch, replace, editor\n");
-        sim_pad_axis(0, 16384); step(300);
+        printf("[35] mixes: CH8 += CH1 x 50%%, switch, multiply, replace; the editor\n");
+        for (int k = 0; k < MIXL_MAX; k++) if (model.mixl[k].src_type && model.mixl[k].dest == 7) cl->setMixLine((uint8_t)k, WireMixLine{});
+        sim_pad_axis(0, 16384); step(400);
         int ch1 = pct_of(model.fast.ch[0]), ch8 = pct_of(model.fast.ch[7]);
-        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_mixes_button()); step(400); CHECK(ui::mixes_is_open());
-        tap_obj(ui::mixes_dbg_row(0)); step(400); CHECK(ui::mixes_dbg_in_edit());
-        choose("Mix source", 3); step(300);                                    // Channel (before mixes): CH1
-        choose("Mix destination", 7); step(300);                               // CH8
-        const WireMixLine& x = model.mixl[0];
+        ui::goto_tab(ui::TAB_CHANNELS); step(100); tap_obj(ui::dbg_channel_row(7)); step(300);
+        tap_obj(ui::dbg_edit_btn(6)); step(400); CHECK(ui::mixes_is_open() && ui::mixes_dbg_level() == 1 && !ui::mixes_dbg_line(0));
+        tap_obj(ui::mixes_dbg_add()); step(400); CHECK(ui::mixes_dbg_in_edit());
+        choose_src("Mix source", LSO_CHANNEL, 0); step(300);
+        int k = ui::mixes_dbg_sel_line(); CHECK(k >= 0);
+        const WireMixLine& x = model.mixl[k >= 0 ? k : 0];
         CHECK(x.src_type == LSO_CHANNEL && x.src_idx == 0 && x.dest == 7 && x.weight == 100);
-        { WireMixLine l = x; l.weight = 50; cl->setMixLine(0, l); } step(400);
+        { WireMixLine l = x; l.weight = 50; cl->setMixLine((uint8_t)k, l); } step(400);
         int after = pct_of(model.fast.ch[7]);
         printf("    CH1 %d%%, CH8 %d%% -> %d%% with CH8 += CH1 x 50%%\n", ch1, ch8, after);
-        CHECK(abs(after - (ch8 + ch1 / 2)) <= 2);
+        CHECK(ch8 == 0 && abs(after - ch1 / 2) <= 2);
         snap("C0_mix_edit");
         // csak amíg a Button 5 nyomva
-        choose("Mix switch source", 1); step(300); choose("Mix switch", 4); step(300);
-        CHECK(model.mixl[0].sw_type == LSO_BUTTON && model.mixl[0].sw_idx == 4);
-        step(300); CHECK(abs(pct_of(model.fast.ch[7]) - ch8) <= 1);
+        choose_src("Mix switch", LSO_BUTTON, 4); step(300);
+        CHECK(model.mixl[k].sw_type == LSO_BUTTON && model.mixl[k].sw_idx == 4);
+        step(300); CHECK(abs(pct_of(model.fast.ch[7])) <= 1);
         sim_pad_buttons(0x10); step(300); CHECK(abs(pct_of(model.fast.ch[7]) - after) <= 2);
-        sim_pad_buttons(0); step(200);
-        tap_obj(ui::mixes_dbg_back()); step(300);
-        printf("    row: %s\n", ui::mixes_dbg_hint(0));
-        CHECK(!strcmp(ui::mixes_dbg_hint(0), "CH8 += CH1 x 50%  (when Button 5)"));
-        // 2. sor: fix 30 %, csere-módban, mindig -> CH8 = 30 %, a mix 1 előtte hatástalan
-        { WireMixLine l{}; l.dest = 7; l.src_type = MIXL_SRC_MAX; l.weight = 30; l.flags = MIXL_REPLACE; cl->setMixLine(1, l); } step(400);
+        tap_obj(ui::mixes_dbg_back()); step(300); CHECK(ui::mixes_dbg_level() == 1 && ui::mixes_dbg_line(0));
+        // 2. sor: szorzás MAX x 50%-kal (a gomb még nyomva)
+        { WireMixLine l = mixline(7, LSO_MAX, 0, 50); l.mltpx = MLTPX_MUL; int f = free_mix(); cl->setMixLine((uint8_t)f, l); } step(400);
+        int mul = pct_of(model.fast.ch[7]); printf("    multiply x50%%: CH8 %d%%\n", mul); CHECK(abs(mul - after / 2) <= 2);
+        // 3. sor: csere 30 %-ra
+        { WireMixLine l = mixline(7, LSO_MAX, 0, 30); l.mltpx = MLTPX_REPL; int f = free_mix(); cl->setMixLine((uint8_t)f, l); } step(400);
         printf("    replace: CH8 %d%%\n", pct_of(model.fast.ch[7])); CHECK(abs(pct_of(model.fast.ch[7]) - 30) <= 1);
+        sim_pad_buttons(0); step(300);
+        snap("C1_mix_lines");
         // érvénytelen sor: elutasítva
-        { WireMixLine l{}; l.dest = 20; l.src_type = LSO_AXIS; l.weight = 50; cl->setMixLine(2, l); } step(400);
-        CHECK(model.mixl[2].src_type == LSO_NONE || model.mixl[2].dest < 16);
-        snap("C1_mix_list");
-        tap_obj(ui::mixes_dbg_back()); step(200);
-        ui::goto_tab(ui::TAB_CHANNELS); step(300);
+        { int f = free_mix(); WireMixLine l = mixline(20, LSO_AXIS, 0, 50); cl->setMixLine((uint8_t)f, l); step(400); CHECK(model.mixl[f].src_type == LSO_NONE); }
+        tap_obj(ui::mixes_dbg_back()); step(300);
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_mixes_button()); step(400);
+        printf("    CH8 row: %s\n", ui::mixes_dbg_hint(7));
+        CHECK(strstr(ui::mixes_dbg_hint(7), "+= CH1") != nullptr && strstr(ui::mixes_dbg_hint(7), "(Button 5)") != nullptr);
+        snap("C2_mix_channels");
+        ui::mixes_close(); ui::goto_tab(ui::TAB_CHANNELS); step(300);
         printf("    CH8 hint: %s\n", lv_label_get_text(ui::dbg_channel_hint(7)));
-        CHECK(strstr(lv_label_get_text(ui::dbg_channel_hint(7)), "+2 mix") != nullptr);
-        for (int i = 0; i < 3; i++) cl->setMixLine((uint8_t)i, WireMixLine{});
+        CHECK(strstr(lv_label_get_text(ui::dbg_channel_hint(7)), "+1") != nullptr);
+        for (int q = 0; q < MIXL_MAX; q++) if (model.mixl[q].src_type && model.mixl[q].dest == 7) cl->setMixLine((uint8_t)q, WireMixLine{});
         sim_pad_axis(0, 0); step(400);
-        CHECK(abs(pct_of(model.fast.ch[7]) - ch8) <= 1);
+        CHECK(abs(pct_of(model.fast.ch[7])) <= 1);
+    }
+
+    if (full) {
+        printf("[36] radio controls: teach wizard (axis + name + trim buttons), names in the pickers, inputs from controls\n");
+        static MixSnap sv; mix_snap(sv);
+        ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_controls_button()); step(400); CHECK(ui::controls_is_open());
+        sim_pad_axis(1, 0); sim_pad_buttons(0); step(200);
+        tap_obj(ui::controls_dbg_teach()); step(300); CHECK(ui::controls_dbg_step() == 1);
+        for (int v = 0; v <= 30000; v += 3000) { sim_pad_axis(1, (int16_t)v); step(40); }
+        sim_pad_axis(1, 0); step(300); CHECK(ui::controls_dbg_step() == 2 && ui::textkb_is_open());
+        { lv_obj_t* clr = ui::textkb_dbg_key("CLR"); if (clr) tap_obj(clr); }
+        kb_type("elev"); { lv_obj_t* ok = ui::textkb_dbg_key("OK"); if (ok) tap_obj(ok); } step(400);
+        CHECK(ui::controls_dbg_step() == 3 && ui::dialog_is_open());               // "trim buttons?"
+        snap("D0_teach_trim_ask");
+        tap_obj(ui::dbg_dialog_ok()); step(400);
+        sim_pad_buttons(1u << 6); step(120); sim_pad_buttons(0); step(300);       // fel: Button 7
+        sim_pad_buttons(1u << 7); step(120); sim_pad_buttons(0); step(300);       // le: Button 8
+        CHECK(ui::controls_dbg_step() == 5 && ui::dialog_is_open());               // "another?"
+        tap_obj(ui::dbg_dialog_cancel()); step(400);
+        int ci = -1; for (int i = 0; i < CTL_MAX; i++) if (model.ctl[i].type == LSO_AXIS && model.ctl[i].idx == 1) ci = i;
+        CHECK(ci >= 0);
+        if (ci >= 0) {
+            const WireControl& c = model.ctl[ci];
+            printf("    control %d: '%.10s' axis %d trim T%d (up %d down %d)\n", ci, c.name, c.idx + 1, c.trim, model.tbtn.up[c.trim ? c.trim - 1 : 0], model.tbtn.dn[c.trim ? c.trim - 1 : 0]);
+            CHECK(!strncmp(c.name, "elev", 4) && c.trim >= 1 && model.tbtn.up[c.trim - 1] == 6 && model.tbtn.dn[c.trim - 1] == 7);
+        }
+        snap("D1_controls");
+        // a név a forrásválasztókban
+        { char b[32]; ui::src_name(LSO_AXIS, 1, b, sizeof b); printf("    axis 2 is now '%s'\n", b); CHECK(!strcmp(b, "elev")); }
+        // bemenetek a vezérlőkből
+        tap_obj(ui::controls_dbg_make()); step(300); CHECK(ui::dialog_is_open());
+        { lv_obj_t* okb = ui::dbg_dialog_ok(); if (okb) { int x, y; center(okb, &x, &y); press(x, y); step(1600); release(); step(1200); } }
+        printf("    I1 '%.8s' from axis %d, trim T%d; CH1 mix from I%d\n", model.in_name[0].name, model.expo[0].src_idx + 1, model.expo[0].trim, model.mixl[0].src_idx + 1);
+        CHECK(!strncmp(model.in_name[0].name, "elev", 4) && model.expo[0].src_type == LSO_AXIS && model.expo[0].src_idx == 1 && model.mixl[0].src_type == LSO_INPUT && model.mixl[0].dest == 0);
+        CHECK(expo_of(1) < 0 && mix_to(1) < 0);
+        sim_pad_axis(1, -32767); step(300); CHECK(pct_of(model.fast.ch[0]) <= -99);
+        int t0 = model.trims.v[ci >= 0 ? model.ctl[ci].trim - 1 : 0];
+        sim_pad_buttons(1u << 6); step(150); sim_pad_buttons(0); step(300);
+        CHECK(model.trims.v[ci >= 0 ? model.ctl[ci].trim - 1 : 0] == t0 + model.trims.step);
+        tap_obj(ui::controls_dbg_back()); step(300);
+        // a vezérlő törlése
+        { WireControl z{}; cl->setControl((uint8_t)ci, z); WireTrimBtns b = model.tbtn; if (ci >= 0) { b.up[0] = b.dn[0] = 0xFF; } cl->setTrimBtns(b); }
+        sim_pad_axis(1, -24000); mix_restore(sv); step(800);
+        ui::goto_tab(ui::TAB_HOME); step(200);
+    }
+
+    if (full) {
+        printf("[37] built-in radio: own controls without USB, its models, delete\n");
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_profiles_button()); step(800);
+        tap_obj(ui::profiles_dbg_radio(0)); step(800);                        // BUILT-IN
+        CHECK(ui::profiles_dbg_level() == 1 && model.lib_total[LIB_MODELS] == 1);
+        snap("E0_builtin_radio");
+        tap_obj(ui::profiles_dbg_load_radio()); step(300); tap_obj(ui::dbg_dialog_ok()); step(2000);
+        printf("    active: radio %d '%s' model %d '%s', panel I/O %d\n", model.slow.radio, model.slow.radio_name, model.slow.model, model.slow.prof_name, model.prof.panel_io);
+        CHECK(model.slow.radio == 1 && model.slow.model == 1 && model.prof.panel_io == 1);
+        // a beépített modell: a panel potja (IO49) vagy a virtuális tengelyek adják a botokat
+        { int k = expo_of(0); CHECK(k >= 0 && (model.expo[k].src_type == LSO_PAXIS || model.expo[k].src_type == LSO_VAXIS)); }
+        // vissza a USB-s rádióra: a kötés miatt bedugáskor is ez töltődne
+        lib_cmd(LIB_LOAD_RADIO, 2, 0); step(2000);
+        CHECK(model.slow.radio == 2);
+        // egy harmadik rádió (kézi, a mostani másolata), majd törlés a modelljeivel
+        lib_cmd(LIB_NEW_RADIO, 0, 0, 2, "SPARE"); step(2000);
+        CHECK(model.slow.radio == 3 && file_exists("/tmp/anytx_sim_fs/r/0003/0001.bin"));
+        lib_cmd(LIB_DEL_RADIO, 3, 0); step(1200);
+        CHECK(!file_exists("/tmp/anytx_sim_fs/r/0003/radio.bin") && model.slow.radio == 0);
+        lib_cmd(LIB_LOAD_RADIO, 2, 0); step(2000); CHECK(model.slow.radio == 2);
+        ui::profiles_close(); ui::goto_tab(ui::TAB_HOME); step(300);
     }
 
     printf("\n%d checks, %d failures\n", checks, fails);

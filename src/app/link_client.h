@@ -40,7 +40,14 @@ public:
     void setGlobal(const WireGlobal& v)            { _m.global = v; bump(); put(CS_GLOBAL, 0, &v, sizeof v); }
     void setSound(const WireSound& v)              { _m.sound  = v; bump(); put(CS_SOUND,  0, &v, sizeof v); }
     void setProfileMeta(const WireProfileMeta& v)  { _m.prof   = v; bump(); put(CS_PROFILE,0, &v, sizeof v); }
-    void setChannel(uint8_t i, const WireChannel& v){ if (i < LINK_NUM_CHANNELS) { _m.ch[i]  = v; bump(); put(CS_CHANNEL, i, &v, sizeof v); } }
+    void setExpo(uint8_t i, const WireExpo& v)     { if (i < EXPO_MAX)          { _m.expo[i] = v; bump(); put(CS_EXPO, i, &v, sizeof v); } }
+    void setInputName(uint8_t i, const WireName& v){ if (i < NUM_INPUTS)        { _m.in_name[i] = v; bump(); put(CS_INNAME, i, &v, sizeof v); } }
+    void setOutput(uint8_t i, const WireOutput& v) { if (i < NUM_OUTPUTS)       { _m.out[i] = v; bump(); put(CS_OUTPUT, i, &v, sizeof v); } }
+    void setCurve(uint8_t i, const WireCurve& v)   { if (i < CURVE_MAX)         { _m.curve[i] = v; bump(); put(CS_CURVE, i, &v, sizeof v); } }
+    void setTrims(const WireTrims& v)              { _m.trims = v; bump(); put(CS_TRIMS, 0, &v, sizeof v); }
+    void setTrimBtns(const WireTrimBtns& v)        { _m.tbtn = v; bump(); put(CS_TRIMBTN, 0, &v, sizeof v); }
+    void setGVar(uint8_t i, const WireGVar& v)     { if (i < GVAR_MAX)          { _m.gv[i] = v; bump(); put(CS_GVAR, i, &v, sizeof v); } }
+    void setControl(uint8_t i, const WireControl& v){ if (i < CTL_MAX)          { _m.ctl[i] = v; bump(); put(CS_CONTROL, i, &v, sizeof v); } }
     void setPanelPin(uint8_t i, const WirePanelPin& v) { if (i < LINK_PANEL_SLOTS) { _m.pio[i] = v; bump(); put(CS_PANELIO, i, &v, sizeof v); } }
     void setCal(uint8_t i, const WireCal& v)       { if (i < LINK_MAX_AXES)     { _m.cal[i] = v; bump(); put(CS_CAL,     i, &v, sizeof v); } }
     void setSF(uint8_t i, const WireSF& v)         { if (i < LINK_MAX_SF)       { _m.sf[i]  = v; bump(); put(CS_SF,      i, &v, sizeof v); } }
@@ -52,7 +59,7 @@ public:
     void commit(bool toProfile);          // flash-be mentés (opcionálisan a profilba is)
     void command(uint8_t cmd, int32_t arg = 0);
     void profileCmd(const WireProfCmd& c);
-    void requestProfileList();
+    void requestLib(uint8_t kind, uint16_t radio, uint16_t offset);   // egy lap a könyvtárból (Model.lib)
     void elrsRequest(uint8_t op);
     void elrsWrite(const WireElrsWrite& w);
 
@@ -70,7 +77,7 @@ public:
     uint32_t pending() const { return _qn + (_busy ? 1 : 0); }
 
 private:
-    enum { QMAX = 160, DMAX = 132 };  // a szinkron ~100 kérés (logikai kapcsolók, keverősorok is): maradjon hely a UI-nak
+    enum { QMAX = 160, DMAX = 132 };  // a szinkron (~300 GET) fokozatosan kerül a sorba (_sync_*), így a UI-nak mindig marad hely
     struct Req {
         uint8_t type = 0, len = 0, section = 0, index = 0;
         bool    isGet = false, isSet = false;
@@ -94,6 +101,9 @@ private:
     uint8_t  _seq = 0, _cur_seq = 0;
     uint32_t _sent_ms = 0, _last_ping = 0, _last_hello = 0;
     bool     _started = false;
+    uint8_t  _sync_sec = 0; uint16_t _sync_idx = 0; bool _syncing = false;   // a szinkron következő GET-je
+    uint64_t _ok[20] = {};                                              // szekciónként a megérkezett indexek
+    void     feedSync();
     bool     _have_boot = false;
     uint32_t _boot_id = 0;
 

@@ -62,41 +62,7 @@ public:
         cfg.magic   = CONFIG_MAGIC;
         cfg.version = CONFIG_VERSION;
         cfg.mode    = m;
-        setChannelDefaults(cfg.channels, m);
-    }
-
-    // Also used when a USB device is plugged in with no saved profile.
-    static void setChannelDefaults(ChannelConfig* ch, DeviceMode m) {
-        for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) ch[i] = ChannelConfig{};
-
-        if (m == DeviceMode::USB_INPUT) {
-            // Typical gamepad: sticks on CH1-4, pitch reversed.
-            const uint8_t axmap[4] = { 0, 1, 3, 2 };
-            const int8_t  wmap [4] = { 100, -100, 100, 100 };
-            for (uint8_t i = 0; i < 4; i++) {
-                ch[i].base          = MixTarget::MID;
-                ch[i].src[0].type   = SourceType::AXIS;
-                ch[i].src[0].index  = axmap[i];
-                ch[i].src[0].weight = wmap[i];
-            }
-            // CH5: rests low, first button latches it high (arm switch).
-            // On a PlayStation pad button 0 is Square, on Xbox it is A - in
-            // both cases a face button, which is the point.
-            ch[4].base            = MixTarget::LO;
-            ch[4].src[0].type     = SourceType::BUTTON;
-            ch[4].src[0].index    = 0;
-            ch[4].src[0].weight   = 100;
-            ch[4].src[0].target   = MixTarget::HI;
-            ch[4].src[0].btn_mode = ButtonMode::STICKY;
-        } else {
-            // SBUS / PPM / ELRS-RX: straight 1:1 passthrough
-            for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) {
-                ch[i].base          = MixTarget::MID;
-                ch[i].src[0].type   = SourceType::AXIS;
-                ch[i].src[0].index  = i;
-                ch[i].src[0].weight = 100;
-            }
-        }
+        modelDefaults(cfg.md, cfg, false);
     }
 
 private:
@@ -129,36 +95,16 @@ private:
             cfg.ppm.pulse_us = 300;
         if (cfg.loss_grace_ms > 5000) cfg.loss_grace_ms = 1000;
         for (uint8_t i = 0; i < MAX_INPUT_AXES; i++)
-            if (cfg.cal[i].deadband > 25) cfg.cal[i].deadband = 0;
+            if (cfg.rd.cal[i].deadband > 25) cfg.rd.cal[i].deadband = 0;
 
         for (uint8_t i = 0; i < PANEL_SLOTS; i++) sanitisePin(panelSlotCfg(cfg, i), i);
         if ((uint8_t)cfg.out_mode > (uint8_t)OutputMode::USB_JOY) cfg.out_mode = OutputMode::CRSF;   // a régi Bluetooth (3) is
-        if (cfg.profile_out > 3) cfg.profile_out = 0;   // a régi Bluetooth (4): a készülék alapja
+        if (cfg.md.profile_out > 3) cfg.md.profile_out = 0;   // a régi Bluetooth (4): a készülék alapja
 
         // hid_port out of range would match no interface at all, so no
         // controller would ever be adopted - a silent total failure.
         if (cfg.hid_port > 1) cfg.hid_port = 0;
 
-        // Per-channel values need the same treatment. A file written by other
-        // firmware can hold anything, and an out-of-range enum or a zero trim
-        // step misbehaves quietly rather than obviously.
-        for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) {
-            ChannelConfig& c = cfg.channels[i];
-            if ((uint8_t)c.base    > (uint8_t)MixTarget::HI)  c.base    = MixTarget::MID;
-            if ((uint8_t)c.fs_mode > (uint8_t)FailsafeMode::VALUE)
-                c.fs_mode = FailsafeMode::HOLD;
-            if (c.trim_step < 1 || c.trim_step > 25) c.trim_step = 1;
-            if (!trimCodeValid(c.trim_up)) c.trim_up = TRIM_BTN_NONE;
-            if (!trimCodeValid(c.trim_dn)) c.trim_dn = TRIM_BTN_NONE;
-            if (c.weight   < -125 || c.weight   > 125) c.weight   = 100;
-            for (uint8_t k = 0; k < MAX_MIX_SOURCES; k++) {
-                MixSource& m = c.src[k];
-                if (!mixSourceValid((uint8_t)m.type, m.index)) m.type = SourceType::NONE;
-                if ((uint8_t)m.target > (uint8_t)MixTarget::HI)
-                    m.target = MixTarget::HI;
-                if ((uint8_t)m.btn_mode > (uint8_t)ButtonMode::STICKY)
-                    m.btn_mode = ButtonMode::MOMENTARY;
-            }
-        }
+        // A modell és a rádió tartalmát a normModelData / normRadioData ellenőrzi (normConfigBools).
     }
 };

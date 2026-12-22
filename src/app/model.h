@@ -4,8 +4,8 @@
 //  Arduino-független, hoston tesztelhető. A UI innen olvas; írni a LinkClient-en át.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "anytx_link.h"
+#include <stdio.h>
 
-#define MODEL_MAX_PROFILES 16
 #define MODEL_MAX_ELRS     48
 
 struct Model {
@@ -32,28 +32,48 @@ struct Model {
     WireTimer       tm[LINK_MAX_TIMERS]   = {};
     WireSF          sf[LINK_MAX_SF]       = {};
     WireCal         cal[LINK_MAX_AXES]    = {};
-    WireChannel     ch[LINK_NUM_CHANNELS] = {};
-    WirePanelPin    pio[LINK_PANEL_SLOTS] = {};
-    WireMixLine     mixl[MIXL_MAX] = {};             // szabad keverősorok (profilonként)
-    WireLogic       ls[LS_MAX] = {};                 // logikai kapcsolók (profilonként); az állapotuk: fast.ls_state
-    WireTAlarm      talarm[TELEM_MAX_ALARMS] = {};   // telemetria-riasztások (profilonként)      // a panel JP1-lábai (0..6) és az ADS1115 A0..A3 (7..10) funkciója (globális)
-    bool ok_global = false, ok_sound = false, ok_prof = false;
-    uint8_t  ok_tm = 0;
-    uint16_t ok_sf = 0, ok_cal = 0, ok_ch = 0;
-    uint16_t ok_pio = 0;
-    uint8_t  ok_talarm = 0;
-    uint16_t ok_ls = 0, ok_mixl = 0;
+    WirePanelPin    pio[LINK_PANEL_SLOTS] = {};      // a panel JP1-lábai (0..6) és az ADS1115 A0..A3 (7..10) funkciója (globális)
+    // a modell (EdgeTX-szerkezet, shared/model_def.h)
+    WireName        in_name[NUM_INPUTS] = {};        // a bemenetek neve
+    WireExpo        expo[EXPO_MAX] = {};             // a bemenetek sorai
+    WireMixLine     mixl[MIXL_MAX] = {};             // a keverősorok
+    WireOutput      out[NUM_OUTPUTS] = {};           // a kimenetek
+    WireCurve       curve[CURVE_MAX] = {};           // CV1..CV16
+    WireTrims       trims = {};                      // T1..T8
+    WireGVar        gv[GVAR_MAX] = {};               // GV1..GV9
+    WireLogic       ls[LS_MAX] = {};                 // logikai kapcsolók; az állapotuk: fast.ls_state
+    WireTAlarm      talarm[TELEM_MAX_ALARMS] = {};   // telemetria-riasztások
+    // a rádió (input-profil)
+    WireControl     ctl[CTL_MAX] = {};               // a betanított vezérlők neve
+    WireTrimBtns    tbtn = {};                       // a trimek gombjai
+    uint16_t        sync_left = 0;                   // a szinkronból hátralévő kérések (a UI folyamatjelzéséhez)
     uint32_t rev = 0;                // minden cache-változáskor nő: a UI ebből tudja, mikor frissítsen
 
-    // ── profilok / ELRS ──
-    WireProfItem  prof_list[MODEL_MAX_PROFILES] = {};
-    uint8_t       prof_count = 0;
+    // ── könyvtár (lapozva): [LIB_RADIOS] a rádiók, [LIB_MODELS] a lib_radio rádió modelljei ──
+    WireLibItem   lib[2][LINK_LIB_PAGE] = {};
+    uint8_t       lib_n[2] = {};                 // a lapon érkezett tételek
+    uint16_t      lib_total[2] = {}, lib_off[2] = {};
+    uint16_t      lib_radio = 0;
+    bool          lib_have[2] = {};              // megjött-e a kért lap (az üres lap is)
     WireDiag      diag = {};
     bool          have_diag = false;
     WireElrsParam elrs[MODEL_MAX_ELRS] = {};
     bool          elrs_valid[MODEL_MAX_ELRS] = {};
 
     // ── segédek ──
+    // A bemenet neve ("Ail"), vagy "I3", ha nincs
+    const char* inputName(uint8_t i, char* b, int n) const {
+        if (i >= NUM_INPUTS) { b[0] = 0; return b; }
+        io_name(in_name[i].name, IO_NAME, b, n);
+        if (!b[0]) snprintf(b, n, "I%d", i + 1);
+        return b;
+    }
+    const char* outputName(uint8_t i, char* b, int n) const {
+        if (i >= NUM_OUTPUTS) { b[0] = 0; return b; }
+        io_name(out[i].name, IO_NAME, b, n);
+        if (!b[0]) snprintf(b, n, "CH%d", i + 1);
+        return b;
+    }
     bool flag(uint8_t f) const { return have_slow && (slow.flags & f); }
     int  chPercent(uint8_t i) const {               // -100..+100, a kimenetről
         if (i >= LINK_NUM_CHANNELS) return 0;

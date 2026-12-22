@@ -58,13 +58,13 @@ mehetnek a kevésbé időkritikus extra gombok. A kettő egyszerre is működik.
   Pergésmentesítés: az első él azonnal érvényes, utána 15 ms-ig nem vált.
 - **Potméter**: két vége 3,3 V és GND, a csúszka a lábra (10 kΩ körüli potméter ajánlott). Kalibrálás: Start →
   min/max kitekerés → Next → középre → Save. Irány fordítható, holtsáv állítható. 3,3 V-nál többet ne kapjon a láb!
-- Beállítás: **System › Input › Panel I/O** (a lábak funkciója és kalibrációja a lapé, nem profilonkénti).
-- Profilonként kapcsolható: **Model › Model settings › Panel buttons and pots** (vagy a Panel I/O képernyő tetején).
-  Kikapcsolva a panel-lábat használó csatornák nyugalmi értéken maradnak; régi profilokban alapból ki.
-- Forrásként: csatorna Input type = *Panel pot* / *Panel button*; trim +/− gombnak a „More” listában *Panel IOxx*;
-  Special Function és hang trigger: *Panel button* / *Panel pot*.
+- Beállítás: **System › Radio (input profile) › Panel I/O** (a lábak funkciója és kalibrációja a lapé).
+- Rádiónként kapcsolható: **System › Radio (input profile) › Panel buttons and pots**. A beépített rádión be van
+  kapcsolva; kikapcsolva a panel-lábak 0 / nyugalmi értéket adnak.
+- Forrásként: bemenet- és keverősorban *Panel pots* / *Panel buttons* (a betanított nevükkel); trimgombnak a Trims
+  oldalon; Special Function és hang trigger: *Panel button* / *Panel pot*.
 - A webes szerkesztőben: **Device › Panel I/O** (élő értékkel, „vedd az élő értéket min/közép/max-nak” gombokkal),
-  a Model lapon a profilonkénti kapcsoló, a forrás-, trim- és SF-listákban a panel lábai.
+  a *Controls* lapon a rádiónkénti kapcsoló, a forrás-, trim- és SF-listákban a panel lábai.
 - A link-protokoll verziója 6 (a régi panel-firmware-rel nem keverhető, de itt egy chipen fut minden).
 
 ### ADS1115 (4 további potméter I2C-n)
@@ -83,8 +83,8 @@ a címe nem ütközik velük). A Panel I/O lábaiból egyet sem foglal.
 - Beállítás: **System › Input › Panel I/O**, a lista alján „ADS1115” rész: állapot (*Found at 0x48* /
   *Not found* / *Not used*), és A0–A3 egyenként *Off* vagy *Pot / axis*, kalibrálással, iránnyal, holtsávval –
   ugyanúgy, mint a JP1-es potméterek (a nyers tartomány itt 0..32767, 3,3 V ≈ 26400).
-- Forrásként: *Panel pot* → *ADS A0..A3*; SF és hang trigger potméterként is. Ugyanaz a profilonkénti
-  ki/be kapcsoló vonatkozik rá (Model › Model settings › Panel buttons and pots).
+- Forrásként: *Panel pot* → *ADS A0..A3*; SF és hang trigger potméterként is. Ugyanaz a rádiónkénti
+  ki/be kapcsoló vonatkozik rá (System › Radio (input profile) › Panel buttons and pots).
 - Időzítés: a chip egyszerre egy bemenetet mér (860 minta/s), egy külön háttértaszk (core 0) sorban
   végigjárja a bekapcsoltakat: bemenetenként ~1,3 ms, tehát 1 bemenet ~1,3 ms, 4 bemenet ~5 ms frissítés.
   A motor 2 kHz-es ciklusa sosem vár az I2C-re. Ezért botra a JP1 IO49–52 a jobb, az ADS másodlagos
@@ -124,12 +124,12 @@ Linux: `/dev/input/js*`, macOS: HID gamepad), illesztőprogram nélkül. A webes
   kérdezhető le: a késleltetés ~1–2 ms a PC felé.
 - USB azonosító: VID 0x1209 / PID 0x0007 (pid.codes teszt-azonosító, saját használatra).
 - A „Full speed” USB-C (napló, feltöltés) ettől független, továbbra is működik.
-- Vissza: Output type = CRSF vagy PPM (újraindul, a USB host újra elindul). Profilonként is választható (lásd *Profilok és kimenet*).
+- Vissza: Output type = CRSF vagy PPM (újraindul, a USB host újra elindul). Modellenként is választható (lásd *Rádiók és modellek*).
 
 ## Tárolás: SD-kártya vagy belső flash
 
-- **Van SD-kártya** (FAT32): a beállítások és a modellek (profilok) a kártyán vannak:
-  `/anytx/settings.bin` és `/anytx/p/VVVVPPPP` (USB-eszközönként / slotonként egy fájl).
+- **Van SD-kártya** (FAT32): a beállítások, a rádiók és a modellek a kártyán vannak:
+  `/anytx/settings.bin`, `/anytx/r/RRRR/radio.bin` és `/anytx/r/RRRR/MMMM.bin` (rádiónként egy mappa).
   Számítógépen menthetők, másolhatók. Első induláskor, ha a kártyán még nincs AnyTx-adat, de a belső flash-en van,
   egyszer átmásolja őket (a belső példány tartalék marad).
 - **Nincs kártya**: a belső flash LittleFS-partíciója (`default_16MB.csv`, „spiffs” címke).
@@ -169,7 +169,7 @@ generálva: `tools/gen_edgetx_sounds.py` a csomag `voices/en-US.csv` leírásáb
 - Webes szerkesztő: a hangmezőkbe számot vagy mondatot lehet írni (ajánlólista a csomag 568 mondatával), alatta a hang szövege.
 - Az aktuális tárhely a System › Device › Storage sorban látszik.
 - A kezelőfelület saját beállításai (fényerő, téma, akku, Wi-Fi) NVS-ben vannak, mint eddig.
-- A kezdőképernyő elrendezése a tárolón, profilonként: `/anytx/home.bin` és `/anytx/home/*.bin` (kártya nélkül `/littlefs/...`).
+- A kezdőképernyő elrendezése a tárolón, modellenként: `/anytx/home.bin` és `/anytx/home/*.bin` (kártya nélkül `/littlefs/...`).
 
 ## Fordítás és feltöltés
 
@@ -195,20 +195,22 @@ Alul négy fül:
 - **Home** – testreszabható, lapozható oldalak (legfeljebb 6), oldalanként legfeljebb 8 widget egymás alatt.
   Alapból egy oldal: a két bot (trimekkel), az időzítő, a teljes link-statisztika és CH5–CH12.
   Több oldalnál vízszintes húzással (vagy az alsó pöttyökre koppintva) lehet lapozni. Lásd lent: *Kezdőképernyő*.
-- **Channels** – mind a 16 csatorna egyszerre (érték, sáv, forrás-összefoglaló). Koppintásra nyílik a
-  csatornaszerkesztő, amely egy képernyőn elfér: nyugalmi helyzet, források, majd almenük összegzéssel:
-  **Rates** (súly, expo, görbe, dual rate), **Trim**, **Failsafe**, **Servo**, végül *Clear channel*.
-  A görbeszerkesztő nagy, ujjal húzható grafikonnal dolgozik, és oda tér vissza, ahonnan nyílt.
-- **Model** – ami a modellel/profillal együtt mentődik:
-  - *Active model*: Profiles, Setup wizard, **Model settings** (kimenet, Model ID, panelgombok be/ki);
-  - *Controls*: Calibration, Logic switches, Mixes, Special functions, Timers;
+- **Channels** – a 16 **kimenet** (EdgeTX Outputs): érték, sáv, név, és hány keverősor hajtja. Koppintásra a
+  kimenet-szerkesztő: *Mixes* (a csatorna keverősorai), név, irány, alsó / felső határ, subtrim, kimeneti görbe,
+  failsafe (és a pillanatnyi érték rögzítése), *Reset*.
+- **Model** – ami a modellel együtt mentődik:
+  - *Active model*: **Models** (rádiók és modellek az SD-kártyán), Setup wizard, Model settings (kimenet, Model ID);
+  - *Mixing*: **Inputs**, **Mixes**, **Curves**, **Global variables**, **Trims**;
+  - *Switches and functions*: Logic switches, Special functions, Timers;
   - *Telemetry and screen*: Telemetry, Find model, Home screen.
-- **System** – ami a készüléké:
+- **System** – ami a készüléké, illetve a rádióé:
   - *Radio link*: ELRS Setup (élő paraméterfa a modulból), Output setup, Wireless;
-  - *Input*: Input device, USB options, Panel I/O;
+  - *Radio (input profile)*: **Controls** (betanító varázsló), Calibration, a panelgombok / potok be-ki kapcsolója,
+    Panel I/O, Input device, USB options;
   - *Sound and alerts*: **Sound setup** (hang, hangerő, Events, Triggers, Beeps), Safety;
   - *Display and power*: Display, Battery;
   - *System*: Flight log, Input info, Device (tárhely, újraindítás, safe mode, gyári visszaállítás).
+- Az állapotsoron a futó modell neve látszik (vagy „not saved”, ha még nincs a könyvtárban).
 - A Sound setup a System fülre került, mert a hangbeállítás a készüléké, nem profilonkénti. A System fülön
   korábban külön is ott volt a hang kapcsolója és hangereje, ez a duplikáció megszűnt. A Beeps sorai saját
   oldalra kerültek, az akku-riasztások hangjai pedig az Events lista végére.
@@ -245,45 +247,75 @@ A panel a hangszórón csipogni is tud, külön csipogó és hangfájl nélkül.
 akkor is így van, ha a lépésköz átugorná a nullát. A trim **0,8 másodperc** múlva, ha a gomb még mindig nyomva
 van, lassan (100 ms-os lépésekkel) megy tovább. Egy új gombnyomás azonnal továbbviszi.
 
-### Dual rate (második rate-készlet csatornánként)
+### Háromrétegű modell (EdgeTX-stílus): Inputs → Mixes → Outputs
 
-Minden csatornának lehet egy második **súlya, expója vagy 5 pontos görbéje**, amelyet egy kapcsoló vagy gomb
-kapcsol be.
+A keverés az EdgeTX-ét követi, a számolás is ugyanaz (−1024…+1024 belső egységben, `shared/model_def.h`, ezt a motor,
+a kijelző és a webes szerkesztő előnézete is használja). Repülési módok nincsenek, globális változók vannak.
 
-1. **Channels › CHn › Rates › Dual rate** kapcsoló. Kikapcsolva a csatornán semmi nem változik, és a rate 2 sorai sem
-   látszanak. Bekapcsolva megjelenik a *Rate 2 weight*, a *Rate 2 expo* és a *Rate 2 curve* (saját
-   görbeszerkesztő). Ha a rate 2 görbéje be van kapcsolva, az expo helyett az számít.
-2. **Model › Special functions › Add function › Function: Dual rate**. Itt kell megadni a triggert (gomb,
-   kapcsoló, tengelyállás, virtuális gomb, panelgomb, csatornaszint), és hogy melyik csatornát kapcsolja:
-   egy csatornát vagy *All channels*-t.
+**1. Inputs (Model › Mixing › Inputs)** – I1–I16, mindegyiknek neve és több sora lehet (összesen 64 sor).
+- A bemenet értéke az **első olyan sor**, amelynek a kapcsolója be van kapcsolva (vagy nincs kapcsolója). Így lesz
+  például dual rate: felül egy 70 %-os sor egy kapcsolóra, alatta a 100 %-os sor kapcsoló nélkül.
+- Soronként: **forrás** (betanított bot / pot / gomb, virtuális tengely és gomb, panelpot és -gomb, MAX, trim, GV,
+  logikai kapcsoló), **súly** és **eltolás** (±100 % vagy ±GVn), **görbe** (Expo / Diff / Function / Curve CVn vagy
+  tükrözött !CVn), **kapcsoló** (tagadható), **trim** (ki vagy T1–T8).
+- Sorrend: forrás → görbe → súly → eltolás, a végén a trim.
 
-Amíg a feltétel teljesül, a kiválasztott csatornák a rate 2-t használják. *All channels* esetén ez csak azokra
-vonatkozik, amelyeken a Dual rate be van kapcsolva. Több Dual rate függvény is lehet, például csatornánként más
-gombbal.
-- A **Channels** listában a rate 2-n járó csatorna neve mellett **R2** látszik, a forrás-összegzés végén pedig a
-  „DR” jelzi, hogy a csatornán van dual rate.
-- Failsafe alatt a dual rate nem él (a failsafe-érték számít).
-- A beállítás a profillal együtt mentődik. A régebbi profilokban nincs benne, ezeknél kikapcsolva töltődik be.
-- A webes szerkesztőben ugyanez a *Channels* (Dual rate) és a *Special functions* (Dual rate) részben
-  érhető el. A companion-protokoll új kulcsai: `ch.N.dr=be,súly,expo,görbe-be` és `ch.N.dcv=5 pont`.
-- Az SF-sorban az `override_ch` a cél: 0–15 egy csatorna, 16 az összes.
+**2. Mixes (Model › Mixing › Mixes)** – legfeljebb 64 sor, csatornánként sorrendben futnak.
+- Forrás: bemenet (I1–I16), bármely betanított vagy virtuális vezérlő, MAX, trim, GV, csatorna (az előző ciklus
+  értéke), logikai kapcsoló.
+- **Súly és eltolás ±500 %** (vagy ±GVn), görbe, kapcsoló (tagadható), **Add / Multiply / Replace**, *Include trim*,
+  kapcsoló-forrásnál *Toggle* (minden nyomásra vált), **delay up/down** és **slow up/down** (0,1 s egységben).
+- Kapcsoló-forrás (gomb, logikai kapcsoló) értéke −100 / +100 %.
 
-### Szervó-végkitérés, subtrim és lassítás (Channels › CHn › Servo)
+**3. Outputs (Channels fül)** – a végső 16 csatorna. Sorrend, mint az EdgeTX `applyLimits`-ben:
+kimeneti görbe → **subtrim** (±100,0 %, 0,1 %-os lépés) → **min / max** (ez *skáláz*: −100 % adja az alsó határt,
++100 % a felsőt, nem vág) → **irány** → CRSF. Failsafe soronként: tartás vagy érték.
 
-Ez a csatorna utolsó lépése. A súly, expo/görbe, dual rate és trim után fut, így semmilyen keverés nem viheti túl
-a szervót a megadott határon.
-- **Lower limit / Upper limit**: −100…0 % és 0…+100 %. A kimenet ezen a tartományon belül marad. A határ vágás,
-  a lépték nem változik, tehát a középpont sem mozdul. Alapérték: −100 / +100, ez ugyanaz, mint a korábbi viselkedés.
-- **Subtrim**: ±50,0 % fix középpont-eltolás, 0,1 %-os lépésben. A trimmel összeadódik, és a végkitérés vágja.
-- **Slow up / Slow down**: 0–10,0 s, a teljes út (−100 → +100 %) ideje az adott irányban. 0 esetén a csatorna
-  azonnal követi a bemenetet. Ez a futómű, a fékszárny és a gáz finom indítására való.
-- **Reset servo**: mindent alapértékre állít.
-- A *Servo* sor alatt rövid összegzés látszik (pl. „-40 / +60%, slow 1.0/0.0 s”, alapértéken „Full travel, no subtrim”). A webes kártya fejlécén a
-  „servo” jelzi, ha valami eltér az alapértéktől.
-- Profilonként mentődik. A régebbi profilok alapértékkel töltődnek be. A varázsló nem írja felül a meglévő
-  szervóbeállítást.
-- Webes szerkesztő: a csatornakártya *Servo* része. Companion-kulcs:
-  `ch.N.out=min,max,subtrim(0,1 %),slowup(0,1 s),slowdn(0,1 s)`.
+**Curves (Model › Mixing › Curves)** – CV1–CV16, 2–17 pont, egyenletes vagy egyedi x, opcionálisan sima (Hermite).
+A szerkesztőben a pontok húzhatók; pontszám-váltáskor a görbe újramintavételeződik.
+
+**Global variables (Model › Mixing › Global variables)** – GV1–GV9: név, érték, min / max, 0 vagy 1 tizedes.
+- Súlyként / eltolásként ±GVn (egy tizedesnél kerekítve %-ban), keverősor- és logikai-kapcsoló-forrásként a saját értéke.
+- Speciális funkció: **Adjust GV** – értékre állít, egy forrást követ, vagy minden aktiváláskor léptet.
+
+**Trims (Model › Mixing › Trims)** – T1–T8 értéke és a lépés a modellé. A trimgombokat a rádió adja (a betanításkor
+vagy a Trims oldalon), így a rádió minden modellje ugyanazokat a gombokat használja. A kezdőképernyő
+trim-kijelzője a T1–T4-et mindig, a T5–T8-at csak akkor mutatja, ha gombjuk van, a vezérlő nevével.
+
+### Rádiók és modellek (Model › Models)
+
+A könyvtár az SD-kártyán van (`/r/RRRR/radio.bin` és `/r/RRRR/MMMM.bin`), gyakorlatilag korlátlan számú bejegyzéssel.
+- **Rádió (input-profil)**: a betanított vezérlők (név, fajta, trim), a kalibráció, a trimgombok és a panelgombok
+  be-ki kapcsolója. Lehet **USB-eszközhöz kötve** (VID:PID), **beépített** (a panel saját gombjai és potjai,
+  külső bemenet nélkül), vagy **kézi** (a futó rádió másolata).
+- **Modell**: minden egyéb (inputs, mixes, outputs, curves, GV-k, trimek, logikai kapcsolók, funkciók, időzítők,
+  telemetria-riasztások, Model ID, kimenet), és a saját kezdőképernyője.
+- Üres könyvtárnál induláskor létrejön a **BUILT-IN** rádió egy *MODEL 1*-gyel.
+- Egy kötött USB-vezérlő bedugásakor betöltődik a rádiója, a legutóbb használt modelljével. Ha a vezérlőhöz nincs
+  kötött rádió, a futó marad.
+- A modell kimenete (*Model settings › Output*: Device default / CRSF / PPM / USB joystick) eltérhet a futótól:
+  ilyenkor a betöltés elment és újraindít; azonos kimenetnél nincs újraindítás.
+- Mentés: *Save* a Models oldalon, vagy a webes szerkesztő *Also save into the active radio and model* kapcsolója.
+
+**Webes szerkesztő (AnyTxCompanion).** *Radios & models*: a könyvtár (betöltés, szerkesztés, másolás, átnevezés,
+törlés, új rádió USB-kötéssel, letöltés, teljes mentés és visszaállítás – a modellek kezdőképernyőjével). A *Model*
+csoport lapjai: Inputs, Mixes, Outputs, Curves (grafikonnal), Global variables, Trims, Logic switches, Functions & timers,
+Model settings; a *Radio* csoport: Controls (a betanított vezérlők nevei, fajtája, trimje; a panelgombok kapcsolója)
+és Calibration. Egy mentett modell a futó megzavarása nélkül is szerkeszthető (*Edit* a modell sorában). A régi
+(1-es verziójú, profilos) mentésfájlok nem tölthetők vissza.
+- Companion-protokoll (2-es verzió): rádió-kulcsok `pio tbtn ctl.N cal.N`; modell-kulcsok `mid tso pout trim in.N.name
+  ex.N mx.N out.N out.N.name cv.N cv.N.name gv.N gv.N.name sf.N ta.N ls.N tm.N`; könyvtár-parancsok `RLIST MLIST RGET MGET
+  RBEGIN/RSET/REND MBEGIN/MSET/MEND RLOAD MLOAD RDEL MDEL RREN MREN`, kezdőképernyő `HGET/HBEGIN/HDATA/HEND/HDEL rrrr mmmm`.
+
+### Betanító varázsló (System › Radio › Controls)
+
+Minden botot, potot, gombot és trimgombot egyszer kell betanítani: *Teach a control* → mozgasd meg (a tengelyt
+végig, a gombot nyomd meg) → név → van-e trimje (ha igen, a fel- és lefelé gombot is meg kell nyomni) → következő.
+A panel saját potjai és gombjai is felismerhetők. Ezek után minden forráslistában a nevük látszik (pl. „Aileron
+(Axis 1)”). A *Make inputs* a betanított botokból bemeneteket és keverősorokat készít.
+
+A **Setup wizard** is ebben a szerkezetben dolgozik: bemeneteket (a trimekkel), keverősorokat és kimeneteket hoz
+létre, a motorgörbét CV1-be teszi kimeneti görbeként.
 
 ### Telemetria (Model › Telemetry)
 
@@ -315,15 +347,15 @@ ezeket feldolgozza:
     keskeny oszlopban két sorba törik.
   - Friss adat nélkül „--” látszik.
   - A régebbi elrendezés-fájlokban csak az első érték van meg, a másik kettő üres.
-- Webes szerkesztő: a *Special functions* lap alján, a *Telemetry alarms* részben. Companion-kulcs:
+- Webes szerkesztő: a *Functions & timers* lap alján, a *Telemetry alarms* részben. Companion-kulcs:
   `ta.N=szenzor,felett(0/1),küszöb,hangsáv`. A küszöb a szenzor tizedeseivel egész szám, például 105 = 10,5 V.
 - A belső link-protokoll verziója 13 (12: logikai kapcsolók, 13: keverősorok és Say value). A motor és a kijelző ugyanabban a firmware-ben van, ezért ez csak a
   fejlesztésnél számít.
 
-### Logikai kapcsolók (Model › Controls › Logic switches)
+### Logikai kapcsolók (Model › Switches and functions › Logic switches)
 
-16 feltétel (L1–L16), amelyek kapcsolóként használhatók. Választható speciális funkció triggereként, hang-triggerként,
-csatornaforrásként (be = a cél-érték, mint egy gomb), keverősor feltételeként, és a repülési napló indítójaként is.
+16 feltétel (L1–L16), amelyek kapcsolóként használhatók: bemenet- és keverősor kapcsolójaként vagy forrásaként,
+speciális funkció és hang triggereként, és a repülési napló indítójaként is.
 
 | Függvény | Jelentés |
 |---|---|
@@ -334,8 +366,8 @@ csatornaforrásként (be = a cél-érték, mint egy gomb), keverősor feltétele
 | Sticky | az *a* bekapcsolja, a *b* kikapcsolja; a kikapcsoló az erősebb |
 | Timer | *x* ideig be, *x2* ideig ki, ismétlődve, amíg az ÉS-feltétel áll |
 
-- **Analóg forrás:** bemeneti tengely, csatornakimenet, virtuális tengely, panelpot (%), telemetria-szenzor (a
-  szenzor egységében, pl. 10,5 V), időzítő (másodperc).
+- **Analóg forrás:** bemenet (I1–I16), bot / tengely, csatornakimenet, virtuális tengely, panelpot, trim (%),
+  globális változó (a saját értéke), telemetria-szenzor (a szenzor egységében, pl. 10,5 V), időzítő (másodperc).
 - **Kapcsoló-forrás:** bemeneti gomb, virtuális gomb, panelgomb, másik logikai kapcsoló.
 - **ÉS-feltétel:** minden kapcsolóhoz adható egy további feltétel (tagadható).
 - **Delay:** ennyi ideig kell fennállnia a feltételnek a bekapcsoláshoz; kikapcsolni azonnal kapcsol.
@@ -344,20 +376,7 @@ csatornaforrásként (be = a cél-érték, mint egy gomb), keverősor feltétele
 - A kiértékelés a motorban fut, ciklusonként egyszer, a keverés előtt. Egy kapcsoló a kisebb sorszámúakat frissen,
   a nagyobbakat az előző ciklusból látja.
 - A listában zöld pötty jelzi a bekapcsolt állapotot, a szerkesztőben „Now: ON / off”.
-- Webes szerkesztő: *Special functions* lap, *Logic switches* rész (`ls.N` kulcs).
-
-### Szabad keverők (Model › Controls › Mixes)
-
-16 keverősor. Mindegyik egy forrást súllyal és eltolással **hozzáad** egy csatornához, vagy **lecseréli** annak
-értékét, opcionálisan egy kapcsolóhoz kötve (tagadható).
-- **Forrás:** fix 100 %, bemeneti tengely, csatorna, virtuális tengely, panelpot, vagy egy gomb / logikai
-  kapcsoló (−100 / +100 %).
-- **Sorrend:** a sorok a csatorna saját forrásai, görbéje, súlya és trimje után futnak, sorrendben, a
-  szervó-réteg (subtrim, végkitérés, lassítás) előtt.
-- **Csatorna mint forrás:** a csatorna keverés előtti értéke számít, így két sor nem hivatkozhat körbe.
-- **Példák:** csűrő a fékszárny-csatornába, gáz a magassági kormányba, vagy fix eltolás egy kapcsolóra.
-- A Channels listában a „+N mix” jelzi, hány sor keveri az adott csatornát.
-- Webes szerkesztő: *Channels* lap alja, *Mixes* rész (`mx.N` kulcs).
+- Webes szerkesztő: *Logic switches* lap (`ls.N` kulcs).
 
 ### Telemetria felolvasása (speciális funkció: Say value)
 
@@ -447,20 +466,6 @@ drift-gyro erősség, szivattyú, kürt.
 
 Az ellenőrzés globális beállítás: ha váltogatod a profilokat, a gázcsatorna a legutóbb futtatott varázslóé.
 
-### Profilok és kimenet
-
-- **A profilok nem töltődnek be maguktól** – a vezérlő bedugására sem. Induláskor az utoljára használt profil jön
-  vissza; profilt csak te választasz (Model › Profiles › Load, vagy a webes szerkesztő).
-- **Kimenet profilonként**: Model › Model settings › **Output** = *Device default* / *CRSF (ELRS)* / *PPM trainer* / *USB joystick*.
-  A *Device default* a System › Output beállítását követi (a régi profilok így változatlanok).
-- A kimenet csak induláskor állítható be (a port vagy USB host, vagy USB eszköz; a CRSF-láb (IO32) CRSF vagy PPM). Ha egy profil
-  más kimenetet kér, mint ami fut – betöltéskor, vagy ha a Model › Model settings › Output-ot átállítod –, AnyTx elmenti és
-  újraindul (pár mp), és a profil az új kimenettel jön vissza. **Ugyanolyan kimenetű profil betöltésekor nincs
-  újraindítás.** A profil-listában a saját kimenetű profiloknál ott a kimenet neve, a Load sor jelzi, ha újraindul.
-- Újraindításkor a profil fájljába csak a kimenet íródik; a profil többi, mentetlen módosítása (mint bármely
-  újraindításnál) elvész – előtte *Save*.
-- System › Output: *Running now* mutatja a futó kimenetet és hogy a profilé vagy a készülék-alapé.
-
 ### Kezdőképernyő és virtuális gombok
 
 Szerkesztő: **Model › Home screen** (vagy hosszan nyomva a Home egy üres részén).
@@ -480,16 +485,16 @@ kitölti (lapozó pöttyökkel együtt is). Minden widget egész számú egység
 - A csatorna-widgetek 4 oszlopba rendezik a csatornákat (név és érték, alatta a sáv). A Model image képdoboza
   2 egységes lett (211 × 162 px).
 
-**Profilonként (modellenként) mentődik.** Minden profilnak lehet saját kezdőképernyője: oldalak, widgetek,
+**Modellenként mentődik.** Minden modellnek lehet saját kezdőképernyője: oldalak, widgetek,
 a virtuális gombok és tengelyek beállítása, a csúszkák állása.
-- Amíg egy profilnak nincs sajátja, az **alapelrendezést** használja. Az első szerkesztéskor saját elrendezést kap,
-  és onnantól a profil betöltésekor az töltődik be. (A csúszkák / kapcsolók mozgatása ehhez nem elég, az állás oda
+- Amíg egy modellnek nincs sajátja, az **alapelrendezést** használja. Az első szerkesztéskor saját elrendezést kap,
+  és onnantól a modell betöltésekor az töltődik be. (A csúszkák / kapcsolók mozgatása ehhez nem elég, az állás oda
   mentődik, ahonnan az elrendezés jött.)
-- *Save as default*: a mostani elrendezés lesz az alap. *Use default layout*: a profil saját elrendezése törlődik,
+- *Save as default*: a mostani elrendezés lesz az alap. *Use default layout*: a modell saját elrendezése törlődik,
   és az alapot kapja.
-- *Profiles › Save as new*: az új profil a mostani elrendezést kapja. Profil törlésekor az elrendezése is törlődik.
-- Profil nélkül minden az alapelrendezésbe megy.
-- Fájlok: `/anytx/home.bin` (alap) és `/anytx/home/VVVVPPPP.bin` (profilonként, a profil azonosítójával).
+- *Models › Save as new*: az új modell a mostani elrendezést kapja. Modell törlésekor az elrendezése is törlődik.
+- Mentett modell nélkül minden az alapelrendezésbe megy.
+- Fájlok: `/anytx/home.bin` (alap) és `/anytx/home/RRRRMMMM.bin` (modellenként, a rádió és a modell számával).
 - **Oldalak**: új oldal, oldalanként a widgetek sorrendje (fel / le), törlés, új widget, az oldal törlése.
 - **Widgetek**: Gimbals (botok + trimek + AETR), Trims only (CH1–4 és minden csatorna, amelynek trim-gombja van),
   Timer (ív, választható), Timer (compact) – egy vékony sor, Timer (large) – nagyon nagy számok, messziről is olvasható,
@@ -504,8 +509,8 @@ a virtuális gombok és tengelyek beállítása, a csúszkák állása.
   Gombonként név (max. 9 karakter) és mód: *Momentary* (amíg nyomod) vagy *Latching* (koppintásra be, újabb koppintásra ki).
   A régi beállítás (közös darabszám) átjön: a meglévő gomb-widgetek a Virt 1-től indulnak, mint eddig.
 - Felhasználás a motorban **Virt 1–16** néven:
-  - csatorna-forrás: Channels › csatorna › Source › Input type = *Virtual* (súly, irány, Momentary / Sticky, mint a gomboknál);
-  - trim-gomb: Channels › csatorna › Trim › Trim up/down button › **Virt** (ugyanaz az ismétlés, mint a fizikai gomboknál);
+  - forrás vagy kapcsoló egy bemenet- vagy keverősorban (*Virtual buttons*; keverősorban *Toggle*-lel reteszelhető);
+  - trim-gomb: Model › Mixing › Trims, vagy a betanító varázslóban (ugyanaz az ismétlés, mint a fizikai gomboknál);
   - Special Functions trigger: Trigger source = *Virtual button* (pressed / released);
   - (a companion-fájlformátum a hang-triggerekben is elfogadja).
 - A szerkesztő főnézete csak a kirakott virtuális gombokat és tengelyeket listázza.
@@ -514,7 +519,7 @@ a virtuális gombok és tengelyek beállítása, a csúszkák állása.
   - *Slider* – vízszintes csúszka, a helyén marad (mint egy potméter; az állása újraindítás után is megmarad);
   - *Spring slider* – elengedve középre ugrik;
   - *6-pos switch* – egy sorban 6 gomb, egyszerre egy aktív: -100 / -60 / -20 / +20 / +60 / +100 %.
-  Csatornához: Channels › csatorna › Source › Input type = *Virtual axis* › VAxis N (súllyal, mint egy valódi tengely).
+  Forrásként: bemenet- vagy keverősorban *Virtual axes* › VAxis N (súllyal, görbével, mint egy valódi tengely).
   A csúszka húzása nem lapoz. Ha a kijelző elhallgat, a tengely a helyén marad (a gombokkal ellentétben nem enged el).
 - Biztonság: a kijelző 250 ms-onként ismétli az állapotot; ha 1 s-ig nem jön, a motor minden virtuális gombot
   elengedettnek vesz. Lapozás / húzás közben a momentán gomb elenged.
@@ -523,7 +528,7 @@ a virtuális gombok és tengelyek beállítása, a csúszkák állása.
 - A link-protokoll verziója 4 lett (`MSG_VIRT` = 16 bites gombmaszk + 8 tengely, `SRC_VIRT`, `SRC_VAXIS`, virtuális trim-kódok `0x40–0x4F`).
   A `home.bin` 3-as verziójú; a régebbi (1-es, 2-es) fájlt automatikusan átveszi.
 
-Felül állapotsor: logó, aktív profil (koppintásra a profilok), állapot (READY / FAILSAFE / TX CUT /
+Felül állapotsor: logó, a futó modell (koppintásra a Models oldal), állapot (READY / FAILSAFE / TX CUT /
 THROTTLE HIGH / NO ELRS MODULE / akku), Save gomb, linkminőség vagy akkufeszültség.
 Mindhárom téma (Neon square, Midnight, Blue light) megmaradt; a betűk a sűrűbb kijelzőhöz igazítva egy fokkal nagyobbak.
 
@@ -577,15 +582,19 @@ Ha a választott fájl hiányzik, a widget kiírja a nevét, és 5 másodpercenk
 ```
 sim/run_tests.sh
 ```
-- Egységtesztek (akku, enkóder, link-protokoll, panel-beállítások, hang) – ASan/UBSan alatt.
+- Egységtesztek ASan/UBSan alatt: akku, enkóder, link-protokoll, panel-beállítások, hang, logikai kapcsolók, telemetria,
+  **`test_model`** (az EdgeTX-görbék, az érvényesség, a GV-hivatkozás és a háromrétegű keverő: első aktív bemenet-sor,
+  trim, Add / Multiply / Replace, delay, slow, toggle, min / max skálázás, subtrim, irány, failsafe, trimgombok, alapmodellek)
+  és **`test_bools`** (a könyvtár: rádió és modell mentése / betöltése / lapozása / átnevezése / kötése / törlése, a sérült
+  fájlok javítása).
 - **Teljes rendszer-szimuláció** (`sim/ui_sim.cpp`): a VALÓDI motor és a VALÓDI UI fut a memórián belüli linken,
   szimulált ELRS TX modullal (DEVICE_INFO, darabolt paraméterfa, írás, Bind, link-statisztika, egyvezetékes
-  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 362 ellenőrzés:
+  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 666 ellenőrzés (a másik két témával 185-185):
   indulás és szinkron, CRSF-keretek a modul felé, botok → csatornák, súly-módosítás a motorban,
-  ELRS-fa és írás, timer, profil mentése fájlba, mentés, gázzár, failsafe, valamint a kezdőképernyő-szerkesztő
+  ELRS-fa és írás, timer, a rádiók és modellek könyvtára (beépített rádió, új / másolt / törölt rádió és modell, USB-kötés), a betanító varázsló, a bemenetek / keverősorok / kimenetek / görbék / GV-k szerkesztői, mentés, gázzár, failsafe, valamint a kezdőképernyő-szerkesztő
   (4 virtuális gomb, átnevezés, reteszelő mód, második oldal 6 widgettel, átrendezés), Virt 1 → CH5 forrásként
   (lenyomva +100%, elengedve vissza), Virt 3 mint trim-fel gomb (2 koppintás = +2), reteszelő gomb a motorig,
-  lapozás húzással, profilonkénti kezdőképernyő (új profil örököl, alap mentése / visszaállítása, profilváltás), nagy virtuális gombok, 6 állású kapcsoló (CH6 pontosan a hat állásban) és csúszka (CH7, húzás nem lapoz), Panel I/O (potméter kalibrálása, gomb pergéssel, trim panel-gombbal, profilonkénti ki/be), valamint a webes szerkesztő parancsai a Wi-Fi-csatornán át (pin.N, pio, panel-források, élő LP-sor), és az ADS1115 (hiányzó chip, megtalálás 0x49-en, kalibrálás, CH11 forrásként, kihúzás menet közben). A webes oldal JS-ét jsdom alatt is teszteltem. ASan/UBSan alatt is hibátlan. A `test_home` az elrendezés-fájl tisztítását ellenőrzi.
+  lapozás húzással, modellenkénti kezdőképernyő (új modell örököl, alap mentése / visszaállítása, modellváltás), nagy virtuális gombok, 6 állású kapcsoló (CH6 pontosan a hat állásban) és csúszka (CH7, húzás nem lapoz), Panel I/O (potméter kalibrálása, gomb pergéssel, trim panel-gombbal, rádiónkénti ki/be), valamint a webes szerkesztő parancsai a Wi-Fi-csatornán át (pin.N, pio, panel-források, élő LP-sor), és az ADS1115 (hiányzó chip, megtalálás 0x49-en, kalibrálás, CH11 forrásként, kihúzás menet közben). A webes oldal JS-ét jsdom alatt is teszteltem (`test/web/*.js`: könyvtár, mentés / visszaállítás, a három réteg, görbék, GV-k, logikai kapcsolók, telemetria). ASan/UBSan alatt is hibátlan. A `test_home` az elrendezés-fájl tisztítását ellenőrzi.
   Képernyőképeket ment mindhárom témával (`sim/shots/`).
 
 ## Amit NEM tudtam ellenőrizni (nem futott valódi lapon)
@@ -621,8 +630,8 @@ esptool.py --chip esp32p4 -b 921600 write_flash 0x0 bin/anytx_jc4880p443_rev3_fa
 esptool.py --chip esp32p4 -b 921600 write_flash 0x10000 bin/anytx_jc4880p443_rev1_update.bin   # P4 rev 1.x
 esptool.py --chip esp32p4 -b 921600 write_flash 0x10000 bin/anytx_jc4880p443_rev3_update.bin   # P4 rev 3.x
 ```
-(A böngészős esptool-js-ben: a fájl mellé a cím 0x10000.) A modellek és profilok az SD-kártyán vannak, ezeket a gyári
-kép sem törli. A webes szerkesztő mentése (Profiles › Back up everything) a panel beállításait és a kezdőképernyőket is
+(A böngészős esptool-js-ben: a fájl mellé a cím 0x10000.) A rádiók és modellek az SD-kártyán vannak, ezeket a gyári
+kép sem törli. A webes szerkesztő mentése (Radios & models › Back up everything) a panel beállításait és a kezdőképernyőket is
 tartalmazza – Wi-Fi-n át (a panelhez kapcsolódva) készítve.
 Képernyőképek a szimulátorból: `docs/screens/`.
 

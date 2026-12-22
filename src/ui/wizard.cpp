@@ -116,7 +116,10 @@ const char* fn_name(int f) {
 
 // ── a tervezett csatornák ───────────────────────────────────────────────────
 struct Item { int8_t fn, pct; };
-struct Out { WireChannel cfg; Item it[3]; int nit = 0; };
+// A tervezett csatorna (a régi egycsatornás leírás): a varázsló ebből készíti az EdgeTX-modellt (bemenetek, keverők, kimenetek)
+struct Plan { int8_t weight = 100, expo = 0; uint8_t curve_on = 0; int8_t curve[5] = { -100, -50, 0, 50, 100 }; uint8_t fs_mode = 0; int8_t fs_value = 0;
+              uint8_t trim_up = LINK_TRIM_BTN_NONE, trim_dn = LINK_TRIM_BTN_NONE, trim_step = 1; };
+struct Out { Plan cfg; Item it[3]; int nit = 0; };
 struct Grp { char name[28]; int fn; int slots[2]; int n; };
 
 // A tervezett csatornák (rések) száma, neve és helye (csatornaszám, 0-tól).
@@ -147,18 +150,10 @@ bool slot_is_motor(int s) {
 int aux_base() { return ground() ? nslots() : 4; }   // az első kapcsoló-csatorna (0-tól)
 // A gázcsatorna (a motor alapjárata / semlegese), az induláskori gázellenőrzéshez; -1: nincs motor.
 int thr_channel() { for (int s = 0; s < nslots(); s++) if (slot_is_motor(s)) return pos_of(s); return -1; }
-WireChannel default_ch() {
-    WireChannel c{}; c.base = TGT_MID; c.weight = 100; c.curve[0] = -100; c.curve[1] = -50; c.curve[3] = 50; c.curve[4] = 100;
-    c.dr_weight = 100; c.dr_curve[0] = -100; c.dr_curve[1] = -50; c.dr_curve[3] = 50; c.dr_curve[4] = 100;   // dual rate: ki, alapértékek
-    c.lim_min = -100; c.lim_max = 100;                                     // szervó: teljes út, subtrim és lassítás nélkül
-    c.trim_up = c.trim_dn = LINK_TRIM_BTN_NONE; c.trim_step = 1;
-    for (int i = 0; i < LINK_MAX_MIX_SRC; i++) { c.src[i].weight = 100; c.src[i].target = TGT_HIGH; }
-    return c;
-}
+Plan default_ch() { return Plan{}; }
 void add_src(Out& o, int fn, int pct) {
-    if (!S.fn[fn].set || pct == 0 || o.nit >= LINK_MAX_MIX_SRC) return;
+    if (!S.fn[fn].set || pct == 0 || o.nit >= 3) return;
     int p = S.fn[fn].rev ? -pct : pct; if (p > 100) p = 100; if (p < -100) p = -100;
-    WireMix& m = o.cfg.src[o.nit]; m.type = SRC_AXIS; m.index = S.fn[fn].axis; m.weight = (int8_t)p; m.target = TGT_HIGH; m.btn_mode = BTN_MOMENTARY;
     o.it[o.nit].fn = (int8_t)fn; o.it[o.nit].pct = (int8_t)p; o.nit++;
 }
 int make_groups(Grp g[3]) {
@@ -213,7 +208,7 @@ void make_ground_plan(Out out[4]) {
         add_src(out[0], F_ROLL, 100); add_src(out[1], F_THR, 100); break;
     }
     for (int s = 0; s < nslots(); s++) {
-        WireChannel& c = out[s].cfg;
+        Plan& c = out[s].cfg;
         if (slot_is_motor(s)) {
             c.curve_on = 1; motor_curve(c.curve); c.expo = 0;
             if (S.thrFs) { c.fs_mode = 1; c.fs_value = motor_neutral(); }
@@ -268,12 +263,6 @@ void add_trims(Out out[4]) {
             }
         }
     }
-}
-WireChannel make_aux(int i) {
-    WireChannel c = default_ch(); const Aux& a = S.aux[i];
-    c.src[0].type = a.type; c.src[0].index = a.index; c.src[0].weight = 100; c.src[0].target = TGT_HIGH;
-    if (a.type == SRC_BUTTON) { c.base = TGT_LOW; c.src[0].btn_mode = S.auxToggle ? BTN_STICKY : BTN_MOMENTARY; }
-    return c;
 }
 
 // ── felület ─────────────────────────────────────────────────────────────────
@@ -597,10 +586,7 @@ void sum_text(const Out& o, char* b, size_t n) {
     if (o.cfg.curve_on && k < (int)n - 40) k += snprintf(b + k, n - k, "  -  curve %d/%d/%d/%d/%d", o.cfg.curve[0], o.cfg.curve[1], o.cfg.curve[2], o.cfg.curve[3], o.cfg.curve[4]);
     else if (o.cfg.expo && k < (int)n - 16) k += snprintf(b + k, n - k, "  -  expo %d", o.cfg.expo);
     if (o.cfg.weight != 100 && k < (int)n - 16) k += snprintf(b + k, n - k, "  -  %d%%", o.cfg.weight);
-    if (o.cfg.trim_up != LINK_TRIM_BTN_NONE || o.cfg.trim_dn != LINK_TRIM_BTN_NONE) {
-        char u[12], d[12]; snprintf(u, sizeof u, "%d", o.cfg.trim_up == LINK_TRIM_BTN_NONE ? 0 : o.cfg.trim_up + 1); snprintf(d, sizeof d, "%d", o.cfg.trim_dn == LINK_TRIM_BTN_NONE ? 0 : o.cfg.trim_dn + 1);
-        snprintf(b + k, n - k, "  -  trim B%s/B%s", u, d);
-    }
+    if (o.cfg.trim_up != LINK_TRIM_BTN_NONE || o.cfg.trim_dn != LINK_TRIM_BTN_NONE) snprintf(b + k, n - k, "  -  trim buttons");
 }
 lv_obj_t* sum_card(const char* ttl, const char* txt) {
     lv_obj_t* card = make_card(c.list, 0, 0, 464, 54, 16); lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
@@ -618,7 +604,7 @@ void build_review() {
     if (!ground() && S.layout == L_TWIN && k < 200) k += snprintf(w + k, sizeof w - k, "Yaw moves the motors at idle: props off for tests. ");
     if (ground() && (S.ground == G_TANK || S.ground == G_BOAT_TWIN) && k < 200) k += snprintf(w + k, sizeof w - k, "Steering moves the motors even at a standstill: test with the model lifted. ");
     if (ground() && has_motor() && S.esc == ESC_CENTRE && k < 200) k += snprintf(w + k, sizeof w - k, "Calibrate the ESC's neutral and end points with this setup. ");
-    if (!k) snprintf(w, sizeof w, "Looks complete. Applying overwrites these channels; the rest stay as they are. Press Save afterwards to keep it.");
+    if (!k) snprintf(w, sizeof w, "Looks complete. Applying creates the inputs and mixes of the model; limits and subtrims stay. Press Save afterwards to keep it.");
     bool warn = mk || (k && strstr(w, "share one axis"));
     info_card(w, warn ? WARN : (k ? MUTED : OK));
     Out out[4]; make_plan(out);
@@ -660,26 +646,77 @@ void show_step() {
     set_btn_text(c.back, c.step == S_MODEL ? "Exit" : LV_SYMBOL_LEFT "  Back");
     set_btn_text(c.next, c.step == S_REVIEW ? LV_SYMBOL_OK "  Apply" : "Next  " LV_SYMBOL_RIGHT);
 }
+// A függvényekhez tartozó bemenet és trim (EdgeTX-alap: I1 Ail / T1, I2 Ele / T2, I3 Thr / T3, I4 Rud / T4)
+int fn_input(int f) { return f == F_ROLL ? 0 : f == F_PITCH ? 1 : f == F_THR ? 2 : 3; }
 void apply_done(bool ok, void*) {
     if (!ok || !c.open) return;
     Out out[4]; make_plan(out);
-    // a szervóbeállítások (végkitérés, subtrim, lassítás) a beépített szervóhoz tartoznak: megmaradnak
-    auto keep_servo = [&](WireChannel w, int pos) {
-        const WireChannel& o = c.m->ch[pos];
-        w.lim_min = o.lim_min; w.lim_max = o.lim_max; w.subtrim = o.subtrim; w.slow_up = o.slow_up; w.slow_dn = o.slow_dn;
-        return w;
-    };
-    for (int s = 0; s < nslots(); s++) if (out[s].nit > 0) c.link->setChannel((uint8_t)pos_of(s), keep_servo(out[s].cfg, pos_of(s)));   // kihagyott (üres) csatorna érintetlen marad
-    for (int i = 0; i < S.auxN; i++) if (S.aux[i].type != SRC_NONE) c.link->setChannel((uint8_t)(aux_base() + i), keep_servo(make_aux(i), aux_base() + i));
+    Model& m = *c.m; LinkClient& L = *c.link;
+    // a modell bemenetei és keverői újak (mint egy új EdgeTX-modellnél); a kimenetek végkitérése, subtrimje megmarad
+    for (int k = 0; k < EXPO_MAX; k++) if (m.expo[k].src_type) L.setExpo((uint8_t)k, WireExpo{});
+    for (int k = 0; k < MIXL_MAX; k++) if (m.mixl[k].src_type) L.setMixLine((uint8_t)k, WireMixLine{});
+    static const char* const IN_AIR[4] = { "Ail", "Ele", "Thr", "Rud" };
+    int ne = 0, nm = 0;
+    // 1. bemenetek: a hozzárendelt botok, a saját trimjükkel; a kormány / a botok érzete (expo, út) itt
+    for (int f = 0; f < F_N; f++) {
+        if (!fn_used(f) || !S.fn[f].set) continue;
+        int in = fn_input(f);
+        WireName nmw{}; const char* nn = ground() ? (f == F_ROLL ? (S.vehicle == V_BOAT ? "Rud" : "Str") : f == F_PITCH ? "Sail" : "Thr") : IN_AIR[in];
+        io_set_name(nmw.name, IO_NAME, nn); L.setInputName((uint8_t)in, nmw);
+        WireExpo e{}; e.chn = (uint8_t)in; e.src_type = LSO_AXIS; e.src_idx = S.fn[f].axis; e.weight = 100; e.curve = { CURVE_EXPO, 0 }; e.trim = (uint8_t)(in + 1);
+        if (ground() && f == F_ROLL) { e.curve.value = (int8_t)S.steerExpo; e.weight = (int16_t)S.steerRate; }
+        else if (!ground() && f != F_THR) e.curve.value = FEEL_EXPO[S.feel];
+        L.setExpo((uint8_t)ne++, e);
+    }
+    // 2. keverők: a tervezett csatornák elemei (a megfordítás a súly előjelében)
+    bool usedCurve = false;
+    for (int s = 0; s < nslots(); s++) {
+        int pos = pos_of(s);
+        for (int k = 0; k < out[s].nit; k++) {
+            WireMixLine l{}; l.dest = (uint8_t)pos; l.src_type = LSO_INPUT; l.src_idx = (uint8_t)fn_input(out[s].it[k].fn);
+            l.weight = out[s].it[k].pct; l.curve = { CURVE_DIFF, 0 };
+            if (nm < MIXL_MAX) L.setMixLine((uint8_t)nm++, l);
+        }
+        if (!out[s].nit) continue;
+        // 3. kimenet: név, failsafe, és a motor görbéje (az EdgeTX kimenet-görbéje, CV1)
+        WireOutput o = m.out[pos];
+        char sn[IO_NAME + 1]; snprintf(sn, sizeof sn, "%.8s", slot_name(s)); io_set_name(o.name, IO_NAME, sn);
+        o.fs_mode = out[s].cfg.fs_mode; o.fs_value = out[s].cfg.fs_value;
+        o.curve = 0;
+        if (out[s].cfg.curve_on) {
+            WireCurve cv = curve_default(); memcpy(cv.y, out[s].cfg.curve, 5); io_set_name(cv.name, CURVE_NAME, "Motor");
+            L.setCurve(0, cv); o.curve = 1; usedCurve = true;
+        }
+        L.setOutput((uint8_t)pos, o);
+    }
+    (void)usedCurve;
+    // kapcsoló-csatornák
+    for (int i = 0; i < S.auxN; i++) {
+        const Aux& a = S.aux[i]; if (a.type == SRC_NONE) continue;
+        WireMixLine l{}; l.dest = (uint8_t)(aux_base() + i); l.src_type = a.type; l.src_idx = a.index; l.weight = 100; l.curve = { CURVE_DIFF, 0 };
+        if (a.type == SRC_BUTTON && S.auxToggle) l.flags |= MIXL_STICKY;
+        if (nm < MIXL_MAX) L.setMixLine((uint8_t)nm++, l);
+    }
+    // trimgombok: a rádió T1..T4 gombjai a függvények szerint, a lépés a modellé
+    if (S.trimOn) {
+        Grp g[3]; int n = make_groups(g);
+        WireTrimBtns tb = m.tbtn;
+        for (int gi = 0; gi < n; gi++) {
+            if (S.tUp[gi] == LINK_TRIM_BTN_NONE && S.tDn[gi] == LINK_TRIM_BTN_NONE) continue;
+            int t = fn_input(g[gi].fn); tb.up[t] = S.tUp[gi]; tb.dn[t] = S.tDn[gi];
+        }
+        L.setTrimBtns(tb);
+        WireTrims tr = m.trims; tr.step = (uint8_t)S.trimStep; L.setTrims(tr);
+    }
     // az induláskori gázellenőrzés a valódi gázcsatornát figyelje (a nyugalmi állás a failsafe-értéke)
     int tc = thr_channel();
-    if (tc >= 0 && c.m->global.thr_ch != tc) { WireGlobal g = c.m->global; g.thr_ch = (uint8_t)tc; c.link->setGlobal(g); }
+    if (tc >= 0 && c.m->global.thr_ch != tc) { WireGlobal gl = c.m->global; gl.thr_ch = (uint8_t)tc; c.link->setGlobal(gl); }
     toast(LV_SYMBOL_OK "  Setup applied - press Save to keep it", OK);
     wizard_close(); if (c.onBack) c.onBack();
 }
 void next_click(lv_event_t*) {
     if (c.step == S_REVIEW) {
-        static char msg[140]; snprintf(msg, sizeof msg, "CH1-%d (and the switch channels you set) are overwritten: sources, mix, curves, trim buttons and failsafe.", nslots());
+        static char msg[160]; snprintf(msg, sizeof msg, "The model's inputs and mixes are replaced; CH1-%d get new names, failsafe and output curves. Limits and subtrims stay.", nslots());
         dialog_confirm("Apply this setup?", msg, "Apply", ACC, false, apply_done, nullptr); return;
     }
     c.step = step_move(c.step, 1); show_step();

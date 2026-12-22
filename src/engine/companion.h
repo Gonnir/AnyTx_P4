@@ -4,7 +4,7 @@
 #include "hal.h"
 #include "config.h"
 #include "config_manager.h"
-#include "profiles.h"
+#include "library.h"
 #include "crsf.h"
 #include "engine.h"
 #include "voice.h"
@@ -37,42 +37,24 @@
 //      GET                        k=v lines: every global + live profile value
 //      SET k=v                    change one live value (RAM only)
 //      APPLY                      apply side effects + write settings to flash
-//      PSAVE                      live values -> the active profile
-//      PLIST                      "P vvvv pppp name" per profile, "A vvvv pppp"
-//      PGET vvvv pppp             name=... + the profile's k=v lines
-//      PBEGIN vvvv pppp name      start staging a profile (defaults)
-//      PSET k=v                   edit the staged profile
-//      PEND                       write the staged profile to flash
-//      PLOAD vvvv pppp | PDEL vvvv pppp | PREN vvvv pppp name
-//      HGET DEF|vvvv pppp         a kezdőképernyő-elrendezés ("h=<hex>" sorok) vagy "none" (a profilnak nincs sajátja)
-//      HBEGIN DEF|vvvv pppp       elrendezés feltöltése: HDATA <hex> (darabokban), majd HEND (ellenőriz, ír)
-//      HDEL vvvv pppp             a profil saját elrendezésének törlése (az alapot használja)
+//      PSAVE                      élő értékek -> az aktív rádió + modell (ha nincs, újat hoz létre)
+//      RLIST                      "R rrrr vvvv pppp name" rádiónként, majd "A rrrr mmmm" (az aktív)
+//      MLIST rrrr                 "M mmmm out name" a rádió modelljeiként
+//      RGET rrrr                  name=, dev=vvvv,pppp, majd a rádió k=v sorai (ctl., cal., pio)
+//      MGET rrrr mmmm             name=, majd a modell k=v sorai (in., mx., out., sf., ...)
+//      RBEGIN rrrr vvvv pppp name rádió feltöltése (rrrr = 0: új); RSET k=v; REND -> "id=rrrr"
+//      MBEGIN rrrr mmmm name      modell feltöltése a rádió alá (mmmm = 0: új); MSET k=v; MEND -> "id=mmmm"
+//      RLOAD rrrr | MLOAD rrrr mmmm | RDEL rrrr | MDEL rrrr mmmm | RREN rrrr name | MREN rrrr mmmm name
+//      HGET DEF|rrrr mmmm         a kezdőképernyő-elrendezés ("h=<hex>" sorok) vagy "none" (a modellnek nincs sajátja)
+//      HBEGIN DEF|rrrr mmmm       elrendezés feltöltése: HDATA <hex> (darabokban), majd HEND (ellenőriz, ír)
+//      HDEL rrrr mmmm             a modell saját elrendezésének törlése (az alapot használja)
 //      LIVE 0|1                   stream "L ch0,..ch15" (CRSF units) at 10 Hz, plus
 //                                 "LP raw0,..raw10,btnmask,ads" (panel I/O: ADC / pin level, pressed buttons, ADS1115 address or 0/1)
-//  vvvv/pppp are hex. Key/value schema: see dumpView()/dumpGlobal() below.
+//  rrrr / mmmm / vvvv / pppp are hex. Key/value schema: see dumpGlobal() / dumpRadio() / dumpModel() below.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-#define COMPANION_PROTO   1
+#define COMPANION_PROTO   2
 #define COMPANION_IDLE_MS 12000
-
-// Everything that belongs to a profile, as pointers, so the very same
-// dump/set code serves the live settings and a staged/loaded profile.
-struct CompView {
-    ChannelConfig*   ch;
-    AxisCal*         cal;
-    uint8_t*         mid;
-    SpecialFunction* sf;
-    TimerDef*        tm;
-    bool*            tmc;
-    uint16_t*        tso;
-    bool*            pio;     // a profil használja-e a panel lábait
-    uint8_t*         pout;    // a profil kimenete (0 alap, 1 CRSF, 2 PPM, 3 USB joystick)
-    ChannelRate2*    r2;      // dual rate: a csatornák második rate-készlete
-    ChannelOut*      co;      // szervó: végkitérés, subtrim, lassítás
-    WireTAlarm*      ta;      // telemetria-riasztások
-    WireLogic*       ls;      // logikai kapcsolók
-    WireMixLine*     mx;      // szabad keverősorok
-};
 
 // A szöveges csatorna elvont felülete: a CRSF-UART (USB-soros adapter) vagy a panel tunnelje.
 struct CompIO {
@@ -113,9 +95,9 @@ class Companion {
 public:
     // exclusive = a CRSF-UART-on futó munkamenet (átveszi a vonalat, leállítja az RC-t); a tunnel példány nem kizárólagos.
     // changed: egy mentő/profilparancs után hívódik (a panel ettől olvas újra mindent).
-    void begin(CompIO* io, ConfigManager* cfg, ProfileStore* prof, CRSFEngine* crsf,
+    void begin(CompIO* io, ConfigManager* cfg, Library* lib, CRSFEngine* crsf,
                Engine* ui, VoiceSink* voice, const uint16_t* live_ch, bool exclusive, void (*changed)() = nullptr) {
-        _s = io; _cfg = cfg; _prof = prof; _crsf = crsf; _ui = ui; _voice = voice; _ch = live_ch;
+        _s = io; _cfg = cfg; _lib = lib; _crsf = crsf; _ui = ui; _voice = voice; _ch = live_ch;
         _excl = exclusive; _changed = changed;
         if (_excl) _crsf->setRxTap(companionTap);
     }
@@ -129,7 +111,7 @@ public:
         if (!_active) {
             if (_excl) { if (g_comp_hello) { g_comp_hello = false; start(); } return; }
             if (!_s->available()) return;                       // tunnel: az első bájt nyitja a munkamenetet
-            _active = true; _live = false; _n = 0; _overflow = false; _staging = false; _last_rx = millis();
+            _active = true; _live = false; _n = 0; _overflow = false; _staging = 0; _last_rx = millis();
         }
         while (_s->available()) {
             int c = _s->read();
@@ -164,7 +146,7 @@ private:
     bool            _excl = true;
     void          (*_changed)() = nullptr;
     ConfigManager*  _cfg = nullptr;
-    ProfileStore*   _prof = nullptr;
+    Library*        _lib = nullptr;
     CRSFEngine*     _crsf = nullptr;
     Engine*         _ui = nullptr;
     VoiceSink*      _voice = nullptr;
@@ -180,34 +162,22 @@ private:
     size_t   _hn = 0; uint16_t _hvid = 0, _hpid = 0; bool _hdef = false, _hstage = false;
     uint8_t  _n = 0;
 
-    // Staged / loaded profile (one at a time).
-    ChannelConfig   _pch[CRSF_NUM_CHANNELS];
-    AxisCal         _pcal[MAX_INPUT_AXES];
-    uint8_t         _pmid = 0;
-    SpecialFunction _psf[MAX_SPECIAL_FUNCS];
-    TimerDef        _ptm[MAX_TIMERS];
-    bool            _ptmc[MAX_TIMERS] = { true, true, true, true };
-    uint16_t        _ptso = 0;
-    bool            _ppio = false;
-    uint8_t         _pout = 0;
-    ChannelRate2    _pr2[CRSF_NUM_CHANNELS];
-    ChannelOut      _pco[CRSF_NUM_CHANNELS];
-    WireTAlarm      _pta[TELEM_MAX_ALARMS];
-    WireLogic       _pls[LS_MAX];
-    WireMixLine     _pmx[MIXL_MAX];
-    char            _pname[PROFILE_NAME_LEN] = {};
-    uint16_t        _pvid = 0, _ppid = 0;
-    bool            _staging = false;
+    // A feltöltés / letöltés munkapéldánya (egyszerre egy rádió vagy egy modell)
+    RadioData       _prd;
+    ModelData       _pmd;
+    char            _pname[LIB_NAME] = {};
+    uint16_t        _pr = 0, _pm = 0, _pvid = 0, _ppid = 0;
+    uint8_t         _staging = 0;              // 0 nincs, 1 rádió, 2 modell
 
     // ── session ─────────────────────────────────────────────────────────────
     void start() {
         if (_excl) _crsf->beginSession();
-        _active = true; _live = false; _n = 0; _overflow = false; _staging = false;
+        _active = true; _live = false; _n = 0; _overflow = false; _staging = 0;
         _last_rx = millis();
         line("OK AnyTxCompanion %d", COMPANION_PROTO);
     }
     void stop() {
-        _live = false; _staging = false;
+        _live = false; _staging = 0;
         _active = false;
         if (_excl) _crsf->endSession();
     }
@@ -246,181 +216,223 @@ private:
     static void cleanName(char* dst, const char* src) {
         size_t k = 0;
         while (*src == ' ') src++;
-        for (; *src && k < PROFILE_NAME_LEN - 1; src++)
+        for (; *src && k < LIB_NAME - 1; src++)
             if (*src >= 32 && *src < 127 && *src != '=') dst[k++] = *src;
         while (k && dst[k - 1] == ' ') k--;
         dst[k] = 0;
     }
-
-    CompView liveView() {
-        AppConfig& c = _cfg->cfg;
-        return { c.channels, c.cal, &c.model_id, c.sf, c.timers, c.timer_minute_call, &c.trim_sound_off, &c.panel_io_on, &c.profile_out, c.rate2, c.chout, c.talarm, c.ls, c.mixl };
-    }
-    CompView stageView() { return { _pch, _pcal, &_pmid, _psf, _ptm, _ptmc, &_ptso, &_ppio, &_pout, _pr2, _pco, _pta, _pls, _pmx }; }
-
-    void stageDefaults() {
-        ConfigManager::setChannelDefaults(_pch, _cfg->cfg.mode);
-        for (auto& a : _pcal) a = AxisCal{};
-        for (auto& s : _psf)  s = SpecialFunction{};
-        for (auto& r : _pr2)  r = ChannelRate2{};
-        for (auto& o : _pco)  o = ChannelOut{};
-        for (auto& a : _pta)  a = WireTAlarm{};
-        for (auto& l : _pls)  l = WireLogic{};
-        for (auto& x : _pmx)  x = WireMixLine{};
-        for (uint8_t i = 0; i < MAX_TIMERS; i++) { _ptm[i] = TimerDef{}; _ptmc[i] = true; }
-        _pmid = 0; _ptso = 0; _ppio = false; _pout = 0;
+    // Név a k=v sorban: a vessző utáni rész (szóköz is lehet benne)
+    static void setIoName(char* n, int len, const char* v) {
+        char b[24]; size_t k = 0;
+        for (; *v && k < sizeof b - 1 && (int)k < len; v++) if (*v >= 32 && *v < 127 && *v != '=' && *v != ',') b[k++] = *v;
+        b[k] = 0; io_set_name(n, len, b);
     }
 
-    // ── key/value schema: per-profile part ──────────────────────────────────
-    void dumpView(const CompView& v) {
-        line("mid=%u", *v.mid);
-        line("tso=%u", *v.tso);
-        line("pio=%d", *v.pio ? 1 : 0);
-        line("pout=%u", *v.pout);
-        for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) {
-            const ChannelConfig& c = v.ch[i];
-            line("ch.%u=%d,%d,%d,%d,%d,%d,%d,%u,%u,%u", i, (int)c.base, c.expo, c.curve_on,
-                 c.weight, c.trim, (int)c.fs_mode, c.fs_value, c.trim_up, c.trim_dn, c.trim_step);
-            line("ch.%u.cv=%d,%d,%d,%d,%d", i, c.curve[0], c.curve[1], c.curve[2], c.curve[3], c.curve[4]);
-            for (uint8_t k = 0; k < MAX_MIX_SOURCES; k++) {
-                const MixSource& m = c.src[k];
-                line("ch.%u.s%u=%d,%u,%d,%d,%d", i, k, (int)m.type, m.index, m.weight,
-                     (int)m.target, (int)m.btn_mode);
-            }
-            const ChannelRate2& r = v.r2[i];          // dual rate: be, súly, expo, görbe be; a második görbe
-            line("ch.%u.dr=%d,%d,%d,%d", i, r.on ? 1 : 0, r.weight, r.expo, r.curve_on ? 1 : 0);
-            line("ch.%u.dcv=%d,%d,%d,%d,%d", i, r.curve[0], r.curve[1], r.curve[2], r.curve[3], r.curve[4]);
-            const ChannelOut& o = v.co[i];            // szervó: min, max, subtrim (tized %), lassítás fel / le (tized mp)
-            line("ch.%u.out=%d,%d,%d,%d,%d", i, o.min, o.max, o.subtrim, o.slow_up, o.slow_dn);
+    // ── key/value schema: a rádió (input-profil) ────────────────────────────
+    void dumpRadio(const RadioData& r) {
+        line("pio=%d", r.panel_io_on ? 1 : 0);
+        { char b[100]; int k = snprintf(b, sizeof b, "tbtn=");          // trimgombok: T1..T8 fel, majd T1..T8 le (255 = nincs)
+          for (int i = 0; i < TRIM_MAX; i++) k += snprintf(b + k, sizeof b - k, i ? ",%u" : "%u", r.tbtn.up[i]);
+          for (int i = 0; i < TRIM_MAX; i++) k += snprintf(b + k, sizeof b - k, ",%u", r.tbtn.dn[i]);
+          line("%s", b); }
+        for (uint8_t i = 0; i < CTL_MAX; i++) {               // ctl.N=típus,index,trim,név (típus 0 = üres; trim 0 = nincs, 1..8 = T1..T8)
+            const WireControl& c = r.ctl[i]; char nm[CTL_NAME + 1];
+            if (c.type == LSO_NONE) continue;
+            line("ctl.%u=%u,%u,%u,%s", i, c.type, c.idx, c.trim, io_name(c.name, CTL_NAME, nm, sizeof nm));
         }
         for (uint8_t i = 0; i < MAX_INPUT_AXES; i++) {
-            const AxisCal& a = v.cal[i];
+            const AxisCal& a = r.cal[i];
             line("cal.%u=%d,%d,%d,%u", i, a.min, a.center, a.max, a.deadband);
         }
-        for (uint8_t i = 0; i < MAX_SPECIAL_FUNCS; i++) {
-            const SpecialFunction& f = v.sf[i];
-            line("sf.%u=%d,%d,%u,%d,%d,%d,%u,%d,%u,%u,%u,%u,%u", i, (int)f.type, (int)f.trig_type,
-                 f.trig_index, f.trig_threshold, f.trig_rising, f.fire_active, f.override_ch,
-                 f.override_pct, f.sound_track, f.timer_idx, f.timer_set_s, f.vol_min, f.vol_max);
-        }
-        for (uint8_t i = 0; i < TELEM_MAX_ALARMS; i++) {     // telemetria-riasztás: szenzor, fölé (1) / alá (0), küszöb (fix tizedes), hang (0 = csipogás)
-            const WireTAlarm& t = v.ta[i];
-            line("ta.%u=%u,%u,%ld,%u", i, t.sensor, t.above, (long)t.value, t.track);
-        }
-        for (uint8_t i = 0; i < LS_MAX; i++) {               // logikai kapcsoló: függvény, a, b, tagadás, ÉS, x, x2, késleltetés, időtartam
-            const WireLogic& l = v.ls[i];
-            line("ls.%u=%u,%u,%u,%u,%u,%u,%u,%u,%ld,%d,%u,%u", i, l.func, l.a_type, l.a_idx, l.b_type, l.b_idx, l.neg,
-                 l.and_type, l.and_idx, (long)l.x, (int)l.x2, l.delay, l.duration);
-        }
-        for (uint8_t i = 0; i < MIXL_MAX; i++) {             // keverősor: cél, forrás, súly, eltolás, kapcsoló, jelzők
-            const WireMixLine& m = v.mx[i];
-            line("mx.%u=%u,%u,%u,%d,%d,%u,%u,%u", i, m.dest, m.src_type, m.src_idx, m.weight, m.offset, m.sw_type, m.sw_idx, m.flags);
-        }
-        for (uint8_t i = 0; i < MAX_TIMERS; i++)
-            line("tm.%u=%d,%d,%u,%d", i, v.tm[i].enabled, (int)v.tm[i].kind, v.tm[i].start_s, v.tmc[i]);
     }
-
-    bool setView(const CompView& v, const char* key, const char* val) {
-        long a[16];
-        if (!strcmp(key, "mid")) { if (parseList(val, a, 1) != 1) return false; *v.mid = cl(a[0], 0, 255); return true; }
-        if (!strcmp(key, "pio")) { if (parseList(val, a, 1) != 1) return false; *v.pio = a[0] == 1; return true; }   // csak az 1 "be": a régi mentések szemétértéke (pl. 245) ki, mint a fájlból töltéskor
-        if (!strcmp(key, "pout")) { if (parseList(val, a, 1) != 1 || a[0] < 0 || a[0] > 3) return false; *v.pout = (uint8_t)a[0]; return true; }
-        if (!strcmp(key, "tso")) { if (parseList(val, a, 1) != 1) return false; *v.tso = (uint16_t)(a[0] & 0xFFFF); return true; }
-
-        if (!strncmp(key, "ch.", 3)) {
-            char* e; long i = strtol(key + 3, &e, 10);
-            if (e == key + 3 || i < 0 || i >= CRSF_NUM_CHANNELS) return false;
-            ChannelConfig& c = v.ch[i];
-            if (*e == 0) {
-                if (parseList(val, a, 10) != 10) return false;
-                c.base = (MixTarget)cl(a[0], 0, 2);   c.expo = cl(a[1], -100, 100);
-                c.curve_on = a[2] != 0;               c.weight = cl(a[3], -125, 125);
-                c.trim = cl(a[4], -100, 100);         c.fs_mode = (FailsafeMode)cl(a[5], 0, 1);
-                c.fs_value = cl(a[6], -100, 100);
-                c.trim_up = (a[7] >= 0 && a[7] <= 0xFF && trimCodeValid((uint8_t)a[7])) ? (uint8_t)a[7] : TRIM_BTN_NONE;
-                c.trim_dn = (a[8] >= 0 && a[8] <= 0xFF && trimCodeValid((uint8_t)a[8])) ? (uint8_t)a[8] : TRIM_BTN_NONE;
-                c.trim_step = cl(a[9], 1, 25);
-                return true;
-            }
-            if (!strcmp(e, ".dr")) {
-                if (parseList(val, a, 4) != 4) return false;
-                ChannelRate2& r = v.r2[i];
-                r.on = a[0] == 1; r.weight = cl(a[1], -125, 125); r.expo = cl(a[2], -100, 100); r.curve_on = a[3] == 1;
-                return true;
-            }
-            if (!strcmp(e, ".out")) {
-                if (parseList(val, a, 5) != 5) return false;
-                ChannelOut& o = v.co[i];
-                o.min = cl(a[0], -100, 0); o.max = cl(a[1], 0, 100); o.subtrim = (int16_t)cl(a[2], -500, 500);
-                o.slow_up = (uint8_t)cl(a[3], 0, 100); o.slow_dn = (uint8_t)cl(a[4], 0, 100);
-                return true;
-            }
-            if (!strcmp(e, ".dcv")) {
-                if (parseList(val, a, 5) != 5) return false;
-                for (uint8_t k = 0; k < 5; k++) v.r2[i].curve[k] = cl(a[k], -100, 100);
-                return true;
-            }
-            if (!strcmp(e, ".cv")) {
-                if (parseList(val, a, 5) != 5) return false;
-                for (uint8_t k = 0; k < 5; k++) c.curve[k] = cl(a[k], -100, 100);
-                return true;
-            }
-            if (e[0] == '.' && e[1] == 's' && e[2] >= '0' && e[2] < '0' + MAX_MIX_SOURCES && !e[3]) {
-                if (parseList(val, a, 5) != 5) return false;
-                MixSource& m = c.src[e[2] - '0'];
-                m.type = (SourceType)cl(a[0], 0, 8);  m.index = cl(a[1], 0, 31);
-                if (!mixSourceValid((uint8_t)m.type, m.index)) { m.type = SourceType::NONE; m.index = 0; }
-                m.weight = cl(a[2], -100, 100);       m.target = (MixTarget)cl(a[3], 0, 2);
-                m.btn_mode = (ButtonMode)cl(a[4], 0, 1);
-                return true;
-            }
-            return false;
+    bool setRadio(RadioData& r, const char* key, const char* val) {
+        long a[8];
+        if (!strcmp(key, "pio")) { if (parseList(val, a, 1) != 1) return false; r.panel_io_on = a[0] == 1; return true; }
+        if (!strcmp(key, "tbtn")) {
+            long b[2 * TRIM_MAX]; if (parseList(val, b, 2 * TRIM_MAX) != 2 * TRIM_MAX) return false;
+            WireTrimBtns t; for (int i = 0; i < TRIM_MAX; i++) { t.up[i] = (uint8_t)cl(b[i], 0, 255); t.dn[i] = (uint8_t)cl(b[TRIM_MAX + i], 0, 255); }
+            if (!trimbtns_valid(t)) return false;
+            r.tbtn = t; return true;
+        }
+        if (!strncmp(key, "ctl.", 4)) {
+            long i = atol(key + 4); if (i < 0 || i >= CTL_MAX) return false;
+            char* e; long t = strtol(val, &e, 10); if (e == val || *e != ',') return false;
+            const char* q = e + 1; long x = strtol(q, &e, 10); if (e == q || *e != ',') return false;
+            q = e + 1; long tr = strtol(q, &e, 10); if (e == q) return false;
+            WireControl c{}; c.type = (uint8_t)cl(t, 0, 255); c.idx = (uint8_t)cl(x, 0, 255); c.trim = (uint8_t)cl(tr, 0, 255);
+            if (*e == ',') setIoName(c.name, CTL_NAME, e + 1); else if (*e) return false;
+            if (!control_valid(c)) return false;
+            r.ctl[i] = c.type == LSO_NONE ? WireControl{} : c; return true;
         }
         if (!strncmp(key, "cal.", 4)) {
             long i = atol(key + 4);
             if (i < 0 || i >= MAX_INPUT_AXES || parseList(val, a, 4) != 4) return false;
-            v.cal[i].min = cl(a[0], -32768, 32767);  v.cal[i].center = cl(a[1], -32768, 32767);
-            v.cal[i].max = cl(a[2], -32768, 32767);  v.cal[i].deadband = cl(a[3], 0, 25);
+            r.cal[i].min = cl(a[0], -32768, 32767);  r.cal[i].center = cl(a[1], -32768, 32767);
+            r.cal[i].max = cl(a[2], -32768, 32767);  r.cal[i].deadband = cl(a[3], 0, 25);
             return true;
         }
+        return false;
+    }
+
+    // ── key/value schema: a modell ──────────────────────────────────────────
+    void dumpModel(const ModelData& m) {
+        line("mid=%u", m.model_id);
+        line("tso=%u", m.trim_sound_off);
+        line("pout=%u", m.profile_out);
+        char nm[IO_NAME + 1];
+        for (uint8_t i = 0; i < NUM_INPUTS; i++) line("in.%u.name=%s", i, io_name(m.in_name[i].name, IO_NAME, nm, sizeof nm));
+        for (uint8_t i = 0; i < EXPO_MAX; i++) {             // bemenet-sor: bemenet, forrás, súly, eltolás, görbe (fajta, érték), kapcsoló, jelzők, trim
+            const WireExpo& e = m.expo[i];
+            if (e.src_type == LSO_NONE) continue;
+            line("ex.%u=%u,%u,%u,%d,%d,%u,%d,%u,%u,%u,%u", i, e.chn, e.src_type, e.src_idx, e.weight, e.offset, e.curve.type, e.curve.value, e.sw_type, e.sw_idx, e.flags, e.trim);
+        }
+        for (uint8_t i = 0; i < MIXL_MAX; i++) {             // keverősor: cél, forrás, súly, eltolás, görbe, kapcsoló, jelzők, mód, késleltetés fel / le, lassítás fel / le
+            const WireMixLine& x = m.mixl[i];
+            if (x.src_type == LSO_NONE) continue;
+            line("mx.%u=%u,%u,%u,%d,%d,%u,%d,%u,%u,%u,%u,%u,%u,%u,%u", i, x.dest, x.src_type, x.src_idx, x.weight, x.offset, x.curve.type, x.curve.value,
+                 x.sw_type, x.sw_idx, x.flags, x.mltpx, x.delay_up, x.delay_dn, x.slow_up, x.slow_dn);
+        }
+        for (uint8_t i = 0; i < NUM_OUTPUTS; i++) {          // kimenet: jelzők, min, max, subtrim (tized %), görbe, failsafe mód, érték
+            const WireOutput& o = m.out[i];
+            line("out.%u=%u,%d,%d,%d,%d,%u,%d", i, o.flags, o.min, o.max, o.subtrim, o.curve, o.fs_mode, o.fs_value);
+            line("out.%u.name=%s", i, io_name(o.name, IO_NAME, nm, sizeof nm));
+        }
+        for (uint8_t i = 0; i < CURVE_MAX; i++) {            // görbe: fajta, sima, pontszám, y-ok, (custom) a belső x-ek
+            const WireCurve& c = m.curve[i];
+            char b[160]; int k = snprintf(b, sizeof b, "cv.%u=%u,%u,%u", i, c.type, c.smooth, c.points);
+            for (int p = 0; p < c.points; p++) k += snprintf(b + k, sizeof b - k, ",%d", c.y[p]);
+            if (c.type == 1) for (int p = 0; p < c.points - 2; p++) k += snprintf(b + k, sizeof b - k, ",%d", c.x[p]);
+            line("%s", b);
+            char cn[CURVE_NAME + 1]; line("cv.%u.name=%s", i, io_name(c.name, CURVE_NAME, cn, sizeof cn));
+        }
+        { const WireTrims& t = m.trims;
+          line("trim=%d,%d,%d,%d,%d,%d,%d,%d,%u", t.v[0], t.v[1], t.v[2], t.v[3], t.v[4], t.v[5], t.v[6], t.v[7], t.step); }
+        for (uint8_t i = 0; i < GVAR_MAX; i++) {             // globális változó: érték, min, max, tizedes, felugró
+            const WireGVar& g = m.gv[i]; char gn[CURVE_NAME + 1];
+            line("gv.%u=%d,%d,%d,%u,%u", i, g.value, g.min, g.max, g.prec, g.popup);
+            line("gv.%u.name=%s", i, io_name(g.name, CURVE_NAME, gn, sizeof gn));
+        }
+        for (uint8_t i = 0; i < MAX_SPECIAL_FUNCS; i++) {
+            const SpecialFunction& f = m.sf[i];
+            line("sf.%u=%d,%d,%u,%d,%d,%d,%u,%d,%d,%u,%u,%u,%u", i, (int)f.type, (int)f.trig_type,
+                 f.trig_index, f.trig_threshold, f.trig_rising, f.fire_active, f.override_ch,
+                 f.override_pct, f.type == SFType::ADJUST_GV ? (int)(int16_t)f.sound_track : (int)f.sound_track, f.timer_idx, f.timer_set_s, f.vol_min, f.vol_max);
+        }
+        for (uint8_t i = 0; i < TELEM_MAX_ALARMS; i++) {     // telemetria-riasztás: szenzor, fölé (1) / alá (0), küszöb (fix tizedes), hang (0 = csipogás)
+            const WireTAlarm& t = m.talarm[i];
+            line("ta.%u=%u,%u,%ld,%u", i, t.sensor, t.above, (long)t.value, t.track);
+        }
+        for (uint8_t i = 0; i < LS_MAX; i++) {               // logikai kapcsoló: függvény, a, b, tagadás, ÉS, x, x2, késleltetés, időtartam
+            const WireLogic& l = m.ls[i];
+            line("ls.%u=%u,%u,%u,%u,%u,%u,%u,%u,%ld,%d,%u,%u", i, l.func, l.a_type, l.a_idx, l.b_type, l.b_idx, l.neg,
+                 l.and_type, l.and_idx, (long)l.x, (int)l.x2, l.delay, l.duration);
+        }
+        for (uint8_t i = 0; i < MAX_TIMERS; i++)
+            line("tm.%u=%d,%d,%u,%d", i, m.timers[i].enabled, (int)m.timers[i].kind, m.timers[i].start_s, m.timer_minute_call[i]);
+    }
+
+    static bool idxKey(const char* key, const char* pre, long max, long& i, const char*& rest) {
+        size_t n = strlen(pre); if (strncmp(key, pre, n)) return false;
+        char* e; i = strtol(key + n, &e, 10);
+        if (e == key + n || i < 0 || i >= max) return false;
+        rest = e; return true;
+    }
+
+    bool setModel(ModelData& m, const char* key, const char* val) {
+        long a[16]; long i; const char* r;
+        if (!strcmp(key, "mid")) { if (parseList(val, a, 1) != 1) return false; m.model_id = cl(a[0], 0, 255); return true; }
+        if (!strcmp(key, "pout")) { if (parseList(val, a, 1) != 1 || a[0] < 0 || a[0] > 3) return false; m.profile_out = (uint8_t)a[0]; return true; }
+        if (!strcmp(key, "tso")) { if (parseList(val, a, 1) != 1) return false; m.trim_sound_off = (uint16_t)(a[0] & 0xFFFF); return true; }
+        if (idxKey(key, "in.", NUM_INPUTS, i, r)) {
+            if (strcmp(r, ".name")) return false;
+            setIoName(m.in_name[i].name, IO_NAME, val); return true;
+        }
+        if (idxKey(key, "ex.", EXPO_MAX, i, r)) {
+            if (*r || parseList(val, a, 11) != 11) return false;
+            WireExpo e{};
+            e.chn = (uint8_t)cl(a[0], 0, 255); e.src_type = (uint8_t)cl(a[1], 0, 255); e.src_idx = (uint8_t)cl(a[2], 0, 255);
+            e.weight = (int16_t)cl(a[3], -2000, 2000); e.offset = (int16_t)cl(a[4], -2000, 2000);
+            e.curve.type = (uint8_t)cl(a[5], 0, 255); e.curve.value = (int8_t)cl(a[6], -128, 127);
+            e.sw_type = (uint8_t)cl(a[7], 0, 255); e.sw_idx = (uint8_t)cl(a[8], 0, 255); e.flags = (uint8_t)cl(a[9], 0, 255); e.trim = (uint8_t)cl(a[10], 0, 255);
+            if (!expo_valid(e)) return false;
+            m.expo[i] = e.src_type == LSO_NONE ? WireExpo{} : e; return true;
+        }
+        if (idxKey(key, "out.", NUM_OUTPUTS, i, r)) {
+            WireOutput o = m.out[i];
+            if (!strcmp(r, ".name")) { setIoName(o.name, IO_NAME, val); m.out[i] = o; return true; }
+            if (*r || parseList(val, a, 7) != 7) return false;
+            o.flags = (uint8_t)(a[0] & OUT_REVERSE); o.min = (int8_t)cl(a[1], -100, 0); o.max = (int8_t)cl(a[2], 0, 100);
+            o.subtrim = (int16_t)cl(a[3], -1000, 1000); o.curve = (int8_t)cl(a[4], -CURVE_MAX, CURVE_MAX);
+            o.fs_mode = (uint8_t)cl(a[5], 0, 1); o.fs_value = (int8_t)cl(a[6], -100, 100);
+            m.out[i] = o; return true;
+        }
+        if (idxKey(key, "cv.", CURVE_MAX, i, r)) {
+            WireCurve c = m.curve[i];
+            if (!strcmp(r, ".name")) { char b[16]; size_t k = 0; for (const char* p = val; *p && k < CURVE_NAME; p++) if (*p >= 32 && *p < 127 && *p != ',') b[k++] = *p; b[k] = 0;
+                                       io_set_name(c.name, CURVE_NAME, b); m.curve[i] = c; return true; }
+            long b[3 + CURVE_PTS + CURVE_PTS - 2]; int n = parseList(val, b, (int)(sizeof b / sizeof b[0]));
+            if (*r || n < 5) return false;
+            c.type = (uint8_t)cl(b[0], 0, 1); c.smooth = (uint8_t)cl(b[1], 0, 1); c.points = (uint8_t)cl(b[2], 2, CURVE_PTS);
+            if (n != 3 + c.points + (c.type == 1 ? c.points - 2 : 0)) return false;
+            memset(c.y, 0, sizeof c.y); memset(c.x, 0, sizeof c.x);
+            for (int p = 0; p < c.points; p++) c.y[p] = (int8_t)cl(b[3 + p], -100, 100);
+            if (c.type == 1) for (int p = 0; p < c.points - 2; p++) c.x[p] = (int8_t)cl(b[3 + c.points + p], -99, 99);
+            if (!curve_valid(c)) return false;
+            m.curve[i] = c; return true;
+        }
+        if (!strcmp(key, "trim")) {
+            if (parseList(val, a, 9) != 9) return false;
+            for (int k = 0; k < TRIM_MAX; k++) m.trims.v[k] = (int8_t)cl(a[k], -100, 100);
+            m.trims.step = (uint8_t)cl(a[8], 1, 25); return true;
+        }
+        if (idxKey(key, "gv.", GVAR_MAX, i, r)) {
+            WireGVar g = m.gv[i];
+            if (!strcmp(r, ".name")) { char b[16]; size_t k = 0; for (const char* p = val; *p && k < CURVE_NAME; p++) if (*p >= 32 && *p < 127 && *p != ',') b[k++] = *p; b[k] = 0;
+                                       io_set_name(g.name, CURVE_NAME, b); m.gv[i] = g; return true; }
+            if (*r || parseList(val, a, 5) != 5) return false;
+            g.min = (int16_t)cl(a[1], -1024, 1024); g.max = (int16_t)cl(a[2], -1024, 1024); g.value = (int16_t)cl(a[0], g.min, g.max);
+            g.prec = a[3] == 1; g.popup = a[4] == 1;
+            if (!gvar_valid(g)) return false;
+            m.gv[i] = g; return true;
+        }
         if (!strncmp(key, "sf.", 3)) {
-            long i = atol(key + 3);
+            i = atol(key + 3);
             if (i < 0 || i >= MAX_SPECIAL_FUNCS || parseList(val, a, 13) != 13) return false;
-            SpecialFunction& f = v.sf[i];
+            SpecialFunction& f = m.sf[i];
             f.type = (SFType)cl(a[0], 0, (long)SFType::_COUNT - 1);
             f.trig_type = (SourceType)cl(a[1], 0, 8);   f.trig_index = cl(a[2], 0, 31);
             if (f.trig_type == SourceType::VAXIS || !panelSrcIndexOk(f.trig_type, f.trig_index) || (f.trig_type == SourceType::LOGIC && f.trig_index >= LS_MAX))
                 { f.trig_type = SourceType::NONE; f.trig_index = 0; }
             f.trig_threshold = cl(a[3], -32768, 32767); f.trig_rising = a[4] != 0;
-            f.fire_active = a[5] != 0;                  f.override_ch = cl(a[6], 0, f.type == SFType::DUAL_RATE ? SF_DR_ALL : f.type == SFType::SAY_VALUE ? TS_COUNT - 1 : CRSF_NUM_CHANNELS - 1);
-            f.override_pct = cl(a[7], -100, 100);       f.sound_track = cl(a[8], 0, 3000);
+            f.fire_active = a[5] != 0;                  f.override_ch = cl(a[6], 0, f.type == SFType::SAY_VALUE ? TS_COUNT - 1 : f.type == SFType::ADJUST_GV ? GVAR_MAX - 1 : CRSF_NUM_CHANNELS - 1);
+            f.override_pct = cl(a[7], -100, 100);       f.sound_track = f.type == SFType::ADJUST_GV ? (uint16_t)(int16_t)cl(a[8], -1024, 1024) : (uint16_t)cl(a[8], 0, 3000);
             f.timer_idx = cl(a[9], 0, MAX_TIMERS - 1);  f.timer_set_s = cl(a[10], 0, 5999);
             f.vol_min = cl(a[11], 0, 30);               f.vol_max = cl(a[12], 0, 30);
             if (f.type == SFType::SAY_VALUE && (f.override_ch == TS_NONE || !TELEM_SENSORS[f.override_ch].numeric || f.timer_set_s > 600)) return false;
             return true;
         }
         if (!strncmp(key, "ta.", 3)) {
-            long i = atol(key + 3);
+            i = atol(key + 3);
             if (i < 0 || i >= TELEM_MAX_ALARMS || parseList(val, a, 4) != 4) return false;
             WireTAlarm t; t.sensor = (uint8_t)cl(a[0], 0, TS_COUNT - 1); t.above = a[1] != 0; t.value = (int32_t)a[2]; t.track = (uint16_t)cl(a[3], 0, 3000);
             if (!talarm_valid(t)) return false;
-            v.ta[i] = t;
+            m.talarm[i] = t;
             return true;
         }
-        if (!strncmp(key, "mx.", 3)) {
-            long i = atol(key + 3);
-            if (i < 0 || i >= MIXL_MAX || parseList(val, a, 8) != 8) return false;
-            WireMixLine m{};
-            m.dest = (uint8_t)cl(a[0], 0, 255); m.src_type = (uint8_t)cl(a[1], 0, 255); m.src_idx = (uint8_t)cl(a[2], 0, 255);
-            m.weight = (int8_t)cl(a[3], -128, 127); m.offset = (int8_t)cl(a[4], -128, 127);
-            m.sw_type = (uint8_t)cl(a[5], 0, 255); m.sw_idx = (uint8_t)cl(a[6], 0, 255); m.flags = (uint8_t)cl(a[7], 0, 255);
-            if (!mixl_valid(m)) return false;
-            if (m.src_type == LSO_NONE) m = WireMixLine{};
-            v.mx[i] = m;
+        if (idxKey(key, "mx.", MIXL_MAX, i, r)) {
+            if (*r || parseList(val, a, 15) != 15) return false;
+            WireMixLine x{};
+            x.dest = (uint8_t)cl(a[0], 0, 255); x.src_type = (uint8_t)cl(a[1], 0, 255); x.src_idx = (uint8_t)cl(a[2], 0, 255);
+            x.weight = (int16_t)cl(a[3], -2000, 2000); x.offset = (int16_t)cl(a[4], -2000, 2000);
+            x.curve.type = (uint8_t)cl(a[5], 0, 255); x.curve.value = (int8_t)cl(a[6], -128, 127);
+            x.sw_type = (uint8_t)cl(a[7], 0, 255); x.sw_idx = (uint8_t)cl(a[8], 0, 255); x.flags = (uint8_t)cl(a[9], 0, 255); x.mltpx = (uint8_t)cl(a[10], 0, 255);
+            x.delay_up = (uint8_t)cl(a[11], 0, 250); x.delay_dn = (uint8_t)cl(a[12], 0, 250); x.slow_up = (uint8_t)cl(a[13], 0, 250); x.slow_dn = (uint8_t)cl(a[14], 0, 250);
+            if (!mixl_valid(x)) return false;
+            m.mixl[i] = x.src_type == LSO_NONE ? WireMixLine{} : x;
             return true;
         }
         if (!strncmp(key, "ls.", 3)) {
-            long i = atol(key + 3);
+            i = atol(key + 3);
             if (i < 0 || i >= LS_MAX || parseList(val, a, 12) != 12) return false;
             WireLogic l{};
             l.func = (uint8_t)cl(a[0], 0, 255); l.a_type = (uint8_t)cl(a[1], 0, 255); l.a_idx = (uint8_t)cl(a[2], 0, 255);
@@ -429,14 +441,14 @@ private:
             l.x = (int32_t)cl(a[8], -1000000, 1000000); l.x2 = (int16_t)cl(a[9], -32768, 32767);
             l.delay = (uint8_t)cl(a[10], 0, 250); l.duration = (uint8_t)cl(a[11], 0, 250);
             if (!ls_valid(l)) return false;
-            v.ls[i] = l;
+            m.ls[i] = l;
             return true;
         }
         if (!strncmp(key, "tm.", 3)) {
-            long i = atol(key + 3);
+            i = atol(key + 3);
             if (i < 0 || i >= MAX_TIMERS || parseList(val, a, 4) != 4) return false;
-            v.tm[i].enabled = a[0] != 0;  v.tm[i].kind = (TimerKind)cl(a[1], 0, 1);
-            v.tm[i].start_s = cl(a[2], 0, 5999);  v.tmc[i] = a[3] != 0;
+            m.timers[i].enabled = a[0] != 0;  m.timers[i].kind = (TimerKind)cl(a[1], 0, 1);
+            m.timers[i].start_s = cl(a[2], 0, 5999);  m.timer_minute_call[i] = a[3] != 0;
             return true;
         }
         return false;
@@ -528,20 +540,18 @@ private:
     }
 
     // ── commands ────────────────────────────────────────────────────────────
-    static bool parseId(const char* s, uint16_t& vid, uint16_t& pid, const char** rest) {
-        char* e;
-        unsigned long a = strtoul(s, &e, 16);          if (e == s) return false;
-        const char* t = e; unsigned long b = strtoul(t, &e, 16); if (e == t) return false;
-        if (a > 0xFFFF || b > 0xFFFF) return false;
-        vid = a; pid = b; if (rest) *rest = e;
-        return true;
+    static bool parseHex(const char*& s, uint16_t& v) {
+        char* e; while (*s == ' ') s++;
+        unsigned long a = strtoul(s, &e, 16); if (e == s || a > 0xFFFF) return false;
+        v = (uint16_t)a; s = e; return true;
     }
 
     void handle(char* l) {
         char* arg = strchr(l, ' ');
         if (arg) { *arg++ = 0; while (*arg == ' ') arg++; } else arg = (char*)"";
         const char* cmd = l;
-        uint16_t vid, pid; const char* rest;
+        const char* q = arg;
+        uint16_t r = 0, m = 0, vid = 0, pid = 0;
 
         if (!strcmp(cmd, "HELLO"))  { line("OK AnyTxCompanion %d", COMPANION_PROTO); return; }
         if (!strcmp(cmd, "PING"))   { ok(); return; }
@@ -552,13 +562,13 @@ private:
         }
 
         if (!strcmp(cmd, "GET")) {
-            dumpGlobal(); dumpView(liveView()); ok(); return;
+            dumpGlobal(); dumpRadio(_cfg->cfg.rd); dumpModel(_cfg->cfg.md); ok(); return;
         }
         if (!strcmp(cmd, "SET")) {
             char* eq = strchr(arg, '=');
             if (!eq) { err("format"); return; }
             *eq = 0;
-            if (setGlobal(arg, eq + 1) || setView(liveView(), arg, eq + 1)) { _cfg->markDirty(); ok(); }
+            if (setGlobal(arg, eq + 1) || setRadio(_cfg->cfg.rd, arg, eq + 1) || setModel(_cfg->cfg.md, arg, eq + 1)) { _cfg->markDirty(); ok(); }
             else err("bad key or value");
             return;
         }
@@ -568,67 +578,130 @@ private:
             if (_cfg->save()) { ok(); changed(); } else err("storage write failed (SD card / flash)");
             return;
         }
+
+        // ── a könyvtár ──────────────────────────────────────────────────────
+        if (!_lib || !_lib->available()) { err("no filesystem"); return; }
+
         if (!strcmp(cmd, "PSAVE")) {
-            if (_ui->companionSaveActive()) { ok(); changed(); } else err("no active profile");
+            if (_ui->saveActive() == SaveResult::OK) { ok(); changed(); } else err("storage write failed (SD card / flash)");
             return;
         }
-
-        // ── profiles ────────────────────────────────────────────────────────
-        if (!_prof || !_prof->available()) { err("no filesystem"); return; }
-
-        if (!strcmp(cmd, "PLIST")) {
-            ProfileInfo pl[MAX_PROFILES];
-            uint8_t cnt = _prof->list(pl, MAX_PROFILES);
-            for (uint8_t i = 0; i < cnt; i++) line("P %04X %04X %s", pl[i].vid, pl[i].pid, pl[i].name);
-            if (_ui->activeProfile(vid, pid)) line("A %04X %04X", vid, pid);
+        if (!strcmp(cmd, "RLIST")) {
+            LibItem it[16]; int tot = 0;
+            for (int off = 0; ; off += 16) {
+                int n = _lib->listRadios(it, 16, off, &tot);
+                for (int k = 0; k < n; k++) line("R %04X %04X %04X %s", it[k].id, it[k].vid, it[k].pid, it[k].name);
+                if (n < 16) break;
+            }
+            line("A %04X %04X", _ui->curRadio(), _ui->curModel());
             ok(); return;
         }
-        if (!strcmp(cmd, "PGET")) {
-            if (!parseId(arg, vid, pid, nullptr)) { err("format"); return; }
-            stageDefaults(); _pname[0] = 0;
-            if (!_prof->load(vid, pid, _pch, _pcal, &_pmid, _pname, sizeof(_pname), _psf, _ptm, _ptmc, &_ptso, &_ppio, &_pout, _pr2, _pco, _pta, _pls, _pmx))
-                { err("not found"); return; }
+        if (!strcmp(cmd, "MLIST")) {
+            if (!parseHex(q, r)) { err("format"); return; }
+            if (!_lib->radioExists(r)) { err("not found"); return; }
+            LibItem it[16]; int tot = 0;
+            for (int off = 0; ; off += 16) {
+                int n = _lib->listModels(r, it, 16, off, &tot);
+                for (int k = 0; k < n; k++) line("M %04X %u %s", it[k].id, it[k].out_sel, it[k].name);
+                if (n < 16) break;
+            }
+            ok(); return;
+        }
+        if (!strcmp(cmd, "RGET")) {
+            if (!parseHex(q, r)) { err("format"); return; }
+            if (!_lib->loadRadio(r, _prd, _pname, &vid, &pid)) { err("not found"); return; }
+            line("name=%s", _pname); line("dev=%04X,%04X", vid, pid);
+            dumpRadio(_prd); ok(); return;
+        }
+        if (!strcmp(cmd, "MGET")) {
+            if (!parseHex(q, r) || !parseHex(q, m)) { err("format"); return; }
+            if (!_lib->loadModel(r, m, _pmd, _pname)) { err("not found"); return; }
             line("name=%s", _pname);
-            dumpView(stageView()); ok(); return;
+            dumpModel(_pmd); ok(); return;
         }
-        if (!strcmp(cmd, "PBEGIN")) {
-            if (!parseId(arg, vid, pid, &rest)) { err("format"); return; }
-            ProfileInfo pl[MAX_PROFILES];
-            uint8_t cnt = _prof->list(pl, MAX_PROFILES);
-            if (!_prof->exists(vid, pid) && cnt >= MAX_PROFILES) { err("profile store full"); return; }
-            stageDefaults();
-            cleanName(_pname, rest);
-            if (!_pname[0]) snprintf(_pname, sizeof(_pname), "%04X:%04X", vid, pid);
-            _pvid = vid; _ppid = pid; _staging = true;
+        if (!strcmp(cmd, "RBEGIN")) {
+            if (!parseHex(q, r) || !parseHex(q, vid) || !parseHex(q, pid)) { err("format"); return; }
+            if (r && !_lib->radioExists(r)) { err("not found"); return; }
+            _prd = RadioData(); cleanName(_pname, q);
+            if (!_pname[0]) snprintf(_pname, sizeof _pname, "RADIO");
+            _pr = r; _pvid = vid; _ppid = pid; _staging = 1;
             ok(); return;
         }
-        if (!strcmp(cmd, "PSET")) {
-            if (!_staging) { err("no PBEGIN"); return; }
+        if (!strcmp(cmd, "MBEGIN")) {
+            if (!parseHex(q, r) || !parseHex(q, m)) { err("format"); return; }
+            if (!_lib->radioExists(r) || (m && !_lib->modelExists(r, m))) { err("not found"); return; }
+            _pmd = ModelData(); cleanName(_pname, q);
+            if (!_pname[0]) snprintf(_pname, sizeof _pname, "MODEL");
+            _pr = r; _pm = m; _staging = 2;
+            ok(); return;
+        }
+        if (!strcmp(cmd, "RSET") || !strcmp(cmd, "MSET")) {
+            if (_staging != (cmd[0] == 'R' ? 1 : 2)) { err("no BEGIN"); return; }
             char* eq = strchr(arg, '=');
             if (!eq) { err("format"); return; }
             *eq = 0;
-            if (setView(stageView(), arg, eq + 1)) ok(); else err("bad key or value");
+            bool okk = _staging == 1 ? setRadio(_prd, arg, eq + 1) : setModel(_pmd, arg, eq + 1);
+            if (okk) ok(); else err("bad key or value");
             return;
         }
-        if (!strcmp(cmd, "PEND")) {
-            if (!_staging) { err("no PBEGIN"); return; }
-            _staging = false;
-            if (!_prof->save(_pvid, _ppid, _pname, _pch, _pcal, _pmid, _psf, _ptm, _ptmc, _ptso, _ppio, _pout, _pr2, _pco, _pta, _pls, _pmx)) { err("storage write failed (SD card / flash)"); return; }
-            uint16_t av, ap;
-            bool is_active = _ui->activeProfile(av, ap) && av == _pvid && ap == _ppid;
-            _ui->companionProfilesChanged();
-            if (is_active) _ui->companionLoadProfile(_pvid, _ppid);   // live copy follows the stored one
-            ok(); changed(); return;
+        if (!strcmp(cmd, "REND")) {
+            if (_staging != 1) { err("no RBEGIN"); return; }
+            _staging = 0; normRadioData(_prd);
+            uint16_t id = _pr;
+            if (id) { uint16_t lm = 0; RadioData* t = new RadioData(); _lib->loadRadio(id, *t, nullptr, nullptr, nullptr, &lm); delete t;
+                      if (!_lib->saveRadio(id, _pvid, _ppid, _pname, lm, _prd)) id = 0; }
+            else id = _lib->newRadio(_pvid, _ppid, _pname, _prd);
+            if (!id) { err("storage write failed (SD card / flash)"); return; }
+            if (id == _ui->curRadio()) { _cfg->cfg.rd = _prd; _cfg->markDirty(); }   // az élő példány kövesse a mentettet
+            _ui->companionLibraryChanged();
+            line("id=%04X", id); ok(); changed(); return;
         }
-        if (!strcmp(cmd, "PLOAD")) {
-            if (!parseId(arg, vid, pid, nullptr)) { err("format"); return; }
-            if (_ui->companionLoadProfile(vid, pid)) { ok(); changed(); } else err("not found");
+        if (!strcmp(cmd, "MEND")) {
+            if (_staging != 2) { err("no MBEGIN"); return; }
+            _staging = 0; normModelData(_pmd);
+            uint16_t id = _pm;
+            if (id) { if (!_lib->saveModel(_pr, id, _pname, _pmd)) id = 0; }
+            else id = _lib->newModel(_pr, _pname, _pmd);
+            if (!id) { err("storage write failed (SD card / flash)"); return; }
+            if (_pr == _ui->curRadio() && id == _ui->curModel()) { _cfg->cfg.md = _pmd; _cfg->markDirty(); }
+            _ui->companionLibraryChanged();
+            line("id=%04X", id); ok(); changed(); return;
+        }
+        if (!strcmp(cmd, "RLOAD")) {
+            if (!parseHex(q, r)) { err("format"); return; }
+            if (_ui->loadRadio(r, true)) { ok(); changed(); } else err("not found");
+            return;
+        }
+        if (!strcmp(cmd, "MLOAD")) {
+            if (!parseHex(q, r) || !parseHex(q, m)) { err("format"); return; }
+            if ((r == _ui->curRadio() || _ui->loadRadio(r, false)) && _ui->loadModel(m, true)) { ok(); changed(); } else err("not found");
+            return;
+        }
+        if (!strcmp(cmd, "RDEL")) {
+            if (!parseHex(q, r)) { err("format"); return; }
+            if (_ui->deleteRadio(r)) { ok(); changed(); } else err("not found");
+            return;
+        }
+        if (!strcmp(cmd, "MDEL")) {
+            if (!parseHex(q, r) || !parseHex(q, m)) { err("format"); return; }
+            bool done = r == _ui->curRadio() ? _ui->deleteModel(m) : _lib->deleteModel(r, m);
+            if (done) { HomeFiles::remove(r, m); ok(); changed(); } else err("not found");
+            return;
+        }
+        if (!strcmp(cmd, "RREN") || !strcmp(cmd, "MREN")) {
+            bool rad = cmd[0] == 'R';
+            if (!parseHex(q, r) || (!rad && !parseHex(q, m))) { err("format"); return; }
+            char nm[LIB_NAME]; cleanName(nm, q);
+            if (!nm[0]) { err("empty name"); return; }
+            bool done = rad ? _ui->renameRadio(r, nm)
+                            : (r == _ui->curRadio() ? _ui->renameModel(m, nm) : (Engine::sanitizeName(nm, nm, sizeof nm) && _lib->renameModel(r, m, nm)));
+            if (done) { ok(); changed(); } else err("not found");
             return;
         }
         // ── kezdőképernyő-elrendezés ────────────────────────────────────────
         if (!strcmp(cmd, "HGET") || !strcmp(cmd, "HBEGIN") || !strcmp(cmd, "HDEL")) {
             bool def = !strncmp(arg, "DEF", 3);
-            if (!def && !parseId(arg, vid, pid, nullptr)) { err("format"); return; }
+            if (!def && !(parseHex(q, vid) && parseHex(q, pid))) { err("format"); return; }
             if (def) vid = pid = 0;
             if (!strcmp(cmd, "HGET")) {
                 long n = HomeFiles::read(def, vid, pid, _hbuf, sizeof _hbuf);
@@ -660,18 +733,6 @@ private:
             _hstage = false;
             if (!HomeFiles::write(_hdef, _hvid, _hpid, _hbuf, _hn)) { err("bad layout or storage write failed"); return; }
             ok(); changed(); return;
-        }
-        if (!strcmp(cmd, "PDEL")) {
-            if (!parseId(arg, vid, pid, nullptr)) { err("format"); return; }
-            if (_prof->remove(vid, pid)) { HomeFiles::remove(vid, pid); _ui->companionProfilesChanged(); ok(); changed(); } else err("not found");
-            return;
-        }
-        if (!strcmp(cmd, "PREN")) {
-            if (!parseId(arg, vid, pid, &rest)) { err("format"); return; }
-            char nm[PROFILE_NAME_LEN]; cleanName(nm, rest);
-            if (!nm[0]) { err("empty name"); return; }
-            if (_prof->rename(vid, pid, nm)) { _ui->companionProfilesChanged(); ok(); changed(); } else err("not found");
-            return;
         }
         err("unknown command");
     }

@@ -64,8 +64,10 @@ int main(){
     CHECK(got==total);
 
     // 8) wire struct sizes
-    printf("sizes: Fast=%zu Slow=%zu Channel=%zu SF=%zu Global=%zu Sound=%zu ElrsParam=%zu\n",
-        sizeof(WireFast),sizeof(WireSlow),sizeof(WireChannel),sizeof(WireSF),sizeof(WireGlobal),sizeof(WireSound),sizeof(WireElrsParam));
+    printf("sizes: Fast=%zu Slow=%zu Expo=%zu MixLine=%zu Output=%zu Curve=%zu GVar=%zu Control=%zu LibItem=%zu SF=%zu Global=%zu Sound=%zu ElrsParam=%zu\n",
+        sizeof(WireFast),sizeof(WireSlow),sizeof(WireExpo),sizeof(WireMixLine),sizeof(WireOutput),sizeof(WireCurve),sizeof(WireGVar),sizeof(WireControl),sizeof(WireLibItem),
+        sizeof(WireSF),sizeof(WireGlobal),sizeof(WireSound),sizeof(WireElrsParam));
+    CHECK(sizeof(WireExpo)==13 && sizeof(WireMixLine)==17 && sizeof(WireOutput)==16 && sizeof(WireCurve)==41 && sizeof(WireGVar)==14);
 
     // 9) throughput budget: FAST @50 Hz + SLOW @5 Hz at 921600 baud (10 bits/byte)
     double bps=(50.0*(sizeof(WireFast)+6)+5.0*(sizeof(WireSlow)+6))*10; printf("stream load: %.1f%% of 921600 baud\n",bps/921600*100);

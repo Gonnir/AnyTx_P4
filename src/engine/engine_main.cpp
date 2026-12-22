@@ -17,7 +17,7 @@
 #include "config.h"
 #include "storage.h"
 #include "config_manager.h"
-#include "profiles.h"
+#include "library.h"
 #include "crsf.h"
 #include "ppm_out.h"
 #include "panel_io.h"
@@ -46,7 +46,7 @@ HIDReportMap      g_hid_map;
 HIDReportMap      g_hid_saved;    // a kiválasztott interfész leírója
 PPMOut            g_ppm_out;
 PPMOut*           PPMOut::_self = nullptr;
-ProfileStore      g_profiles;
+Library           g_library;
 UsbDiag           g_diag;
 Companion         g_companion;       // AnyTxCompanion, kizárólagos: USB-soros adapter a CRSF-UART-on
 Companion         g_companion_wifi;  // AnyTxCompanion a Wi-Fi-n át (MSG_TUNNEL), nem kizárólagos: az RC közben is megy
@@ -114,24 +114,27 @@ void engine_setup(LinkIO* ui_link, bool start_usb) {
     for (auto& c : g_ch) c = CRSF_CHANNEL_MID;
 
     g_cfg.begin();
-    g_profiles.begin();
+    g_library.begin();
 
     g_input.begin(g_cfg.cfg.mode);
     g_input.setHIDMap(&g_hid_map);
-    g_input.setCalibration(g_cfg.cfg.cal);
+    g_input.setCalibration(g_cfg.cfg.rd.cal);
     g_thr_ok = !g_cfg.cfg.thr_check;
 
-    g_engine.begin(&g_cfg, &g_crsf, &g_input, &g_profiles, &g_mixer, &g_link);
+    g_engine.begin(&g_cfg, &g_crsf, &g_input, &g_library, &g_mixer, &g_link);
     uint32_t boot_id = hal_random32(); if (!boot_id) boot_id = 1;
     g_link.begin(ui_link, &g_platform, &g_cfg, &g_crsf, &g_input, &g_mixer, &g_engine, &g_diag, boot_id);
     g_link.queueStartup(g_cfg.cfg.sound.event_track[SE_STARTUP], millis());   // a UI csatlakozásakor szólal meg
-    g_companion_wifi.begin(&g_comp_tunnel_io, &g_cfg, &g_profiles, &g_crsf, &g_engine, &g_link, g_ch, false, companionChanged);
+    g_companion_wifi.begin(&g_comp_tunnel_io, &g_cfg, &g_library, &g_crsf, &g_engine, &g_link, g_ch, false, companionChanged);
     g_companion_wifi.setPanelLive(g_pio_raw, &g_pio_btn, &g_pio_ads);
 
     // Az utoljára használt profil betöltése (flash-írás és Model ID küldése nélkül; a modul később kerül elő).
     // A kimenet előtt: a profil dönti el, melyik kimenet induljon (CRSF / PPM / USB joystick).
-    if (g_cfg.cfg.last_profile_valid && g_profiles.available())
-        g_engine.loadProfile(g_cfg.cfg.last_profile_vid, g_cfg.cfg.last_profile_pid, false, false);
+    g_engine.ensureBuiltinRadio();
+    if (g_cfg.cfg.last_radio && g_library.available()) {
+        uint16_t lm = g_cfg.cfg.last_model;
+        if (g_engine.loadRadio(g_cfg.cfg.last_radio, false, false) && lm && lm != g_engine.curModel()) g_engine.loadModel(lm, false, false);
+    }
     g_run_out = effectiveOut(g_cfg.cfg);
     g_link.setRunningOutput(g_run_out);
 
@@ -141,7 +144,7 @@ void engine_setup(LinkIO* ui_link, bool start_usb) {
         g_crsf.setAutoPolarity(g_cfg.cfg.crsf_auto_pol);
         // AnyTxCompanion: ha az ELRS modul helyett USB-soros adapter van a CRSF lábakon, a weboldal "HELLO"-ja átveszi az UART-ot.
         static SerialCompIO io(&port); g_comp_serial_io = &io;
-        g_companion.begin(g_comp_serial_io, &g_cfg, &g_profiles, &g_crsf, &g_engine, &g_link, g_ch, true, companionChanged);
+        g_companion.begin(g_comp_serial_io, &g_cfg, &g_library, &g_crsf, &g_engine, &g_link, g_ch, true, companionChanged);
         g_companion.setPanelLive(g_pio_raw, &g_pio_btn, &g_pio_ads);
     } else if (g_run_out == OutputMode::USB_JOY) {
         hal_joy_begin();                               // a nagysebességű USB-C port HID joystick lesz (a USB host nem indul)
@@ -167,8 +170,9 @@ static void handleDeviceChange() {
     g_dev_new = false;
 
     g_engine.setDevice(vid, pid);
-    // A profilok nem töltődnek be maguktól (a vezérlő bedugására sem): az aktív profil és a beállítások
-    // maradnak, profilt csak a felhasználó választ (Model > Profiles, vagy a webes szerkesztő).
+    // Az eszközhöz kötött rádió (ha van) betöltődik a legutóbbi modelljével; ha nincs, marad a mostani
+    // (pl. a beépített gombokat használó rádió).
+    g_engine.onDeviceConnected(vid, pid);
     // A gázellenőrzést csak valóban új csatlakozásnál kapcsoljuk újra élesre (egy kis zavar után nyitva marad).
     bool blip = (millis() - g_input.lastPresentMs()) < 3000;
     if (!blip) g_thr_ok = !g_cfg.cfg.thr_check;
@@ -215,7 +219,7 @@ void engine_loop() {
     // A panelre közvetlenül kötött gombok / tengelyek (a lábak funkciója globális, a használatuk profilonként)
     g_pio.configure(g_cfg.cfg);
     g_pio.sample(millis());
-    in.panel_on = g_cfg.cfg.panel_io_on;
+    in.panel_on = g_cfg.cfg.rd.panel_io_on;
     in.pbtn_live = g_pio.buttons();
     in.ads_addr = hal_ads_addr(); g_pio_ads = in.ads_addr;
     for (uint8_t i = 0; i < PANEL_SLOTS; i++) {
@@ -226,17 +230,15 @@ void engine_loop() {
     in.pbtn = in.panel_on ? g_pio.buttons() : 0;
     g_pio_btn = g_pio.buttons();
 
-    {   int8_t tr[CRSF_NUM_CHANNELS]; for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) tr[i] = g_cfg.cfg.channels[i].trim;
-        if (g_mixer.applyTrimButtons(g_cfg.cfg.channels, in)) {
-            g_cfg.markDirty();
-            for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) if (tr[i] != g_cfg.cfg.channels[i].trim) g_link.notifyChannel(i);   // a kijelző trim-sávjai kövessék
-        }
+    if (g_mixer.applyTrimButtons(g_cfg.cfg.md.trims, g_cfg.cfg.rd.tbtn, in)) {
+        g_cfg.markDirty();
+        g_link.notifyTrims();                          // a kijelző trim-sávjai kövessék
     }
 
     // logikai kapcsolók: a keverés előtt, az előző ciklus kimenetével (g_ch még azt tartja)
     g_engine.updateLogic(in, g_ch, millis());
-    // dual rate: the Dual rate functions' channel triggers see the previous cycle's output (g_ch still holds it)
-    g_mixer.mix(g_cfg.cfg.channels, in, g_ch, g_cfg.cfg.rate2, g_engine.dualRateMask(in, g_ch), g_cfg.cfg.chout, g_cfg.cfg.mixl);
+    g_mixer.mix(g_cfg.cfg.md, in, g_ch);
+    for (uint16_t m = g_engine.takeGvChanged(), i = 0; m; m >>= 1, i++) if (m & 1u) g_link.notifyGVar((uint8_t)i);   // Adjust GV: a panel kövesse
     g_engine.applyOverrides(g_ch, in);
 
     // ── Indulási gázbiztonság ───────────────────────────────────────────────
@@ -246,9 +248,9 @@ void engine_loop() {
         if (t < CRSF_NUM_CHANNELS) {
             // A nyugalmi állás: a csatorna failsafe-értéke, ha van (autó / hajó: középen a semleges), különben
             // a csatorna alja (repülő). Az elfogadási sáv a teljes út 10%-a; addig a csatorna a nyugalmi állásban marad.
-            const ChannelConfig& tc = g_cfg.cfg.channels[t];
+            const WireOutput& tc = g_cfg.cfg.md.out[t];
             const int32_t span = CRSF_CHANNEL_MAX - CRSF_CHANNEL_MIN;
-            int32_t rest = (tc.fs_mode == FailsafeMode::VALUE)
+            int32_t rest = (tc.fs_mode == 1)
                          ? constrain(map((int32_t)tc.fs_value, -100, 100, CRSF_CHANNEL_MIN, CRSF_CHANNEL_MAX), (long)CRSF_CHANNEL_MIN, (long)CRSF_CHANNEL_MAX)
                          : (int32_t)CRSF_CHANNEL_MIN;
             int32_t d = (int32_t)g_ch[t] - rest; if (d < 0) d = -d;

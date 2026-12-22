@@ -154,6 +154,16 @@ svg.curve{width:100%;height:auto;aspect-ratio:200/120;background:var(--well);bor
   .f select,.f input[type=text],.f>div:not(.stepper){width:150px}
   .bar{grid-template-columns:40px 1fr 96px}
 }
+/* bemenet- és keverősorok */
+.line{border-top:1px dashed var(--line);padding:10px 0 4px;margin-top:10px}
+.lhead{display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:13px}
+.lhead b{color:var(--ink);font-weight:600}
+.wv{display:flex;gap:6px;align-items:center}
+.f>div.wv{width:auto}
+.wv select{width:104px!important;padding-right:26px}
+.wv input[type=number],.xy input[type=number]{width:80px;background:var(--well);border:1px solid var(--line);border-radius:10px;padding:7px 8px;font-family:var(--mono)}
+.f>div.xy{width:auto;display:flex;gap:6px;align-items:center}
+.f input[type=number]{width:96px;background:var(--well);border:1px solid var(--line);border-radius:10px;padding:7px 8px;font-family:var(--mono)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -183,9 +193,10 @@ svg.curve{width:100%;height:auto;aspect-ratio:200/120;background:var(--well);bor
 /* ═══════════════════════════════════════════════════════════════════════════
    AnyTx Companion - talks to the AnyTx firmware (companion.h) over Web Serial.
    Everything is a flat key=value dictionary, exactly as the firmware sends it:
-     global keys     mode out inv hd single autopol hidport raw stall
-                     ppm thr loss snd snd.ev snd.tg.N inact
-     profile keys    mid tso ch.N ch.N.cv ch.N.sK ch.N.dr ch.N.dcv ch.N.out ta.N ls.N mx.N cal.N sf.N tm.N
+     global keys     mode out inv hd single autopol hidport raw stall ppm thr loss snd snd.ev snd.tg.N inact pin.N
+     radio keys      pio tbtn ctl.N cal.N                        (the input profile: taught controls, trim buttons)
+     model keys      mid tso pout trim in.N.name ex.N mx.N out.N out.N.name cv.N cv.N.name gv.N gv.N.name sf.N ta.N ls.N tm.N
+   The library (SD card): RLIST / MLIST / RGET / MGET / RBEGIN…REND / MBEGIN…MEND / RLOAD / MLOAD / RDEL / MDEL / RREN / MREN.
    ═══════════════════════════════════════════════════════════════════════════ */
 const $ = (s, r = document) => r.querySelector(s);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -203,15 +214,19 @@ function h(tag, props, ...kids) {
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
-/* ─── constants mirrored from config.h ─────────────────────────────────── */
+/* ─── constants mirrored from config.h / shared/model_def.h / shared/logic.h ─────────── */
 const GLOBAL_KEYS = /^(mode|out|inv|hd|single|autopol|hidport|raw|stall|ppm|thr|loss|snd|snd\.ev|snd\.tg\.\d+|inact|pin\.\d+)$/;
-const isProfileKey = k => /^(mid|tso|pio|pout|ch\.|cal\.|sf\.|tm\.|ta\.|ls\.|mx\.)/.test(k);
+// a rádió (input-profil) kulcsai, és a modellé
+const isRadioKey = k => /^(pio|tbtn|ctl\.\d+|cal\.\d+)$/.test(k);
+const isModelKey = k => /^(mid|tso|pout|trim|in\.\d+\.name|ex\.\d+|mx\.\d+|out\.\d+(\.name)?|cv\.\d+(\.name)?|gv\.\d+(\.name)?|sf\.\d+|ta\.\d+|ls\.\d+|tm\.\d+)$/.test(k);
+const isProfileKey = k => isRadioKey(k) || isModelKey(k);
 const RESTART_KEYS = new Set(['mode', 'out', 'inv', 'hd', 'single', 'autopol', 'hidport']);
-const MAX_PROFILES = 16, NAME_LEN = 13, SLOT_VID = 0xFFF0;
-const NCH = 16, NAX = 16, NSF = 12, NTM = 4, NTG = 6, NMIX = 3;
+const NAME_LEN = 15, MANUAL_VID = 0xFFF0;
+const NCH = 16, NAX = 16, NSF = 12, NTM = 4, NTG = 6;
+const NIN = 16, NEXPO = 64, NMIXL = 64, NCV = 16, NPTS = 17, NTRIM = 8, NGV = 9, NCTL = 24, GV_REF = 1000;
+const EX_ZERO = '0,0,0,0,0,0,0,0,0,0,0', MX_ZERO = '0,0,0,0,0,0,0,0,0,0,0,0,0,0,0';
 const DEVICE_MODES = ['USB Input', 'SBUS In', 'PPM In', 'CRSF Aux In', 'Pot/Btn UART'];
-// Forrástípusok (a firmware SourceType számozása; a 3 = Channel csak SF-trigger)
-const MIX_TYPES = ['None', 'Axis', 'Button', 'Virtual button', 'Virtual axis', 'Panel pot', 'Panel button', 'Logic switch'], MIX_VALS = [0, 1, 2, 4, 5, 6, 7, 8];
+// a hang-triggerek és az SF-triggerek forrásai (a firmware SourceType számozása; a 3 = Channel csak SF-trigger)
 const SND_TYPES = ['None', 'Axis', 'Button', 'Virtual button', 'Panel pot', 'Panel button', 'Logic switch'], SND_VALS = [0, 1, 2, 4, 6, 7, 8];
 // panel-helyek: 0..6 a JP1 lábai (gomb / IO49-52 potméter is), 7..10 az I2C-s ADS1115 A0..A3 (csak potméter)
 const NVIRT = 16, NVAX = 8, NPIN = 7, NSLOT = 11, PIN_GPIO = [28, 29, 34, 49, 50, 51, 52];
@@ -222,7 +237,6 @@ const PIN_FUNCS = ['Off', 'Button', 'Pot / axis'];
 const pinFunc = i => has(`pin.${i}`) ? L(`pin.${i}`)[1] : -1;
 const PINS = (n = NPIN) => [...Array(n).keys()].map(i => slotName(i) + (pinFunc(i) === 2 ? ' (pot)' : pinFunc(i) === 1 ? ' (button)' : pinFunc(i) === 0 ? ' (off)' : ''));
 const POTS = () => PINS(NSLOT);
-const TARGETS = ['Low', 'Mid', 'High'];
 const FS_MODES = ['Hold', 'Value'];
 // a telemetria-szenzorok (shared/telem.h TELEM_SENSORS sorrendjében): név, egység, tizedesek, szám-e, küszöb-tartomány
 const TELEM = [
@@ -240,20 +254,31 @@ const TELEM = [
 // a riasztás alap-küszöbe szenzorváltáskor (mint a kijelzőn)
 const TDEF = { 1: 105, 3: 1800, 4: 20, 5: 1200, 9: 6, 15: 50, 16: -100 };
 const tdef = id => TDEF[id] ?? (TELEM[id].lo > 0 ? TELEM[id].lo : (TELEM[id].hi < 0 ? TELEM[id].hi : 0));
-const SF_TYPES = ['(empty)', 'Override Channel', 'Play Sound', 'Set Timer', 'Start Timer', 'Stop Timer', 'Reset Timer', 'Volume', 'Run Timer', 'Dual rate', 'Say value'];
-const DR_ALL = 16;   // Dual rate: every channel
+const SF_TYPES = ['(empty)', 'Override Channel', 'Play Sound', 'Set Timer', 'Start Timer', 'Stop Timer', 'Reset Timer', 'Volume', 'Run Timer', 'Say value', 'Adjust GV'];
+const SF_SAY = 9, SF_ADJGV = 10;
 const TRIG_TYPES = ['None', 'Axis', 'Button', 'Channel', 'Virtual button', 'Panel pot', 'Panel button', 'Logic switch'], TRIG_VALS = [0, 1, 2, 3, 4, 6, 7, 8];
 const EVENTS = ['Startup', 'Link up', 'Link lost', 'Throttle warning', 'Signal low', 'Signal critical', 'Trim max', 'Trim min',
                 'Trim centre', 'Inactivity', 'Minute (singular)', 'Minutes (plural)', 'Timer over'];
-const SF_ORDER = [0, 1, 2, 3, 4, 5, 6, 7, 8]; // the firmware menu reorders these; the page keeps enum order
+// a modell forrásai (LsOp): a bemenet- és keverősorok, a kapcsolók, a logikai kapcsolók operandusai
+const OP_COUNT = { 1: 16, 2: 32, 3: 16, 4: 16, 5: 8, 6: 11, 7: 7, 8: 16, 9: TELEM.length, 10: 4, 11: 1, 12: 16, 13: 8, 14: 9 };
+const opBool = t => t === 2 || t === 4 || t === 7 || t === 8;
+const KIND_LABEL = { 1: 'Sticks & axes', 2: 'Buttons', 3: 'Channels (previous cycle)', 4: 'Virtual buttons', 5: 'Virtual axes', 6: 'Panel pots', 7: 'Panel buttons',
+                     8: 'Logic switches', 9: 'Telemetry', 10: 'Timers', 11: 'Fixed', 12: 'Inputs', 13: 'Trims', 14: 'Global variables' };
+const SRC_EXPO = [1, 6, 5, 11, 13, 14, 2, 7, 4, 8];               // a kijelző sorrendjében (bemenet és csatorna nem lehet)
+const SRC_MIX = [12, 1, 6, 5, 11, 13, 14, 3, 2, 7, 4, 8];
+const SRC_SW = [2, 7, 4, 8];
+const SRC_ANALOG = [12, 1, 3, 5, 6, 13, 14, 9, 10];
+const SRC_GVADJ = [12, 1, 6, 5, 13, 14, 3];
+const MLTPX = ['Add', 'Multiply', 'Replace'];
+const FN_NAMES = ['x > 0', 'x < 0', '|x|', 'f > 0', 'f < 0', '|f|'];
 
 /* ─── state ────────────────────────────────────────────────────────────── */
 const S = {
   cur: {},            // editable dictionary (global + profile part)
   base: {},           // what the device had when we last read/wrote
   ctx: { kind: 'none' }, // none | live | profile {vid,pid,name} | file {name}
-  profiles: [], active: null,
-  tab: 'profiles', live: null, restartNeeded: false,
+  lib: { radios: [], active: null },
+  tab: 'library', live: null, restartNeeded: false,
 };
 const connected = () => link.ready;
 
@@ -385,53 +410,84 @@ const link = {
 
 /* ─── key/value helpers ────────────────────────────────────────────────── */
 function parseLines(lines) {
-  const d = {}; let name = null;
-  for (const l of lines) { const i = l.indexOf('='); if (i < 0) continue; const k = l.slice(0, i), v = l.slice(i + 1); if (k === 'name') name = v; else d[k] = v; }
-  return { d, name };
+  const d = {}; let name = null, dev = null;
+  for (const l of lines) {
+    const i = l.indexOf('='); if (i < 0) continue; const k = l.slice(0, i), v = l.slice(i + 1);
+    if (k === 'name') name = v; else if (k === 'dev') dev = v.split(',').map(x => parseInt(x, 16)); else d[k] = v;
+  }
+  return { d, name, dev };
 }
 const L = k => (S.cur[k] ?? '').split(',').map(Number);
-function put(k, i, v) {
-  const a = L(k); a[i] = v; S.cur[k] = a.join(','); markDirty();
-  const m = k.match(/^ch\.(\d+)(\.cv|\.dr|\.dcv)?$/); if (m) { if (curves[m[1]]) drawCurve(+m[1]); if (curves['r2.' + m[1]]) drawCurve(+m[1], true); }
-}
-const curves = {};
+function put(k, i, v) { const a = L(k); a[i] = v; S.cur[k] = a.join(','); markDirty(); }
 const has = k => k in S.cur;
 const hex4 = n => n.toString(16).toUpperCase().padStart(4, '0');
 const changedKeys = () => Object.keys(S.cur).filter(k => S.cur[k] !== S.base[k]);
+// egy kulcs törlése: ami a készüléken megvan, az üres értéket kap (azt küldjük el), ami nincs, az egyszerűen eltűnik
+function clearKey(k, zero) { if (k in S.base) S.cur[k] = zero; else delete S.cur[k]; }
+const lineEmpty = v => v == null || +String(v).split(',')[1] === 0;     // ex / mx: a forrás-fajta a 2. mező
 function markDirty() {
   const n = changedKeys().length;
   const e = $('#dirty'); if (e) e.textContent = n ? n + ' unsaved change' + (n > 1 ? 's' : '') : '';
   for (const w of document.querySelectorAll('#bWrite')) w.disabled = !n || !connected() || S.ctx.kind === 'file' || S.ctx.kind === 'none';
 }
+const cleanName = n => n.trim().toUpperCase().replace(/[=,]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, NAME_LEN);
+// csak a rádió / csak a modell kulcsai egy szótárból (az üres sorok nélkül: a feltöltés üres modellből indul)
+const radioPart = d => Object.fromEntries(Object.entries(d).filter(([k, v]) => isRadioKey(k) && !(/^ctl\./.test(k) && +v.split(',')[0] === 0)));
+const modelPart = d => Object.fromEntries(Object.entries(d).filter(([k, v]) => isModelKey(k) && !(/^(ex|mx)\./.test(k) && lineEmpty(v))));
 
 /* ─── device I/O ───────────────────────────────────────────────────────── */
 async function readLive() {
-  const r = await link.cmd('GET', 15000);
+  const r = await link.cmd('GET', 20000);
   if (!r.ok) { toast('Read failed: ' + r.msg); return; }
   const { d } = parseLines(r.lines);
   S.cur = { ...d }; S.base = { ...d };
   S.ctx = { kind: 'live' };
 }
-async function refreshProfiles() {
-  const r = await link.cmd('PLIST');
-  if (!r.ok) { toast('Profile list failed: ' + r.msg); return; }
-  S.profiles = []; S.active = null;
+// a könyvtár: a rádiók (input-profilok), mindegyik alatt a modelljei
+async function refreshLib() {
+  const r = await link.cmd('RLIST', 10000);
+  if (!r.ok) { toast('Library list failed: ' + r.msg); return; }
+  const radios = []; let active = null;
   for (const l of r.lines) {
-    const m = l.match(/^P ([0-9A-F]{4}) ([0-9A-F]{4}) (.*)$/);
-    if (m) S.profiles.push({ vid: parseInt(m[1], 16), pid: parseInt(m[2], 16), name: m[3] });
+    const m = l.match(/^R ([0-9A-F]{4}) ([0-9A-F]{4}) ([0-9A-F]{4}) ?(.*)$/);
+    if (m) radios.push({ id: parseInt(m[1], 16), vid: parseInt(m[2], 16), pid: parseInt(m[3], 16), name: m[4], models: [] });
     const a = l.match(/^A ([0-9A-F]{4}) ([0-9A-F]{4})$/);
-    if (a) S.active = { vid: parseInt(a[1], 16), pid: parseInt(a[2], 16) };
+    if (a) active = { r: parseInt(a[1], 16), m: parseInt(a[2], 16) };
   }
+  for (const rd of radios) {
+    const x = await link.cmd(`MLIST ${hex4(rd.id)}`, 10000, true);
+    if (x.ok) for (const l of x.lines) { const m = l.match(/^M ([0-9A-F]{4}) (\d+) ?(.*)$/); if (m) rd.models.push({ id: parseInt(m[1], 16), out: +m[2], name: m[3] }); }
+  }
+  S.lib = { radios, active };
 }
-const isActive = p => S.active && S.active.vid === p.vid && S.active.pid === p.pid;
-async function fetchProfile(p) {
-  const r = await link.cmd(`PGET ${hex4(p.vid)} ${hex4(p.pid)}`, 10000);
-  if (!r.ok) throw new Error(r.msg);
-  return parseLines(r.lines);
+const radioById = id => S.lib.radios.find(r => r.id === id);
+const isActiveRadio = rd => S.lib.active && S.lib.active.r === rd.id;
+const isActiveModel = (rd, md) => isActiveRadio(rd) && S.lib.active.m === md.id;
+async function fetchRadio(r) {
+  const x = await link.cmd(`RGET ${hex4(r)}`, 10000); if (!x.ok) throw new Error(x.msg);
+  const p = parseLines(x.lines); return { d: p.d, name: p.name, vid: p.dev ? p.dev[0] : MANUAL_VID, pid: p.dev ? p.dev[1] : 0 };
 }
-// Kezdőképernyő-elrendezés (a panel home-fájljai). id: 'DEF' (alapelrendezés) vagy 'VVVV PPPP' (a profil saját).
-// getHome: hex szöveg; null = a profilnak nincs sajátja (az alapot használja); undefined = a firmware ezt még nem tudja.
-const homeId = (vid, pid) => `${hex4(vid)} ${hex4(pid)}`;
+async function fetchModel(r, m) {
+  const x = await link.cmd(`MGET ${hex4(r)} ${hex4(m)}`, 15000); if (!x.ok) throw new Error(x.msg);
+  return parseLines(x.lines);
+}
+const idOf = lines => { const l = lines.find(s => s.startsWith('id=')); return l ? parseInt(l.slice(3), 16) : 0; };
+// feltöltés: r = 0 új rádió; a rádió az üres alapból indul, ezért minden kulcsát elküldjük
+async function sendRadio(r, vid, pid, name, dict) {
+  let x = await link.cmd(`RBEGIN ${hex4(r)} ${hex4(vid)} ${hex4(pid)} ${name}`); if (!x.ok) throw new Error(x.msg);
+  for (const [k, v] of Object.entries(radioPart(dict))) { x = await link.cmd(`RSET ${k}=${v}`, 4000, true); if (!x.ok) throw new Error(`${k}: ${x.msg}`); }
+  x = await link.cmd('REND', 15000); if (!x.ok) throw new Error(x.msg);
+  return idOf(x.lines) || r;
+}
+async function sendModel(r, m, name, dict) {
+  let x = await link.cmd(`MBEGIN ${hex4(r)} ${hex4(m)} ${name}`); if (!x.ok) throw new Error(x.msg);
+  for (const [k, v] of Object.entries(modelPart(dict))) { x = await link.cmd(`MSET ${k}=${v}`, 4000, true); if (!x.ok) throw new Error(`${k}: ${x.msg}`); }
+  x = await link.cmd('MEND', 15000); if (!x.ok) throw new Error(x.msg);
+  return idOf(x.lines) || m;
+}
+// Kezdőképernyő-elrendezés (a panel home-fájljai). id: 'DEF' (alapelrendezés) vagy 'RRRR MMMM' (a modell saját).
+// getHome: hex szöveg; null = a modellnek nincs sajátja (az alapot használja); undefined = a firmware ezt nem tudja.
+const homeId = (r, m) => `${hex4(r)} ${hex4(m)}`;
 async function getHome(id) {
   const r = await link.cmd(`HGET ${id}`, 8000, true);
   if (!r.ok) return undefined;
@@ -445,53 +501,38 @@ async function putHome(id, hx) {
   for (let i = 0; i < hx.length; i += 128) { r = await link.cmd(`HDATA ${hx.slice(i, i + 128)}`, 6000, true); if (!r.ok) throw new Error('home screen: ' + r.msg); }
   r = await link.cmd('HEND', 10000, true); if (!r.ok) throw new Error('home screen: ' + r.msg);
 }
-async function editProfile(p) {
-  try {
-    const { d, name } = await fetchProfile(p);
-    // keep the global part from the device, replace the profile part
-    const g = Object.fromEntries(Object.entries(S.cur).filter(([k]) => !isProfileKey(k)));
-    S.cur = { ...g, ...d }; S.base = { ...S.cur };
-    S.ctx = { kind: 'profile', vid: p.vid, pid: p.pid, name: name || p.name };
-    S.tab = 'channels'; renderAll();
-  } catch (e) { toast('Could not read profile: ' + e.message); }
+// egy mentett modell szerkesztése: a globális rész az élőből, a rádió és a modell a kártyáról
+async function editStored(rd, md) {
+  await withBusy('', async () => {
+    const R = await fetchRadio(rd.id), M = await fetchModel(rd.id, md.id);
+    const g = Object.fromEntries(Object.entries(S.cur).filter(([k]) => GLOBAL_KEYS.test(k)));
+    S.cur = { ...g, ...R.d, ...M.d }; S.base = { ...S.cur };
+    S.ctx = { kind: 'stored', r: rd.id, m: md.id, rname: R.name || rd.name, mname: M.name || md.name, vid: R.vid, pid: R.pid };
+    S.tab = 'inputs';
+  });
 }
-async function editLive() { await withBusy('Reading…', async () => { await readLive(); renderAll(); }); }
-
-async function sendProfile(vid, pid, name, dict, overwriteOk = true) {
-  let r = await link.cmd(`PBEGIN ${hex4(vid)} ${hex4(pid)} ${name}`);
-  if (!r.ok) throw new Error(r.msg);
-  for (const [k, v] of Object.entries(dict)) {
-    if (!isProfileKey(k)) continue;
-    r = await link.cmd(`PSET ${k}=${v}`, 4000, true);
-    if (!r.ok) throw new Error(`${k}: ${r.msg}`);
-  }
-  r = await link.cmd('PEND', 10000);
-  if (!r.ok) throw new Error(r.msg);
-}
-function freeSlot() {
-  const used = new Set(S.profiles.filter(p => p.vid === SLOT_VID).map(p => p.pid));
-  for (let i = 0; i < MAX_PROFILES; i++) if (!used.has(i)) return i;
-  return -1;
-}
+async function editLive() { await withBusy('Reading…', async () => { await readLive(); S.tab = 'inputs'; }); }
 
 async function writeChanges() {
   const keys = changedKeys();
   if (!keys.length) return;
   await withBusy('Writing…', async () => {
-    const gk = keys.filter(k => GLOBAL_KEYS.test(k));
-    const pk = keys.filter(isProfileKey);
+    const gk = keys.filter(k => GLOBAL_KEYS.test(k)), rk = keys.filter(isRadioKey), mk = keys.filter(isModelKey);
     for (const k of gk) { const r = await link.cmd(`SET ${k}=${S.cur[k]}`, 4000, true); if (!r.ok) throw new Error(`${k}: ${r.msg}`); }
     if (S.ctx.kind === 'live') {
-      for (const k of pk) { const r = await link.cmd(`SET ${k}=${S.cur[k]}`, 4000, true); if (!r.ok) throw new Error(`${k}: ${r.msg}`); }
-    } else if (S.ctx.kind === 'profile' && pk.length) {
-      await sendProfile(S.ctx.vid, S.ctx.pid, S.ctx.name, S.cur);
+      for (const k of [...rk, ...mk]) { const r = await link.cmd(`SET ${k}=${S.cur[k]}`, 4000, true); if (!r.ok) throw new Error(`${k}: ${r.msg}`); }
+    } else if (S.ctx.kind === 'stored') {
+      const c = S.ctx;
+      if (rk.length) await sendRadio(c.r, c.vid, c.pid, c.rname, S.cur);
+      if (mk.length) await sendModel(c.r, c.m, c.mname, S.cur);
     }
     if (gk.length || S.ctx.kind === 'live') { const r = await link.cmd('APPLY', 10000); if (!r.ok) throw new Error(r.msg); }
-    if (S.ctx.kind === 'live' && pk.length && $('#chkActive') && $('#chkActive').checked && S.active) {
-      const r = await link.cmd('PSAVE'); if (!r.ok) throw new Error(r.msg);
+    if (S.ctx.kind === 'live' && (rk.length || mk.length) && $('#chkActive') && $('#chkActive').checked && S.lib.active && S.lib.active.r) {
+      const r = await link.cmd('PSAVE', 10000); if (!r.ok) throw new Error(r.msg);
     }
     if (gk.some(k => RESTART_KEYS.has(k))) S.restartNeeded = true;
-    await refreshProfiles();
+    await refreshLib();
+    for (const k of Object.keys(S.cur)) if (S.cur[k] === EX_ZERO && /^ex\./.test(k) || S.cur[k] === MX_ZERO && /^mx\./.test(k)) delete S.cur[k];
     S.base = { ...S.cur };
     toast('Written to the device');
   });
@@ -513,85 +554,130 @@ function dialog(title, body, buttons) {
 function askName(title, initial, okLabel, fn, extra) {
   const inp = h('input', { type: 'text', maxlength: NAME_LEN, value: initial });
   dialog(title, h('div', null, h('label', { class: 'f' }, h('span', null, `Name (up to ${NAME_LEN} characters)`), inp), extra || null),
-    [{ label: 'Cancel' }, { label: okLabel, cls: 'pri', fn: () => { const n = inp.value.trim().replace(/=/g, ''); if (!n) return false; withBusy('…', () => fn(n)); } }]);
+    [{ label: 'Cancel' }, { label: okLabel, cls: 'pri', fn: () => { const n = cleanName(inp.value); if (!n) return false; withBusy('…', () => fn(n)); } }]);
   inp.focus(); inp.select();
 }
 
-/* ─── profile actions ──────────────────────────────────────────────────── */
-async function loadOnDevice(p) {
+/* ─── library actions ──────────────────────────────────────────────────── */
+async function loadRadioOnDevice(rd) {
   await withBusy('', async () => {
-    const r = await link.cmd(`PLOAD ${hex4(p.vid)} ${hex4(p.pid)}`); if (!r.ok) throw new Error(r.msg);
-    await readLive(); await refreshProfiles(); toast(`"${p.name}" is now running on the device`);
+    const r = await link.cmd(`RLOAD ${hex4(rd.id)}`, 15000); if (!r.ok) throw new Error(r.msg);
+    await readLive(); await refreshLib(); toast(`Radio "${rd.name}" is now running on the device`);
   });
 }
-function renameProfile(p) {
-  askName('Rename profile', p.name, 'Rename', async n => {
-    const r = await link.cmd(`PREN ${hex4(p.vid)} ${hex4(p.pid)} ${n}`); if (!r.ok) throw new Error(r.msg);
-    if (S.ctx.kind === 'profile' && S.ctx.vid === p.vid && S.ctx.pid === p.pid) S.ctx.name = n;
-    await refreshProfiles();
+async function loadModelOnDevice(rd, md) {
+  await withBusy('', async () => {
+    const r = await link.cmd(`MLOAD ${hex4(rd.id)} ${hex4(md.id)}`, 15000); if (!r.ok) throw new Error(r.msg);
+    await readLive(); await refreshLib(); toast(`"${rd.name} › ${md.name}" is now running on the device`);
   });
 }
-function deleteProfile(p) {
-  dialog('Delete profile?', h('p', null, `"${p.name}" will be removed from the device. A backup file is the only way to get it back.`),
+function renameRadio(rd) {
+  askName('Rename radio', rd.name, 'Rename', async n => {
+    const r = await link.cmd(`RREN ${hex4(rd.id)} ${n}`); if (!r.ok) throw new Error(r.msg);
+    if (S.ctx.kind === 'stored' && S.ctx.r === rd.id) S.ctx.rname = n;
+    await refreshLib();
+  });
+}
+function renameModel(rd, md) {
+  askName('Rename model', md.name, 'Rename', async n => {
+    const r = await link.cmd(`MREN ${hex4(rd.id)} ${hex4(md.id)} ${n}`); if (!r.ok) throw new Error(r.msg);
+    if (S.ctx.kind === 'stored' && S.ctx.r === rd.id && S.ctx.m === md.id) S.ctx.mname = n;
+    await refreshLib();
+  });
+}
+function deleteRadio(rd) {
+  dialog('Delete radio?', h('p', null, `"${rd.name}" and its ${rd.models.length} model(s) will be removed from the SD card. A backup file is the only way to get them back.`),
     [{ label: 'Cancel' }, { label: 'Delete', cls: 'bad', fn: () => { withBusy('', async () => {
-      const r = await link.cmd(`PDEL ${hex4(p.vid)} ${hex4(p.pid)}`); if (!r.ok) throw new Error(r.msg);
-      if (S.ctx.kind === 'profile' && S.ctx.vid === p.vid && S.ctx.pid === p.pid) { await readLive(); }
-      await refreshProfiles();
+      const r = await link.cmd(`RDEL ${hex4(rd.id)}`, 15000); if (!r.ok) throw new Error(r.msg);
+      if (S.ctx.kind === 'stored' && S.ctx.r === rd.id || isActiveRadio(rd)) await readLive();
+      await refreshLib();
     }); } }]);
 }
-async function createProfile(name, source) {
-  const slot = freeSlot();
-  if (slot < 0 || S.profiles.length >= MAX_PROFILES) throw new Error('The profile store is full (16 profiles).');
-  let dict = {};
-  if (source === 'blank') dict = {};
-  else if (source === 'editor') dict = S.cur;
-  else { const p = S.profiles[+source]; dict = (await fetchProfile(p)).d; }
-  await sendProfile(SLOT_VID, slot, name, dict);
-  await refreshProfiles();
+function deleteModel(rd, md) {
+  dialog('Delete model?', h('p', null, `"${md.name}" will be removed from "${rd.name}" on the SD card. A backup file is the only way to get it back.`),
+    [{ label: 'Cancel' }, { label: 'Delete', cls: 'bad', fn: () => { withBusy('', async () => {
+      const r = await link.cmd(`MDEL ${hex4(rd.id)} ${hex4(md.id)}`, 10000); if (!r.ok) throw new Error(r.msg);
+      if (S.ctx.kind === 'stored' && S.ctx.r === rd.id && S.ctx.m === md.id || isActiveModel(rd, md)) await readLive();
+      await refreshLib();
+    }); } }]);
+}
+// új rádió: kötés (USB-eszköz vagy kézi), a kiinduló rádió-adat, és egy első modell
+async function createRadio(name, bind, src) {
+  let vid = MANUAL_VID, pid = 0;
+  if (bind) { const m = bind.match(/^\s*([0-9a-f]{1,4})\s*[:\s]\s*([0-9a-f]{1,4})\s*$/i); if (!m) throw new Error('USB id: write it as VVVV:PPPP (hex)'); vid = parseInt(m[1], 16); pid = parseInt(m[2], 16); }
+  let rdict = {}, mdict = {};
+  if (src === 'editor') { rdict = S.cur; mdict = S.cur; }
+  else if (src !== 'blank') { const R = await fetchRadio(+src); rdict = R.d; }
+  const id = await sendRadio(0, vid, pid, name, rdict);
+  await sendModel(id, 0, 'MODEL 1', mdict);
+  await refreshLib();
+  toast(`Created radio "${name}"`);
+}
+function newRadioDialog() {
+  const src = h('select', null,
+    h('option', { value: 'blank' }, 'Empty (teach the controls on the device)'),
+    has('mid') ? h('option', { value: 'editor' }, 'Copy of what is in the editor (radio and model)') : null,
+    S.lib.radios.map(r => h('option', { value: r.id }, 'Copy of radio ' + r.name)));
+  const bind = h('input', { type: 'text', placeholder: 'e.g. 045E:028E (empty: not bound)', maxlength: 9 });
+  askName('New radio', '', 'Create', n => createRadio(n, bind.value.trim(), src.value), h('div', null,
+    h('label', { class: 'f', style: 'margin-top:10px' }, h('span', null, 'Start from'), src),
+    h('label', { class: 'f' }, h('span', null, 'Bound USB controller'), bind),
+    h('p', { class: 'note' }, 'A radio is an input profile: the controls it has, their calibration and the trim buttons. Plugging in a bound USB controller loads its radio. The new radio gets one model.')));
+}
+async function createModel(rid, name, src) {
+  let d = {};
+  if (src === 'editor') d = S.cur;
+  else if (src !== 'blank') { const [r, m] = src.split(':').map(Number); d = (await fetchModel(r, m)).d; }
+  await sendModel(rid, 0, name, d);
+  await refreshLib();
   toast(`Created "${name}"`);
 }
-function newProfileDialog(preset) {
-  if (S.profiles.length >= MAX_PROFILES) { toast('The profile store is full (16 profiles).'); return; }
+function newModelDialog(rd, preset) {
+  if (!rd) { toast('Create a radio first'); return; }
   const src = h('select', null,
-    h('option', { value: 'blank' }, 'Blank (device defaults)'),
-    has('ch.0') ? h('option', { value: 'editor' }, 'Copy of what is in the editor now') : null,
-    S.profiles.map((p, i) => h('option', { value: i }, 'Copy of ' + p.name)));
+    h('option', { value: 'blank' }, 'Empty (no inputs or mixes)'),
+    has('mid') ? h('option', { value: 'editor' }, 'Copy of the model in the editor') : null,
+    S.lib.radios.flatMap(r => r.models.map(m => h('option', { value: `${r.id}:${m.id}` }, `Copy of ${r.name} › ${m.name}`))));
   if (preset) src.value = preset;
-  askName('New profile', '', 'Create', n => createProfile(n, src.value), h('label', { class: 'f', style: 'margin-top:10px' }, h('span', null, 'Start from'), src));
+  askName(`New model in ${rd.name}`, '', 'Create', n => createModel(rd.id, n, src.value), h('label', { class: 'f', style: 'margin-top:10px' }, h('span', null, 'Start from'), src));
 }
 function downloadJSON(obj, filename) {
   const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' })), download: filename });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+async function radioEntry(rd) {
+  const R = await fetchRadio(rd.id);
+  const e = { id: rd.id, vid: R.vid, pid: R.pid, name: R.name || rd.name, data: R.d, models: [] };
+  for (const md of rd.models) {
+    const M = await fetchModel(rd.id, md.id), me = { id: md.id, name: M.name || md.name, data: M.d };
+    const hm = await getHome(homeId(rd.id, md.id)); if (hm !== undefined) me.home = hm;      // null: az alapelrendezést használja
+    e.models.push(me);
+  }
+  return e;
+}
 async function backupAll() {
   await withBusy('', async () => {
-    await refreshProfiles();
-    const live = await link.cmd('GET', 15000); if (!live.ok) throw new Error(live.msg);
+    await refreshLib();
+    const live = await link.cmd('GET', 20000); if (!live.ok) throw new Error(live.msg);
     const { d } = parseLines(live.lines);
-    const out = { format: 'AnyTxCompanion', version: 1, saved: new Date().toISOString(),
+    const out = { format: 'AnyTxCompanion', version: 2, saved: new Date().toISOString(),
       global: Object.fromEntries(Object.entries(d).filter(([k]) => GLOBAL_KEYS.test(k))), live: Object.fromEntries(Object.entries(d).filter(([k]) => isProfileKey(k))),
-      active: S.active, profiles: [] };
+      active: S.lib.active, radios: [] };
     const hd = await getHome('DEF'); if (hd !== undefined) out.home = hd;
     // a panel saját beállításai (fényerő, téma, akku…): csak Wi-Fi-n, a panel válaszol; soros adapteren nincs
     const u = await link.cmd('UGET', 6000, true);
     if (u.ok) out.panel = Object.fromEntries(u.lines.filter(l => l.startsWith('u.') && l.includes('=')).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
-    for (const p of S.profiles) {
-      const { d: pd } = await fetchProfile(p); const e = { vid: p.vid, pid: p.pid, name: p.name, data: pd };
-      const hm = await getHome(homeId(p.vid, p.pid)); if (hm !== undefined) e.home = hm;     // null: az alapelrendezést használja
-      out.profiles.push(e);
-    }
+    for (const rd of S.lib.radios) out.radios.push(await radioEntry(rd));
     downloadJSON(out, `AnyTx-backup-${stamp()}.json`);
-    toast(`Backed up ${out.profiles.length} profile(s) and the settings${out.panel ? ', with the panel settings' : ''}`);
+    const nm = out.radios.reduce((a, r) => a + r.models.length, 0);
+    toast(`Backed up ${out.radios.length} radio(s), ${nm} model(s) and the settings${out.panel ? ', with the panel settings' : ''}`);
   });
 }
-async function downloadProfile(p) {
+async function downloadRadio(rd) {
   await withBusy('', async () => {
-    const { d, name } = await fetchProfile(p);
-    const e = { vid: p.vid, pid: p.pid, name: name || p.name, data: d };
-    const hm = await getHome(homeId(p.vid, p.pid)); if (hm !== undefined) e.home = hm;
-    downloadJSON({ format: 'AnyTxCompanion', version: 1, saved: new Date().toISOString(), profiles: [e] },
-      `AnyTx-${(name || p.name).replace(/[^\w-]+/g, '_')}.json`);
+    const e = await radioEntry(rd);
+    downloadJSON({ format: 'AnyTxCompanion', version: 2, saved: new Date().toISOString(), radios: [e] }, `AnyTx-${e.name.replace(/[^\w-]+/g, '_')}.json`);
   });
 }
 function pickFile() {
@@ -600,18 +686,25 @@ function pickFile() {
     const file = f.files[0]; if (!file) return;
     try {
       const j = JSON.parse(await file.text());
-      if ((j.format !== 'AnyTxCompanion' && j.format !== 'TinyTxCompanion') || !Array.isArray(j.profiles) && !j.global) throw new Error('not an AnyTxCompanion file');
+      if (j.format !== 'AnyTxCompanion') throw new Error('not an AnyTxCompanion file');
+      if ((j.version || 1) < 2 || !Array.isArray(j.radios) && !j.global) throw new Error('this backup is from before the radio / model library (version 1), it cannot be restored');
       restoreDialog(j, file.name);
     } catch (e) { toast('Could not open file: ' + e.message); }
   };
   f.click();
 }
+function openInEditor(rad, mod) {
+  const g = Object.fromEntries(Object.entries(S.cur).filter(([k]) => GLOBAL_KEYS.test(k)));
+  S.cur = { ...g, ...rad.data, ...mod.data }; S.base = { ...S.cur };
+  S.ctx = { kind: 'file', name: `${rad.name} › ${mod.name}` }; S.tab = 'inputs'; dlg.close(); renderAll();
+}
 function restoreDialog(j, fname) {
-  const rows = (j.profiles || []).map((p, i) => {
+  const rows = (j.radios || []).map(rad => {
     const cb = h('input', { type: 'checkbox', checked: true });
-    return { p, cb, row: h('tr', null, h('td', null, cb), h('td', null, p.name), h('td', { class: 'mono' }, hex4(p.vid) + ':' + hex4(p.pid)),
-      h('td', { class: 'act' }, h('button', { class: 'btn sm', onclick: () => { S.cur = { ...(S.cur), ...p.data }; for (const k of Object.keys(S.cur)) if (isProfileKey(k) && !(k in p.data)) delete S.cur[k]; S.base = { ...S.cur };
-          S.ctx = { kind: 'file', name: p.name }; S.tab = 'channels'; dlg.close(); renderAll(); } }, 'Open in editor'))) };
+    return { rad, cb, row: h('tr', null, h('td', null, cb), h('td', null, h('b', null, rad.name),
+        h('div', { class: 'note' }, rad.models.map(m => m.name).join(', ') || 'no models')),
+      h('td', { class: 'mono' }, rad.vid === MANUAL_VID ? 'not bound' : hex4(rad.vid) + ':' + hex4(rad.pid)),
+      h('td', { class: 'act' }, rad.models.length ? h('button', { class: 'btn sm', onclick: () => openInEditor(rad, rad.models[0]) }, 'Open in editor') : null)) };
   });
   const gcb = h('input', { type: 'checkbox', checked: !!j.global, disabled: !j.global });
   const ow = h('input', { type: 'checkbox', checked: true });
@@ -619,23 +712,26 @@ function restoreDialog(j, fname) {
   const pcb = h('input', { type: 'checkbox', checked: !!hasPanel, disabled: !hasPanel });
   const body = h('div', null,
     h('p', { class: 'note' }, `${fname} · saved ${j.saved ? new Date(j.saved).toLocaleString() : '?'}`),
-    rows.length ? h('table', null, h('tr', null, h('th'), h('th', null, 'Profile'), h('th', null, 'Id'), h('th')), rows.map(r => r.row)) : h('p', null, 'No profiles in this file.'),
+    rows.length ? h('table', null, h('tr', null, h('th'), h('th', null, 'Radio and its models'), h('th', null, 'USB'), h('th')), rows.map(r => r.row)) : h('p', null, 'No radios in this file.'),
     h('label', { class: 'f row', style: 'margin-top:10px' }, gcb, h('span', null, 'Also restore device & link settings (mode, output, sound, safety, default home screen…)')),
     h('label', { class: 'f row' }, pcb, h('span', null, hasPanel ? 'Also restore the panel settings (brightness, theme, battery, menu animations)' : 'Panel settings: not in this backup')),
-    h('label', { class: 'f row' }, ow, h('span', null, 'Overwrite profiles that already exist on the device')),
-    h('p', { class: 'note' }, 'Profiles keep their original slot. If a slot is taken and overwrite is off, the profile is added in a free slot instead. Each profile brings its own home screen layout (if the backup has one).'));
+    h('label', { class: 'f row' }, ow, h('span', null, 'Overwrite radios and models that already exist on the device (same number)')),
+    h('p', { class: 'note' }, 'With overwrite off, every radio is added as a new one. Each model brings its own home screen layout (if the backup has one).'));
   dialog('Restore from file', body, [{ label: 'Cancel' }, { label: 'Restore', cls: 'pri', fn: () => {
     if (!connected()) { toast('Connect to the board first'); return false; }
     withBusy('', async () => {
-      await refreshProfiles();
-      let n = 0;
+      await refreshLib();
+      let nr = 0, nm = 0;
       for (const r of rows) {
         if (!r.cb.checked) continue;
-        let { vid, pid } = r.p; const exists = S.profiles.some(q => q.vid === vid && q.pid === pid);
-        if (exists && !ow.checked) { const s = freeSlot(); if (s < 0) throw new Error('No free slot left'); vid = SLOT_VID; pid = s; }
-        await sendProfile(vid, pid, r.p.name, r.p.data);
-        if ('home' in r.p) await putHome(homeId(vid, pid), r.p.home);       // a profil kezdőképernyője (null: az alapot használja)
-        await refreshProfiles(); n++;
+        const ex = ow.checked ? radioById(r.rad.id) : null;
+        const rid = await sendRadio(ex ? ex.id : 0, r.rad.vid ?? MANUAL_VID, r.rad.pid ?? 0, cleanName(r.rad.name) || 'RADIO', r.rad.data || {});
+        for (const m of r.rad.models || []) {
+          const mid = await sendModel(rid, ex && ex.models.some(x => x.id === m.id) ? m.id : 0, cleanName(m.name) || 'MODEL', m.data || {});
+          if ('home' in m) await putHome(homeId(rid, mid), m.home);      // a modell kezdőképernyője (null: az alapot használja)
+          nm++;
+        }
+        nr++; await refreshLib();
       }
       if (gcb.checked && j.global) {
         for (const [k, v] of Object.entries(j.global)) { const x = await link.cmd(`SET ${k}=${v}`, 4000, true); if (!x.ok) throw new Error(`${k}: ${x.msg}`); if (RESTART_KEYS.has(k)) S.restartNeeded = true; }
@@ -655,8 +751,8 @@ function restoreDialog(j, fname) {
         }
         panelDone = true;
       }
-      await readLive(); await refreshProfiles();
-      toast(`Restored ${n} profile(s)${gcb.checked ? ' and settings' : ''}${panelDone ? ', panel settings' : ''}${themeRestart ? ' – restart the panel for the theme' : ''}`);
+      await readLive(); await refreshLib();
+      toast(`Restored ${nr} radio(s), ${nm} model(s)${gcb.checked ? ' and settings' : ''}${panelDone ? ', panel settings' : ''}${themeRestart ? ' – restart the panel for the theme' : ''}`);
     });
   } }]);
 }
@@ -719,21 +815,454 @@ const AXES = range(NAX).map(i => 'Axis ' + (i + 1));
 const BTNS = range(32).map(i => 'Button ' + (i + 1));
 const CHS = range(NCH).map(i => 'CH' + (i + 1));
 const NLS = 16, LSN = range(NLS).map(i => 'L' + (i + 1));
-const NMX = 16, MX_SRC = [[0, 'None (line off)'], [11, 'Fixed 100%'], [1, 'Input axis'], [3, 'Channel (before mixes)'], [5, 'Virtual axis'], [6, 'Panel pot'], [2, 'Input button'], [4, 'Virtual button'], [7, 'Panel button'], [8, 'Logic switch']];
-const MX_SW = [[0, 'Always'], [2, 'Input button'], [4, 'Virtual button'], [7, 'Panel button'], [8, 'Logic switch']];
-// logikai kapcsolók (shared/logic.h): függvények, operandus-fajták, javítás szerkesztés után
-const LS_FN = ['None', 'a > x', 'a < x', '|a| > x', '|a| < x', 'a > b', 'a < b', 'a AND b', 'a OR b', 'a XOR b', 'Sticky (a on, b off)', 'Timer (on / off)'];
-const LS_AN = [[1, 'Input axis'], [3, 'Channel output'], [5, 'Virtual axis'], [6, 'Panel pot'], [9, 'Telemetry'], [10, 'Timer']];
-const LS_BO = [[2, 'Input button'], [4, 'Virtual button'], [7, 'Panel button'], [8, 'Logic switch']];
-const lsCmpX = f => f >= 1 && f <= 4, lsCmpB = f => f === 5 || f === 6, lsBool2 = f => f >= 7 && f <= 10;
-function lsItems(t) {
-  if (t === 9) { const n = TELEM.map((x, id) => ({ ...x, id })).filter(x => x.num); return [n.map(x => x.name), n.map(x => x.id)]; }
-  const m = { 1: [AXES, NAX], 2: [BTNS, 32], 3: [CHS, NCH], 4: [VIRTS, NVIRT], 5: [VAXES, NVAX], 6: [POTS(), NSLOT], 7: [PINS(), NPIN], 8: [LSN, NLS], 10: [['Timer 1', 'Timer 2', 'Timer 3', 'Timer 4'], 4] }[t];
-  return m ? [m[0], range(m[1])] : [[], []];
+
+/* ─── source names: the taught control names of the radio, the model's input / output / GV names ─── */
+function ctlOf(t, i) {
+  for (let n = 0; n < NCTL; n++) {
+    const v = S.cur[`ctl.${n}`]; if (!v) continue;
+    const a = v.split(','); if (+a[0] === t && +a[1] === i) return { n, trim: +a[2], name: a.slice(3).join(',').trim() };
+  }
+  return null;
 }
-const lsAnOk = (t, i) => LS_AN.some(x => x[0] === t) && lsItems(t)[1].includes(i);
-const lsBoOk = (t, i) => LS_BO.some(x => x[0] === t) && lsItems(t)[1].includes(i);
-function lsXRange(t, i) { if (t === 9) return [TELEM[i].lo, TELEM[i].hi]; if (t === 10) return [-5999, 5999]; return [-100, 100]; }
+const ioName = k => (S.cur[k] ?? '').trim();
+function trimOwner(k) { for (let n = 0; n < NCTL; n++) { const v = S.cur[`ctl.${n}`]; if (!v) continue; const a = v.split(','); if (+a[0] && +a[2] === k + 1) return a.slice(3).join(',').trim(); } return ''; }
+function opName(t, i) {
+  const base = { 1: `Axis ${i + 1}`, 2: `Button ${i + 1}`, 3: `CH${i + 1}`, 4: `Virt ${i + 1}`, 5: `VAxis ${i + 1}`, 6: slotName(i), 7: slotName(i) + ' button',
+                 8: `L${i + 1}`, 9: TELEM[i] ? TELEM[i].name : '?', 10: `Timer ${i + 1}`, 11: 'MAX', 12: `I${i + 1}`, 13: `T${i + 1}`, 14: `GV${i + 1}` }[t];
+  if (base == null) return '—';
+  if (t === 1 || t === 2 || t === 6 || t === 7) { const c = ctlOf(t, i); if (c && c.name) return `${c.name} (${base})`; }
+  const nk = { 12: `in.${i}.name`, 3: `out.${i}.name`, 14: `gv.${i}.name` }[t];
+  if (nk && ioName(nk)) return `${base} ${ioName(nk)}`;
+  if (t === 13 && trimOwner(i)) return `${base} (${trimOwner(i)})`;
+  return base;
+}
+function opItems(t) { if (t === 9) return TELEM.map((x, id) => id).filter(id => TELEM[id].num); return range(OP_COUNT[t] || 0); }
+const opOk = (kinds, t, i) => kinds.includes(t) && opItems(t).includes(i);
+// one select with a group per source kind; the value is "type,index"
+function srcSelect(kinds, t, i, on, none) {
+  const s = h('select', { onchange: e => { const [a, b] = e.target.value.split(',').map(Number); on(a, b); } },
+    none ? h('option', { value: '0,0' }, none) : null,
+    kinds.map(k => h('optgroup', { label: KIND_LABEL[k] }, opItems(k).map(j => h('option', { value: `${k},${j}` }, opName(k, j))))));
+  s.value = `${t},${i}`; if (s.selectedIndex < 0 && none) s.value = '0,0';
+  return s;
+}
+const sel = (opts, vals, cur, on) => { const s = h('select', { onchange: e => on(+e.target.value) }, opts.map((o, j) => h('option', { value: vals[j] }, o))); s.value = String(cur); return s; };
+const numIn = (cur, lo, hi, on, step) => h('input', { type: 'number', min: lo, max: hi, step: step || 1, value: cur, onchange: e => on(Math.min(hi, Math.max(lo, Math.round(+e.target.value || 0)))) });
+const chkIn = (cur, on) => h('input', { type: 'checkbox', checked: !!cur, onchange: e => on(e.target.checked) });
+const txtIn = (cur, max, on) => h('input', { type: 'text', maxlength: max, value: cur, onchange: e => on(e.target.value.replace(/[=,]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, max)) });
+// weight / offset: a number, or GVn / −GVn (EdgeTX)
+const isGvRef = v => Math.abs(v) > GV_REF && Math.abs(v) <= GV_REF + NGV;
+const wvalText = v => isGvRef(v) ? (v < 0 ? '−' : '') + 'GV' + (Math.abs(v) - GV_REF) : v + '%';
+function wvalCtl(v, lo, hi, def, on) {
+  const gv = isGvRef(v);
+  const mode = sel(['Value', ...range(NGV).map(n => 'GV' + (n + 1)), ...range(NGV).map(n => '−GV' + (n + 1))],
+    [0, ...range(NGV).map(n => n + 1), ...range(NGV).map(n => -(n + 1))], gv ? (v > 0 ? v - GV_REF : -(-v - GV_REF)) : 0,
+    m => on(m === 0 ? def : m > 0 ? GV_REF + m : -(GV_REF - m)));
+  const box = h('div', { class: 'wv' }, mode);
+  if (!gv) box.append(numIn(v, lo, hi, on));
+  return box;
+}
+// curve of a line: None / Expo / Diff / Function / Curve (EdgeTX), like the panel's editor
+const CK = ['None', 'Expo', 'Diff', 'Function', 'Curve'];
+const ckPos = (t, v) => t === 3 ? 4 : t === 2 ? 3 : v === 0 ? 0 : t === 1 ? 1 : 2;
+const CK_DEF = [[1, 0], [1, 30], [0, 20], [2, 1], [3, 1]];
+const curveName = v => (v < 0 ? '!' : '') + 'CV' + Math.abs(v) + (ioName(`cv.${Math.abs(v) - 1}.name`) ? ' ' + ioName(`cv.${Math.abs(v) - 1}.name`) : '');
+const curveRefText = (t, v) => { const p = ckPos(t, v); return p === 0 ? '' : p === 1 ? `expo ${v}` : p === 2 ? `diff ${v}` : p === 3 ? FN_NAMES[v - 1] || '?' : curveName(v); };
+function curveFields(t, v, on) {
+  const p = ckPos(t, v), out = [F('Curve', sel(CK, range(5), p, k => on(...CK_DEF[k])))];
+  if (p === 1 || p === 2) out.push(F(p === 1 ? 'Expo %' : 'Differential %', numIn(v, -100, 100, x => on(t, x))));
+  if (p === 3) out.push(F('Function', sel(FN_NAMES, range(6).map(n => n + 1), v, x => on(2, x))));
+  if (p === 4) out.push(F('Curve number', sel([...range(NCV).map(n => curveName(n + 1)), ...range(NCV).map(n => curveName(-(n + 1)))], [...range(NCV).map(n => n + 1), ...range(NCV).map(n => -(n + 1))], v, x => on(3, x))));
+  return out;
+}
+const TRIM_NAMES = () => ['Off', ...range(NTRIM).map(k => 'T' + (k + 1) + (trimOwner(k) ? ` (${trimOwner(k)})` : ''))];
+
+/* ─── curve maths (shared/model_def.h), in −1024..1024 ─── */
+const RESX = 1024;
+const clampI = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+function crvExpo(x, k) {
+  if (!k) return x;
+  const neg = x < 0; x = Math.min(RESX, Math.abs(x));
+  const ex = (x, k) => Math.trunc((Math.trunc(x * x * x / (RESX * RESX)) * k + x * (100 - k) + 50) / 100);
+  const y = k < 0 ? RESX - ex(RESX - x, -k) : ex(x, k);
+  return neg ? -y : y;
+}
+const crvDiff = (x, d) => d > 0 && x > 0 ? Math.trunc(x * (100 - d) / 100) : d < 0 && x < 0 ? Math.trunc(x * (100 + d) / 100) : x;
+const crvFunc = (x, f) => [x, x > 0 ? x : 0, x < 0 ? x : 0, Math.abs(x), x > 0 ? RESX : 0, x < 0 ? -RESX : 0, x > 0 ? RESX : -RESX][f] ?? x;
+function cvGet(i) { const a = L(`cv.${i}`); const t = a[0] || 0, s = a[1] || 0, p = a[2] || 5; return { t, s, p, y: a.slice(3, 3 + p), x: t === 1 ? a.slice(3 + p, 3 + p + p - 2) : [] }; }
+function cvPut(i, c) { S.cur[`cv.${i}`] = [c.t, c.s, c.p, ...c.y, ...(c.t === 1 ? c.x : [])].join(','); markDirty(); }
+function cvPtX(c, i) { if (i <= 0) return -RESX; if (i >= c.p - 1) return RESX; if (c.t === 1) return Math.trunc(c.x[i - 1] * RESX / 100); return -RESX + Math.trunc(2 * RESX * i / (c.p - 1)); }
+function cvAt(c, x) {
+  if (c.p < 2) return x;
+  x = clampI(x, -RESX, RESX);
+  const n = c.p; let i = 0; while (i < n - 2 && x > cvPtX(c, i + 1)) i++;
+  const x0 = cvPtX(c, i), x1 = cvPtX(c, i + 1), y0 = Math.trunc(c.y[i] * RESX / 100), y1 = Math.trunc(c.y[i + 1] * RESX / 100);
+  if (x1 <= x0) return y0;
+  if (!c.s || n < 3) return y0 + Math.trunc((y1 - y0) * (x - x0) / (x1 - x0));
+  const py = k => c.y[k] * RESX / 100;
+  const slope = k => k <= 0 ? (py(1) - py(0)) / (cvPtX(c, 1) - cvPtX(c, 0)) : k >= n - 1 ? (py(n - 1) - py(n - 2)) / (cvPtX(c, n - 1) - cvPtX(c, n - 2)) : (py(k + 1) - py(k - 1)) / (cvPtX(c, k + 1) - cvPtX(c, k - 1));
+  const hh = x1 - x0, t = (x - x0) / hh, t2 = t * t, t3 = t2 * t;
+  const y = (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * hh * slope(i) + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * hh * slope(i + 1);
+  return clampI(Math.trunc(y + (y >= 0 ? 0.5 : -0.5)), -RESX, RESX);
+}
+function crvApply(x, t, v) {
+  if (t === 0) return v ? crvDiff(x, v) : x;
+  if (t === 1) return v ? crvExpo(x, v) : x;
+  if (t === 2) return v ? crvFunc(x, v) : x;
+  if (t === 3) { const k = Math.abs(v); if (k < 1 || k > NCV || !has(`cv.${k - 1}`)) return x; return cvAt(cvGet(k - 1), v < 0 ? -x : x); }
+  return x;
+}
+// a small response graph (−100..100 → −100..100); fn takes and gives −1024..1024
+function graph(fn, dots) {
+  const W = 200, H = 120, px = x => (x + RESX) / (2 * RESX) * (W - 8) + 4, py = y => H / 2 - y / RESX * (H / 2 - 6);
+  let pts = '';
+  for (let n = 0; n <= 60; n++) { const x = Math.round(-RESX + 2 * RESX * n / 60); pts += `${px(x).toFixed(1)},${py(clampI(fn(x), -RESX, RESX)).toFixed(1)} `; }
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'curve'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = `<g stroke="currentColor" opacity=".25"><line x1="4" y1="${H / 2}" x2="${W - 4}" y2="${H / 2}"/><line x1="${W / 2}" y1="4" x2="${W / 2}" y2="${H - 4}"/>` +
+    `<line x1="${px(-RESX)}" y1="${py(-RESX)}" x2="${px(RESX)}" y2="${py(RESX)}" stroke-dasharray="3 3"/></g>` +
+    `<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2"/>` +
+    (dots || []).map(([x, y]) => `<circle cx="${px(x).toFixed(1)}" cy="${py(y).toFixed(1)}" r="3.5" fill="var(--accent)"/>`).join('');
+  return svg;
+}
+
+/* ─── line tables (ex.N inputs, mx.N mixes): ordered, at most 64, the order matters ─── */
+function linesOf(pre, max) { const a = []; for (let n = 0; n < max; n++) { const v = S.cur[`${pre}.${n}`]; if (v != null && !lineEmpty(v)) a.push(v); } return a; }
+function linesSet(pre, max, arr, zero) {
+  for (let n = 0; n < max; n++) { const k = `${pre}.${n}`; if (n < arr.length) S.cur[k] = arr[n]; else clearKey(k, zero); }
+  markDirty();
+}
+const lineDest = v => +v.split(',')[0];
+// a new line goes after the last line of the same input / channel (or after the lines before it), so the table stays grouped
+function lineInsert(pre, max, zero, dest, val) {
+  const a = linesOf(pre, max);
+  if (a.length >= max) { toast(`All ${max} lines are used`); return false; }
+  let p = 0; a.forEach((v, n) => { if (lineDest(v) <= dest) p = n + 1; });
+  a.splice(p, 0, val); linesSet(pre, max, a, zero); return true;
+}
+function lineMove(pre, max, zero, k, d) {        // k: the key index; d: −1 up, +1 down (within the same destination)
+  const a = linesOf(pre, max), keyIdx = [];
+  for (let n = 0, j = 0; n < max; n++) { const v = S.cur[`${pre}.${n}`]; if (v != null && !lineEmpty(v)) { keyIdx[n] = j++; } }
+  const j = keyIdx[k]; if (j == null) return;
+  const dest = lineDest(a[j]); let t = j + d;
+  while (t >= 0 && t < a.length && lineDest(a[t]) !== dest) t += d;
+  if (t < 0 || t >= a.length) return;
+  [a[j], a[t]] = [a[t], a[j]]; linesSet(pre, max, a, zero);
+}
+function lineDelete(pre, max, zero, k) { S.cur[`${pre}.${k}`] = zero; const a = linesOf(pre, max); linesSet(pre, max, a, zero); }
+const keysFor = (pre, max, dest) => range(max).filter(n => { const v = S.cur[`${pre}.${n}`]; return v != null && !lineEmpty(v) && lineDest(v) === dest; });
+
+/* ─── panes ────────────────────────────────────────────────────────────── */
+const PANES = {
+  library:  { title: 'Radios & models', sub: 'The library on the SD card: radios (input profiles) and the models under each. Load, edit, copy, back up and restore.', fn: paneLibrary },
+  inputs:   { title: 'Inputs', sub: 'I1–I16: what a stick or switch gives the model. Several lines per input: the first line whose switch is on is used (EdgeTX Inputs).', fn: paneInputs, edit: true },
+  mixes:    { title: 'Mixes', sub: 'Up to 64 lines that build each channel from inputs, sources and other channels (EdgeTX Mixes).', fn: paneMixes, edit: true },
+  outputs:  { title: 'Outputs', sub: 'The final channels: limits (they scale, they do not clip), subtrim, direction, curve and failsafe (EdgeTX Outputs).', fn: paneOutputs, edit: true },
+  curves:   { title: 'Curves', sub: 'CV1–CV16: 2–17 points, even or custom x, optionally smooth. Use them in lines as “Curve”; “!CV” mirrors the input.', fn: paneCurves, edit: true },
+  gvars:    { title: 'Global variables', sub: 'GV1–GV9: a weight or offset can be a GV, a mix can use it as a source, an “Adjust GV” function changes it.', fn: paneGvars, edit: true },
+  trims:    { title: 'Trims', sub: 'T1–T8: the values and the step belong to the model, the buttons that move them to the radio.', fn: paneTrims, edit: true },
+  logic:    { title: 'Logic switches', sub: 'Conditions usable as a switch in lines, functions and sound triggers.', fn: paneLogic, edit: true },
+  sf:       { title: 'Functions & timers', sub: 'Special functions, timers and telemetry alarms.', fn: paneSF, edit: true },
+  model:    { title: 'Model settings', sub: 'Model ID and output.', fn: paneModel, edit: true },
+  controls: { title: 'Controls', sub: 'The sticks, pots and buttons this radio has, with their names and trims. Teach them on the device: System › Radio › Controls.', fn: paneControls, edit: true },
+  calib:    { title: 'Calibration', sub: 'Travel of each input axis. Easiest to learn on the device; fine-tune the numbers here.', fn: paneCalib, edit: true },
+  sound:    { title: 'Sound', sub: 'DFPlayer voice module.', fn: paneSound },
+  link:     { title: 'Device & link', sub: 'Input mode, output, CRSF line, safety.', fn: paneLink },
+  pio:      { title: 'Panel I/O', sub: 'Buttons and pots wired straight to the panel’s JP1 pins: one pin, one button or pot.', fn: panePio },
+  live:     { title: 'Live channels', sub: 'What the board is sending right now.', fn: paneLive },
+};
+const NAV = [['library'], ['Model'], ['inputs', 'mixes', 'outputs', 'curves', 'gvars', 'trims', 'logic', 'sf', 'model'], ['Radio'], ['controls', 'calib'], ['Device'], ['sound', 'link', 'pio'], ['Monitor'], ['live']];
+
+function emptyMsg() {
+  return h('div', { class: 'empty' }, connected() ? 'Reading from the device…' : 'Connect to the board (or open a backup file) to see settings here.');
+}
+
+function paneLibrary() {
+  const root = h('div');
+  root.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px' },
+    h('button', { class: 'btn pri', disabled: !connected(), onclick: () => newRadioDialog() }, 'New radio'),
+    h('button', { class: 'btn', disabled: !connected(), onclick: backupAll }, 'Back up everything'),
+    h('button', { class: 'btn', onclick: pickFile }, 'Restore from file…'),
+    h('button', { class: 'btn', disabled: !connected(), onclick: async () => { await withBusy('', refreshLib); } }, 'Refresh')));
+  if (!connected()) { root.append(h('div', { class: 'hint' }, h('b', null, 'Getting connected. '),
+    'Unplug the ELRS module and put a 3.3 V USB-serial adapter on its connector: adapter RX → IO32 (CRSF TX), adapter TX → IO33 (CRSF RX), GND → GND. ',
+    'Then press Connect and choose the adapter, or press Wi-Fi to use the panel (Settings > Wireless). You can still open a backup file to look through it without a board.')); return root; }
+  root.append(h('div', { class: 'card' }, h('table', null, h('tr', null, h('td', null, h('b', null, 'Running now'),
+      h('div', { class: 'note' }, 'What the board runs, including edits made on the device that are not saved yet')),
+    h('td', { class: 'act' }, h('button', { class: 'btn sm', onclick: editLive }, 'Edit'))))));
+  for (const rd of S.lib.radios) {
+    const tbl = h('table', null);
+    for (const md of rd.models) tbl.append(h('tr', null,
+      h('td', null, md.name, isActiveModel(rd, md) ? h('span', { class: 'badge' }, 'RUNNING') : null,
+        md.out ? h('span', { class: 'note', style: 'margin-left:8px' }, ['', 'CRSF', 'PPM', 'USB joystick'][md.out] || '') : null),
+      h('td', { class: 'act' },
+        h('button', { class: 'btn sm', onclick: () => loadModelOnDevice(rd, md) }, 'Load'),
+        h('button', { class: 'btn sm', onclick: () => editStored(rd, md) }, 'Edit'),
+        h('button', { class: 'btn sm', onclick: () => newModelDialog(rd, `${rd.id}:${md.id}`) }, 'Copy'),
+        h('button', { class: 'btn sm', onclick: () => renameModel(rd, md) }, 'Rename'),
+        h('button', { class: 'btn sm bad', onclick: () => deleteModel(rd, md) }, 'Delete'))));
+    if (!rd.models.length) tbl.append(h('tr', null, h('td', { class: 'note' }, 'No models yet.')));
+    root.append(h('div', { class: 'card' },
+      h('h3', null, rd.name, isActiveRadio(rd) ? h('span', { class: 'badge' }, 'ACTIVE') : null,
+        h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, rd.vid === MANUAL_VID ? 'not bound to a USB controller' : `USB ${hex4(rd.vid)}:${hex4(rd.pid)}`)),
+      h('div', { class: 'tools' },
+        h('button', { class: 'btn sm', onclick: () => loadRadioOnDevice(rd) }, 'Load radio'),
+        h('button', { class: 'btn sm', onclick: () => newModelDialog(rd) }, 'New model'),
+        h('button', { class: 'btn sm', onclick: () => renameRadio(rd) }, 'Rename'),
+        h('button', { class: 'btn sm', onclick: () => downloadRadio(rd) }, 'Download'),
+        h('button', { class: 'btn sm bad', onclick: () => deleteRadio(rd) }, 'Delete')),
+      tbl));
+  }
+  const nm = S.lib.radios.reduce((a, r) => a + r.models.length, 0);
+  root.append(h('p', { class: 'note' }, `${S.lib.radios.length} radio(s), ${nm} model(s) on the SD card. “Load” makes it the one the board runs (same as Model › Models on the device).`));
+  return root;
+}
+
+// ── Inputs ──
+function exText(v) {
+  const a = v.split(',').map(Number), parts = [opName(a[1], a[2])];
+  if (a[3] !== 100) parts.push(wvalText(a[3])); if (a[4]) parts.push('ofs ' + wvalText(a[4]));
+  const c = curveRefText(a[5], a[6]); if (c) parts.push(c);
+  if (a[7]) parts.push('when ' + (a[9] & 1 ? '!' : '') + opName(a[7], a[8])); if (a[10]) parts.push('T' + a[10]);
+  return parts.join(' · ');
+}
+function exFix(a) { if (!a[7]) { a[8] = 0; a[9] &= ~1; } return a; }
+function exLine(n, first, last) {
+  const k = `ex.${n}`, a = L(k);
+  const edit = fn => { const b = L(k).slice(); fn(b); S.cur[k] = exFix(b).join(','); markDirty(); renderPane(); };
+  const g = h('div', { class: 'grid' },
+    F('Source', srcSelect(SRC_EXPO, a[1], a[2], (t, i) => edit(b => { b[1] = t; b[2] = i; }))),
+    F('Weight', wvalCtl(a[3], -100, 100, 100, v => edit(b => { b[3] = v; }))),
+    F('Offset', wvalCtl(a[4], -100, 100, 0, v => edit(b => { b[4] = v; }))),
+    curveFields(a[5], a[6], (t, v) => edit(b => { b[5] = t; b[6] = v; })),
+    F('Switch', srcSelect(SRC_SW, a[7], a[8], (t, i) => edit(b => { b[7] = t; b[8] = i; }), 'Always')),
+    a[7] ? F('Invert the switch', chkIn(a[9] & 1, on => edit(b => { b[9] = on ? b[9] | 1 : b[9] & ~1; }))) : null,
+    F('Trim', sel(TRIM_NAMES(), range(NTRIM + 1), a[10], v => edit(b => { b[10] = v; }))));
+  return h('div', { class: 'line' }, h('div', { class: 'lhead' }, h('b', null, exText(S.cur[k])), h('span', { class: 'spacer' }),
+      h('button', { class: 'btn sm', disabled: first, title: 'Move up', onclick: () => { lineMove('ex', NEXPO, EX_ZERO, n, -1); renderPane(); } }, '↑'),
+      h('button', { class: 'btn sm', disabled: last, title: 'Move down', onclick: () => { lineMove('ex', NEXPO, EX_ZERO, n, 1); renderPane(); } }, '↓'),
+      h('button', { class: 'btn sm bad', onclick: () => { lineDelete('ex', NEXPO, EX_ZERO, n); renderPane(); } }, 'Delete')), g);
+}
+function paneInputs() {
+  if (!has('mid')) return emptyMsg();
+  const root = h('div');
+  root.append(h('div', { class: 'tools' },
+    h('button', { class: 'btn sm', onclick: () => root.querySelectorAll('details.card').forEach(d => d.open = true) }, 'Expand all'),
+    h('button', { class: 'btn sm', onclick: () => root.querySelectorAll('details.card').forEach(d => d.open = false) }, 'Collapse all'),
+    h('span', { class: 'note' }, `${linesOf('ex', NEXPO).length} of ${NEXPO} lines used`)));
+  for (let i = 0; i < NIN; i++) {
+    const ks = keysFor('ex', NEXPO, i), nk = `in.${i}.name`;
+    const card = h('details', { class: 'card', open: ks.length > 0 && i < 6 }, h('summary', null, `I${i + 1}${ioName(nk) ? ' ' + ioName(nk) : ''}`,
+      h('span', { class: 'note' }, ks.length ? ks.map(n => exText(S.cur[`ex.${n}`])).join('  |  ') : 'not used')));
+    card.append(h('div', { class: 'grid', style: 'margin-top:10px' }, F('Name', txtIn(ioName(nk), 8, v => { S.cur[nk] = v; markDirty(); }))));
+    ks.forEach((n, j) => card.append(exLine(n, j === 0, j === ks.length - 1)));
+    card.append(h('div', { class: 'tools', style: 'margin-top:8px' }, h('button', { class: 'btn sm pri', onclick: () => {
+      if (lineInsert('ex', NEXPO, EX_ZERO, i, `${i},1,${Math.min(i, NAX - 1)},100,0,1,0,0,0,0,0`)) renderPane(); } }, 'Add line')));
+    root.append(card);
+  }
+  return root;
+}
+
+// ── Mixes ──
+function mxText(v) {
+  const a = v.split(',').map(Number), parts = [(a[10] === 1 ? '× ' : a[10] === 2 ? '= ' : '+ ') + opName(a[1], a[2])];
+  if (a[3] !== 100) parts.push(wvalText(a[3])); if (a[4]) parts.push('ofs ' + wvalText(a[4]));
+  const c = curveRefText(a[5], a[6]); if (c) parts.push(c);
+  if (a[7]) parts.push('when ' + (a[9] & 1 ? '!' : '') + opName(a[7], a[8]));
+  if (a[9] & 2) parts.push('no trim'); if (a[9] & 4) parts.push('toggle');
+  if (a[11] || a[12]) parts.push(`delay ${a[11] / 10}/${a[12] / 10}s`); if (a[13] || a[14]) parts.push(`slow ${a[13] / 10}/${a[14] / 10}s`);
+  return parts.join(' · ');
+}
+function mxFix(a) { if (!a[7]) { a[8] = 0; a[9] &= ~1; } if (!opBool(a[1])) a[9] &= ~4; return a; }
+function mxLine(n, first, last) {
+  const k = `mx.${n}`, a = L(k);
+  const edit = fn => { const b = L(k).slice(); fn(b); S.cur[k] = mxFix(b).join(','); markDirty(); renderPane(); };
+  const g = h('div', { class: 'grid' },
+    F('Source', srcSelect(SRC_MIX, a[1], a[2], (t, i) => edit(b => { b[1] = t; b[2] = i; }))),
+    F('Weight', wvalCtl(a[3], -500, 500, 100, v => edit(b => { b[3] = v; }))),
+    F('Offset', wvalCtl(a[4], -500, 500, 0, v => edit(b => { b[4] = v; }))),
+    curveFields(a[5], a[6], (t, v) => edit(b => { b[5] = t; b[6] = v; })),
+    F('Switch', srcSelect(SRC_SW, a[7], a[8], (t, i) => edit(b => { b[7] = t; b[8] = i; }), 'Always')),
+    a[7] ? F('Invert the switch', chkIn(a[9] & 1, on => edit(b => { b[9] = on ? b[9] | 1 : b[9] & ~1; }))) : null,
+    F('Multiplex', sel(MLTPX, range(3), a[10], v => edit(b => { b[10] = v; }))),
+    F('Include trim', chkIn(!(a[9] & 2), on => edit(b => { b[9] = on ? b[9] & ~2 : b[9] | 2; }))),
+    opBool(a[1]) ? F('Toggle (each press flips it)', chkIn(a[9] & 4, on => edit(b => { b[9] = on ? b[9] | 4 : b[9] & ~4; }))) : null,
+    F('Delay up (0.1 s)', numIn(a[11], 0, 250, v => edit(b => { b[11] = v; }))), F('Delay down (0.1 s)', numIn(a[12], 0, 250, v => edit(b => { b[12] = v; }))),
+    F('Slow up (0.1 s)', numIn(a[13], 0, 250, v => edit(b => { b[13] = v; }))), F('Slow down (0.1 s)', numIn(a[14], 0, 250, v => edit(b => { b[14] = v; }))));
+  return h('div', { class: 'line' }, h('div', { class: 'lhead' }, h('b', null, mxText(S.cur[k])), h('span', { class: 'spacer' }),
+      h('button', { class: 'btn sm', disabled: first, title: 'Move up', onclick: () => { lineMove('mx', NMIXL, MX_ZERO, n, -1); renderPane(); } }, '↑'),
+      h('button', { class: 'btn sm', disabled: last, title: 'Move down', onclick: () => { lineMove('mx', NMIXL, MX_ZERO, n, 1); renderPane(); } }, '↓'),
+      h('button', { class: 'btn sm bad', onclick: () => { lineDelete('mx', NMIXL, MX_ZERO, n); renderPane(); } }, 'Delete')), g);
+}
+function paneMixes() {
+  if (!has('mid')) return emptyMsg();
+  const root = h('div');
+  root.append(h('div', { class: 'tools' },
+    h('button', { class: 'btn sm', onclick: () => root.querySelectorAll('details.card').forEach(d => d.open = true) }, 'Expand all'),
+    h('button', { class: 'btn sm', onclick: () => root.querySelectorAll('details.card').forEach(d => d.open = false) }, 'Collapse all'),
+    h('span', { class: 'note' }, `${linesOf('mx', NMIXL).length} of ${NMIXL} lines used. Lines run top to bottom: Add adds, Multiply multiplies what is above, Replace replaces it. A channel as a source gives its value from the previous cycle.`)));
+  for (let c = 0; c < NCH; c++) {
+    const ks = keysFor('mx', NMIXL, c), nk = `out.${c}.name`;
+    const card = h('details', { class: 'card', open: ks.length > 0 && c < 6 }, h('summary', null, `CH${c + 1}${ioName(nk) ? ' ' + ioName(nk) : ''}`,
+      h('span', { class: 'note' }, ks.length ? ks.map(n => mxText(S.cur[`mx.${n}`])).join('  ') : 'no mixes (stays at 0)')));
+    ks.forEach((n, j) => card.append(mxLine(n, j === 0, j === ks.length - 1)));
+    card.append(h('div', { class: 'tools', style: 'margin-top:8px' }, h('button', { class: 'btn sm pri', onclick: () => {
+      if (lineInsert('mx', NMIXL, MX_ZERO, c, `${c},12,${c},100,0,1,0,0,0,0,0,0,0,0,0`)) renderPane(); } }, 'Add line')));
+    root.append(card);
+  }
+  return root;
+}
+
+// ── Outputs ──
+function paneOutputs() {
+  if (!has('out.0')) return emptyMsg();
+  const root = h('div');
+  for (let i = 0; i < NCH; i++) {
+    const k = `out.${i}`, nk = `out.${i}.name`, o = L(k);   // [flags, min, max, subtrim ‰, curve ±CV, fs mode, fs value]
+    const edit = fn => { const b = L(k).slice(); fn(b); S.cur[k] = b.join(','); markDirty(); renderPane(); };
+    const sum = [o[0] & 1 ? 'reversed' : '', o[1] !== -100 || o[2] !== 100 ? `${o[1]}…${o[2]}%` : '', o[3] ? `subtrim ${o[3] / 10}%` : '', o[4] ? curveName(o[4]) : '',
+                 o[5] ? `failsafe ${o[6]}%` : ''].filter(Boolean).join(' · ');
+    const nmix = keysFor('mx', NMIXL, i).length;
+    const card = h('details', { class: 'card', open: i < 4 }, h('summary', null, `CH${i + 1}${ioName(nk) ? ' ' + ioName(nk) : ''}`,
+      h('span', { class: 'note' }, `${nmix} mix line${nmix === 1 ? '' : 's'}${sum ? ' · ' + sum : ''}`)));
+    card.append(h('div', { class: 'grid', style: 'margin-top:10px' },
+      F('Name', txtIn(ioName(nk), 8, v => { S.cur[nk] = v; markDirty(); })),
+      F('Reverse', chkIn(o[0] & 1, on => edit(b => { b[0] = on ? 1 : 0; }))),
+      F('Lower limit %', numIn(o[1], -100, 0, v => edit(b => { b[1] = v; }))),
+      F('Upper limit %', numIn(o[2], 0, 100, v => edit(b => { b[2] = v; }))),
+      F('Subtrim (0.1 %)', numIn(o[3], -1000, 1000, v => edit(b => { b[3] = v; }))),
+      F('Curve', sel(['None', ...range(NCV).map(n => curveName(n + 1)), ...range(NCV).map(n => curveName(-(n + 1)))], [0, ...range(NCV).map(n => n + 1), ...range(NCV).map(n => -(n + 1))], o[4], v => edit(b => { b[4] = v; }))),
+      F('When the link drops', sel(FS_MODES, [0, 1], o[5], v => edit(b => { b[5] = v; }))),
+      o[5] ? F('Failsafe value %', numIn(o[6], -100, 100, v => edit(b => { b[6] = v; }))) : null),
+      h('div', { class: 'tools', style: 'margin-top:8px' }, h('button', { class: 'btn sm', onclick: () => setTab('mixes') }, 'Mixes…'),
+        h('button', { class: 'btn sm', onclick: () => { S.cur[k] = '0,-100,100,0,0,0,0'; markDirty(); renderPane(); } }, 'Reset')));
+    root.append(card);
+  }
+  root.append(h('p', { class: 'note' }, 'Order, as in EdgeTX: curve → subtrim → the limits scale the travel (−100 % gives the lower limit, +100 % the upper) → reverse.'));
+  return root;
+}
+
+// ── Curves ──
+function cvResample(c, p) {
+  const n = { t: c.t, s: c.s, p, y: [], x: [] };
+  for (let j = 0; j < p; j++) n.y.push(Math.round(cvAt(c, Math.round(-RESX + 2 * RESX * j / (p - 1))) * 100 / RESX));
+  if (c.t === 1) for (let j = 1; j < p - 1; j++) n.x.push(Math.round(-100 + 200 * j / (p - 1)));
+  return n;
+}
+function paneCurves() {
+  if (!has('cv.0')) return emptyMsg();
+  const root = h('div');
+  for (let i = 0; i < NCV; i++) {
+    const c = cvGet(i), nk = `cv.${i}.name`;
+    const set = fn => { const d = cvGet(i); fn(d); cvPut(i, d); renderPane(); };
+    const straight = c.y.every((y, j) => y === Math.round(-100 + 200 * j / (c.p - 1))) && c.t === 0 && !c.s;
+    const card = h('details', { class: 'card', open: !straight && i < 8 }, h('summary', null, `CV${i + 1}${ioName(nk) ? ' ' + ioName(nk) : ''}`,
+      h('span', { class: 'note' }, straight ? 'straight line' : `${c.p} points${c.t ? ', custom x' : ''}${c.s ? ', smooth' : ''}`)));
+    const g = h('div', { class: 'grid', style: 'margin-top:10px' },
+      F('Name', txtIn(ioName(nk), 6, v => { S.cur[nk] = v; markDirty(); })),
+      F('Points', numIn(c.p, 2, NPTS, v => set(d => { Object.assign(d, cvResample(d, v)); }))),
+      F('Point x', sel(['Even', 'Custom'], [0, 1], c.t, v => set(d => { d.t = v; d.x = v ? range(d.p - 2).map(j => Math.round(-100 + 200 * (j + 1) / (d.p - 1))) : []; }))),
+      F('Smooth', chkIn(c.s, on => set(d => { d.s = on ? 1 : 0; }))));
+    const pts = h('div', { class: 'grid', style: 'margin-top:8px' });
+    for (let j = 0; j < c.p; j++) {
+      const xs = j === 0 ? -100 : j === c.p - 1 ? 100 : c.t ? c.x[j - 1] : Math.round(-100 + 200 * j / (c.p - 1));
+      const row = h('div', { class: 'f' }, h('span', null, `Point ${j + 1}`), h('div', { class: 'xy' },
+        c.t && j > 0 && j < c.p - 1 ? numIn(xs, j === 1 ? -99 : c.x[j - 2] + 1, j === c.p - 2 ? 99 : c.x[j] - 1, v => set(d => { d.x[j - 1] = v; })) : h('span', { class: 'mono note' }, `x ${xs}`),
+        numIn(c.y[j], -100, 100, v => set(d => { d.y[j] = v; }))));
+      pts.append(row);
+    }
+    card.append(g, h('div', { class: 'note', style: 'margin-top:8px' }, 'Each point: x (input %) and y (output %).'), pts,
+      h('div', { style: 'max-width:300px;margin-top:8px' }, graph(x => cvAt(c, x), range(c.p).map(j => [cvPtX(c, j), Math.trunc(c.y[j] * RESX / 100)]))),
+      h('div', { class: 'tools', style: 'margin-top:8px' }, h('button', { class: 'btn sm', onclick: () => set(d => { Object.assign(d, { t: 0, s: 0, y: range(d.p).map(j => Math.round(-100 + 200 * j / (d.p - 1))), x: [] }); }) }, 'Straight line')));
+    root.append(card);
+  }
+  return root;
+}
+
+// ── Global variables ──
+function paneGvars() {
+  if (!has('gv.0')) return emptyMsg();
+  const root = h('div', { class: 'grid' });
+  for (let i = 0; i < NGV; i++) {
+    const k = `gv.${i}`, nk = `gv.${i}.name`, g = L(k);   // [value, min, max, prec, popup]
+    const edit = fn => { const b = L(k).slice(); fn(b); if (b[1] > b[2]) b[2] = b[1]; b[0] = clampI(b[0], b[1], b[2]); S.cur[k] = b.join(','); markDirty(); renderPane(); };
+    const sc = g[3] ? ' (×0.1)' : '';
+    root.append(h('div', { class: 'card', style: 'margin:0' }, h('h3', null, `GV${i + 1}${ioName(nk) ? ' ' + ioName(nk) : ''}`,
+        h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, g[3] ? (g[0] / 10).toFixed(1) : String(g[0]))),
+      F('Name', txtIn(ioName(nk), 6, v => { S.cur[nk] = v; markDirty(); })),
+      F('Value' + sc, numIn(g[0], g[1], g[2], v => edit(b => { b[0] = v; }))),
+      F('Minimum' + sc, numIn(g[1], -1024, 1024, v => edit(b => { b[1] = v; }))),
+      F('Maximum' + sc, numIn(g[2], -1024, 1024, v => edit(b => { b[2] = v; }))),
+      F('One decimal', chkIn(g[3], on => edit(b => { b[3] = on ? 1 : 0; }))),
+      F('Show a popup when it changes', chkIn(g[4], on => edit(b => { b[4] = on ? 1 : 0; })))));
+  }
+  return h('div', null, root, h('p', { class: 'note' }, 'As a weight or offset a GV counts in % (with one decimal, 125 = 12.5 %, rounded). As a source it gives its value (100 = 100 %).'));
+}
+
+// ── Trims ──
+const TRIM_VALS = [255, ...range(32), ...range(NVIRT).map(i => 0x40 + i), ...range(NPIN).map(i => 0x50 + i)];
+const TRIM_OPTS = () => ['None', ...range(32).map(i => opName(2, i)), ...VIRTS, ...range(NPIN).map(i => opName(7, i))];
+function paneTrims() {
+  if (!has('trim')) return emptyMsg();
+  const t = L('trim'), tso = +L('tso')[0] || 0, tb = has('tbtn') ? L('tbtn') : null;
+  const root = h('div');
+  const g = h('div', { class: 'grid' });
+  for (let k = 0; k < NTRIM; k++) {
+    const own = trimOwner(k);
+    g.append(h('div', { class: 'card', style: 'margin:0' }, h('h3', null, `T${k + 1}`, own ? h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, own) : null),
+      F('Value %', numIn(t[k], -100, 100, v => { put('trim', k, v); renderPane(); })),
+      tb ? F('Up button', sel(TRIM_OPTS(), TRIM_VALS, tb[k], v => { put('tbtn', k, v); renderPane(); })) : null,
+      tb ? F('Down button', sel(TRIM_OPTS(), TRIM_VALS, tb[NTRIM + k], v => { put('tbtn', NTRIM + k, v); renderPane(); })) : null,
+      F('Sounds at the ends / centre', chkIn(!(tso & (1 << k)), on => { const c = +L('tso')[0] || 0; S.cur.tso = String(on ? c & ~(1 << k) : c | (1 << k)); markDirty(); }))));
+  }
+  root.append(h('div', { class: 'card' }, F('Trim step % (model)', numIn(t[8], 1, 25, v => { put('trim', 8, v); renderPane(); })),
+      h('button', { class: 'btn sm', style: 'margin-top:8px', onclick: () => { for (let k = 0; k < NTRIM; k++) put('trim', k, 0); renderPane(); } }, 'Centre all trims')),
+    g, h('p', { class: 'note' }, 'An input line uses a trim when its “Trim” is set; the trim of a taught stick is named after it. The buttons belong to the radio, so every model of this radio uses the same ones.'));
+  return root;
+}
+
+// ── Controls (the radio) ──
+const CTL_KINDS = [[1, 'Stick / axis'], [6, 'Panel pot'], [2, 'Button'], [7, 'Panel button']];
+function paneControls() {
+  if (!has('cal.0')) return emptyMsg();
+  const root = h('div');
+  if (has('pio')) root.append(h('div', { class: 'card' }, FR('Use the buttons and pots wired to the panel’s JP1 pins with this radio', ctl('pio', 0, { t: 'chk' })),
+    h('p', { class: 'note' }, 'What each pin does is set under Device › Panel I/O. The built-in radio has this on.')));
+  const used = range(NCTL).filter(n => has(`ctl.${n}`) && +L(`ctl.${n}`)[0]);
+  for (const n of used) {
+    const k = `ctl.${n}`, v = S.cur[k].split(','), t = +v[0], i = +v[1], tr = +v[2], name = v.slice(3).join(',').trim();
+    const edit = (nt, ni, ntr, nn) => { S.cur[k] = `${nt},${ni},${ntr},${nn}`; markDirty(); renderPane(); };
+    root.append(h('div', { class: 'card' }, h('h3', null, name || 'Unnamed', h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, opName(t, i).replace(/^.*\((.*)\)$/, '$1')),
+        h('span', { class: 'spacer' }), h('button', { class: 'btn sm bad', onclick: () => { clearKey(k, '0,0,0,'); markDirty(); renderPane(); } }, 'Delete')),
+      h('div', { class: 'grid' },
+        F('Name', txtIn(name, 10, nn => edit(t, i, tr, nn))),
+        F('Kind', sel(CTL_KINDS.map(x => x[1]), CTL_KINDS.map(x => x[0]), t, nt => edit(nt, 0, nt === 1 || nt === 6 ? tr : 0, name))),
+        F('Which', sel(range(OP_COUNT[t]).map(j => ({ 1: AXES, 2: BTNS, 6: range(NSLOT).map(slotName), 7: range(NPIN).map(slotName) })[t][j]), range(OP_COUNT[t]), i, ni => edit(t, ni, tr, name))),
+        t === 1 || t === 6 ? F('Its trim', sel(TRIM_NAMES(), range(NTRIM + 1), tr, ntr => edit(t, i, ntr, name))) : null)));
+  }
+  const free = range(NCTL).find(n => !(has(`ctl.${n}`) && +L(`ctl.${n}`)[0]));
+  root.append(h('div', { class: 'tools' }, h('button', { class: 'btn pri', disabled: free == null, onclick: () => { S.cur[`ctl.${free}`] = '1,0,0,CONTROL'; markDirty(); renderPane(); } }, 'Add a control'),
+    h('span', { class: 'note' }, `${used.length} of ${NCTL} controls. Mixes and inputs show these names; the device’s wizard (System › Radio › Controls) learns them by moving each one.`)));
+  return root;
+}
+function paneCalib() {
+  if (!has('cal.0')) return emptyMsg();
+  const root = h('div');
+  for (let i = 0; i < NAX; i++) {
+    const k = `cal.${i}`;
+    root.append(h('div', { class: 'card' }, h('h3', null, opName(1, i)), h('div', { class: 'grid' },
+      F('Minimum', ctl(k, 0, { t: 'num', min: -32768, max: 32767 })), F('Centre', ctl(k, 1, { t: 'num', min: -32768, max: 32767 })),
+      F('Maximum', ctl(k, 2, { t: 'num', min: -32768, max: 32767 })), F('Deadband %', ctl(k, 3, { t: 'num', min: 0, max: 25 })))));
+  }
+  root.append(h('button', { class: 'btn', onclick: () => { for (let i = 0; i < NAX; i++) S.cur[`cal.${i}`] = '-32768,0,32767,0'; markDirty(); renderPane(); } }, 'Reset all to full range'));
+  return root;
+}
+
+// ── Logic switches (shared/logic.h) ──
+const LS_FN = ['None', 'a > x', 'a < x', '|a| > x', '|a| < x', 'a > b', 'a < b', 'a AND b', 'a OR b', 'a XOR b', 'Sticky (a on, b off)', 'Timer (on / off)'];
+const lsCmpX = f => f >= 1 && f <= 4, lsCmpB = f => f === 5 || f === 6, lsBool2 = f => f >= 7 && f <= 10;
+const lsAnOk = (t, i) => opOk(SRC_ANALOG, t, i), lsBoOk = (t, i) => opOk(SRC_SW, t, i);
+function lsXRange(t, i) { if (t === 9) return [TELEM[i].lo, TELEM[i].hi]; if (t === 10) return [-5999, 5999]; if (t === 14) return [-1024, 1024]; return [-100, 100]; }
 function lsFix(a) {                       // [func, at, ai, bt, bi, neg, andT, andI, x, x2, delay, dur]
   const f = a[0];
   if (!f) return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -754,220 +1283,19 @@ function lsFix(a) {                       // [func, at, ai, bt, bi, neg, andT, a
   if (!a[6]) { a[7] = 0; a[5] &= 3; }
   return a;
 }
-
-/* ─── panes ────────────────────────────────────────────────────────────── */
-const PANES = {
-  profiles: { title: 'Profiles', sub: 'Everything saved on the board: load, edit, copy, back up and restore.' , fn: paneProfiles },
-  channels: { title: 'Channels', sub: 'Mixes, weights, curves, trims and failsafe for the 16 CRSF channels.', fn: paneChannels, edit: true },
-  calib:    { title: 'Calibration', sub: 'Travel of each input axis. Easiest to learn on the device; fine-tune the numbers here.', fn: paneCalib, edit: true },
-  sf:       { title: 'Functions & timers', sub: 'Special functions and timers.', fn: paneSF, edit: true },
-  model:    { title: 'Model', sub: 'Model ID and trim sounds.', fn: paneModel, edit: true },
-  sound:    { title: 'Sound', sub: 'DFPlayer voice module.', fn: paneSound },
-  link:     { title: 'Device & link', sub: 'Input mode, output, CRSF line, safety.', fn: paneLink },
-  pio:      { title: 'Panel I/O', sub: 'Buttons and pots wired straight to the panel’s JP1 pins: one pin, one button or pot.', fn: panePio },
-  live:     { title: 'Live channels', sub: 'What the board is sending right now.', fn: paneLive },
-};
-const NAV = [['profiles'], ['Edit'], ['channels', 'calib', 'sf', 'model'], ['Device'], ['sound', 'link', 'pio'], ['Monitor'], ['live']];
-
-function emptyMsg() {
-  return h('div', { class: 'empty' }, connected() ? 'Reading from the device…' : 'Connect to the board (or open a backup file) to see settings here.');
-}
-
-function paneProfiles() {
-  const root = h('div');
-  const bar = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px' },
-    h('button', { class: 'btn pri', disabled: !connected(), onclick: () => newProfileDialog() }, 'New profile'),
-    h('button', { class: 'btn', disabled: !connected(), onclick: backupAll }, 'Back up everything'),
-    h('button', { class: 'btn', onclick: pickFile }, 'Restore from file…'),
-    h('button', { class: 'btn', disabled: !connected(), onclick: async () => { await withBusy('', refreshProfiles); } }, 'Refresh'));
-  root.append(bar);
-  if (!connected()) { root.append(h('div', { class: 'hint' }, h('b', null, 'Getting connected. '),
-    'Unplug the ELRS module and put a 3.3 V USB-serial adapter on its connector: adapter RX → IO32 (CRSF TX), adapter TX → IO33 (CRSF RX), GND → GND. ',
-    'Then press Connect and choose the adapter, or press Wi-Fi to use the panel (Settings > Wireless). You can still open a backup file to look through it without a board.')); return root; }
-  const tbl = h('table', null, h('tr', null, h('th', null, 'Name'), h('th', null, 'Id'), h('th')));
-  tbl.append(h('tr', null, h('td', null, h('b', null, 'Running now'), h('div', { class: 'note' }, 'Live settings on the board, including unsaved edits made on the device')),
-    h('td', { class: 'mono' }, 'live'), h('td', { class: 'act' }, h('button', { class: 'btn sm', onclick: editLive }, 'Edit'))));
-  for (const p of S.profiles) {
-    tbl.append(h('tr', null,
-      h('td', null, p.name, isActive(p) ? h('span', { class: 'badge' }, 'ACTIVE') : null),
-      h('td', { class: 'mono' }, p.vid === SLOT_VID ? 'slot ' + (p.pid + 1) : hex4(p.vid) + ':' + hex4(p.pid)),
-      h('td', { class: 'act' },
-        h('button', { class: 'btn sm', onclick: () => loadOnDevice(p) }, 'Load'),
-        h('button', { class: 'btn sm', onclick: () => editProfile(p) }, 'Edit'),
-        h('button', { class: 'btn sm', onclick: () => newProfileDialog(String(S.profiles.indexOf(p))) }, 'Copy'),
-        h('button', { class: 'btn sm', onclick: () => renameProfile(p) }, 'Rename'),
-        h('button', { class: 'btn sm', onclick: () => downloadProfile(p) }, 'Download'),
-        h('button', { class: 'btn sm bad', onclick: () => deleteProfile(p) }, 'Delete'))));
-  }
-  root.append(h('div', { class: 'card' }, tbl),
-    h('p', { class: 'note' }, `${S.profiles.length} of ${MAX_PROFILES} profile slots used. “Load” makes the profile the one the board is running (same as Menu › Profiles › Load).`));
-  return root;
-}
-
-// Same maths as the firmware mixer (input.cpp): expo or 5-point curve, then weight, then trim.
-function responseAt(x, c, cv) {
-  let y;
-  if (c[2]) {
-    const pos = (x + 1) * 2, i = Math.min(3, Math.floor(pos)), f = pos - i;
-    y = (cv[i] + (cv[i + 1] - cv[i]) * f) / 100;
-  } else {
-    const e = c[1] / 100;
-    y = e > 0 ? x * (1 - e) + x * x * x * e : x * (1 + e) + Math.sign(x) * Math.sqrt(Math.abs(x)) * -e;
-  }
-  return Math.max(-1, Math.min(1, y * c[3] / 100 + c[4] / 100));
-}
-function drawCurve(i, r2) {
-  const svg = curves[r2 ? 'r2.' + i : i]; if (!svg) return;
-  let c = L(`ch.${i}`), cv = L(`ch.${i}.cv`);
-  if (r2) { const d = L(`ch.${i}.dr`); c = [0, d[2], d[3], d[1], c[4]]; cv = L(`ch.${i}.dcv`); }   // rate 2: expo, curve, weight; the same trim
-  const W = 200, H = 120, px = x => (x + 1) / 2 * (W - 8) + 4, py = y => H / 2 - y * (H / 2 - 6);
-  let pts = '';
-  for (let n = 0; n <= 40; n++) { const x = n / 20 - 1; pts += `${px(x).toFixed(1)},${py(responseAt(x, c, cv)).toFixed(1)} `; }
-  const dots = c[2] ? cv.map((v, n) => `<circle cx="${px(n / 2 - 1)}" cy="${py(v / 100)}" r="3" fill="var(--accent)"/>`).join('') : '';
-  svg.innerHTML = `<g stroke="currentColor" opacity=".25"><line x1="4" y1="${H / 2}" x2="${W - 4}" y2="${H / 2}"/><line x1="${W / 2}" y1="4" x2="${W / 2}" y2="${H - 4}"/>` +
-    `<line x1="${px(-1)}" y1="${py(-1)}" x2="${px(1)}" y2="${py(1)}" stroke-dasharray="3 3"/></g>` +
-    `<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2"/>${dots}`;
-}
-function curvePreview(i, r2) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'curve'); svg.setAttribute('viewBox', '0 0 200 120');
-  curves[r2 ? 'r2.' + i : i] = svg; drawCurve(i, r2); return svg;
-}
-
-function paneChannels() {
-  if (!has('ch.0')) return emptyMsg();
-  const root = h('div');
-  root.append(h('div', { class: 'tools' },
-    h('button', { class: 'btn sm', onclick: () => root.querySelectorAll('details.card').forEach(d => d.open = true) }, 'Expand all'),
-    h('button', { class: 'btn sm', onclick: () => root.querySelectorAll('details.card').forEach(d => d.open = false) }, 'Collapse all')));
-  for (let i = 0; i < NCH; i++) {
-    const c = L(`ch.${i}`);
-    const card = h('details', { class: 'card', open: i < 4 }, h('summary', { style: 'cursor:pointer;font-weight:600' }, `CH${i + 1}`,
-      h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, summarizeChannel(i))));
-    const key = `ch.${i}`;
-    card.append(h('div', { class: 'grid', style: 'margin-top:10px' },
-      F('Rests at', ctl(key, 0, { t: 'sel', opts: TARGETS })),
-      F('Output weight %', ctl(key, 3, { t: 'num', min: -125, max: 125 })),
-      F('Trim %', ctl(key, 4, { t: 'num', min: -100, max: 100 })),
-      F('Expo %', ctl(key, 1, { t: 'num', min: -100, max: 100 })),
-      FR('Use 5-point curve instead of expo', ctl(key, 2, { t: 'chk', re: true }))));
-    if (c[2]) {
-      const g = h('div', { class: 'grid', style: 'margin-top:8px' });
-      ['-100', '-50', '0', '+50', '+100'].forEach((lab, n) => g.append(F(`Output at input ${lab}%`, ctl(`${key}.cv`, n, { t: 'num', min: -100, max: 100 }))));
-      card.append(g);
-    }
-    card.append(h('div', { style: 'max-width:260px;margin-top:8px' }, h('div', { class: 'note' }, 'Response (input → output, with weight and trim)'), curvePreview(i)));
-    if (has(`${key}.dr`)) {                       // dual rate: a second weight / expo / curve, switched by a "Dual rate" special function
-      const dk = `${key}.dr`, d = L(dk);
-      card.append(h('h3', { style: 'margin-top:14px' }, 'Dual rate'),
-        FR('Dual rate on this channel (switched by a “Dual rate” special function)', ctl(dk, 0, { t: 'chk', re: true })));
-      if (d[0]) {
-        card.append(h('div', { class: 'grid', style: 'margin-top:8px' },
-          F('Rate 2 weight %', ctl(dk, 1, { t: 'num', min: -125, max: 125 })),
-          d[3] ? null : F('Rate 2 expo %', ctl(dk, 2, { t: 'num', min: -100, max: 100 })),
-          FR('Rate 2: use 5-point curve instead of expo', ctl(dk, 3, { t: 'chk', re: true }))));
-        if (d[3]) {
-          const g = h('div', { class: 'grid', style: 'margin-top:8px' });
-          ['-100', '-50', '0', '+50', '+100'].forEach((lab, n) => g.append(F(`Rate 2 output at input ${lab}%`, ctl(`${key}.dcv`, n, { t: 'num', min: -100, max: 100 }))));
-          card.append(g);
-        }
-        card.append(h('div', { style: 'max-width:260px;margin-top:8px' }, h('div', { class: 'note' }, 'Rate 2 response'), curvePreview(i, true)));
-        const used = range(NSF).some(n => { const f = L(`sf.${n}`); return f[0] === 9 && (f[6] === i || f[6] === DR_ALL); });
-        if (!used) card.append(h('div', { class: 'note', style: 'color:var(--warn,#c80)' }, 'No “Dual rate” special function switches this channel yet (Model › Special functions).'));
-      }
-    }
-    if (has(`${key}.out`)) {                      // servo: limits, subtrim, slow - applied last, after weight and trim
-      const ok = `${key}.out`;
-      card.append(h('h3', { style: 'margin-top:14px' }, 'Servo'),
-        h('div', { class: 'note' }, 'Applied last: the servo never goes past the limits, whatever the mix does. Subtrim in 0.1 %, slow in 0.1 s for the full travel (0 = instant).'),
-        h('div', { class: 'grid', style: 'margin-top:8px' },
-          F('Lower limit %', ctl(ok, 0, { t: 'num', min: -100, max: 0 })),
-          F('Upper limit %', ctl(ok, 1, { t: 'num', min: 0, max: 100 })),
-          F('Subtrim (0.1 %)', ctl(ok, 2, { t: 'num', min: -500, max: 500 })),
-          F('Slow up (0.1 s)', ctl(ok, 3, { t: 'num', min: 0, max: 100 })),
-          F('Slow down (0.1 s)', ctl(ok, 4, { t: 'num', min: 0, max: 100 }))));
-    }
-    card.append(h('h3', { style: 'margin-top:14px' }, 'Mix sources'));
-    for (let k = 0; k < NMIX; k++) {
-      const sk = `${key}.s${k}`, m = L(sk);
-      const row = h('div', { class: 'srcrow' }, h('b', null, 'Source ' + (k + 1)), F('Type', ctl(sk, 0, { t: 'sel', opts: MIX_TYPES, vals: MIX_VALS, none: 0, re: true })));
-      if (m[0]) {
-        const axisLike = m[0] === 1 || m[0] === 5 || m[0] === 6;
-        const list = { 1: [AXES, NAX, 'Axis'], 2: [BTNS, 32, 'Button'], 4: [VIRTS, NVIRT, 'Virtual button'], 5: [VAXES, NVAX, 'Virtual axis'], 6: [POTS(), NSLOT, 'Panel pot'], 7: [PINS(), NPIN, 'Panel pin'], 8: [LSN, NLS, 'Logic switch'] }[m[0]];
-        if (list) row.append(F(list[2], ctl(sk, 1, { t: 'sel', opts: list[0], vals: range(list[1]) })));
-        row.append(F(axisLike ? 'Weight % (negative reverses)' : 'Weight %', ctl(sk, 2, { t: 'num', min: -100, max: 100 })));
-        if (!axisLike) row.append(F('Pushes toward', ctl(sk, 3, { t: 'sel', opts: TARGETS })), F('Mode', ctl(sk, 4, { t: 'sel', opts: ['Momentary', 'Sticky (latches)'] })));
-        else row.append(h('button', { class: 'btn sm', title: 'Flip the sign of the weight', onclick: () => { put(sk, 2, -m[2]); renderPane(); } }, 'Reverse'));
-        if ((m[0] === 6 || m[0] === 7) && pinFunc(m[1]) >= 0 && pinFunc(m[1]) !== (m[0] === 6 ? 2 : 1))
-          row.append(h('div', { class: 'note', style: 'color:var(--warn,#c80)' }, `${slotName(m[1])} is not set up as a ${m[0] === 6 ? 'pot' : 'button'} (Panel I/O).`));
-      }
-      card.append(row);
-    }
-    card.append(h('h3', { style: 'margin-top:14px' }, 'Failsafe & trim buttons'),
-      h('div', { class: 'grid' },
-        F('When the link drops', ctl(key, 5, { t: 'sel', opts: FS_MODES })),
-        F('Failsafe value %', ctl(key, 6, { t: 'num', min: -100, max: 100 })),
-        F('Trim + button', ctl(key, 7, { t: 'sel', opts: TRIM_OPTS(), vals: TRIM_VALS, none: 255 })),
-        F('Trim − button', ctl(key, 8, { t: 'sel', opts: TRIM_OPTS(), vals: TRIM_VALS, none: 255 })),
-        F('Trim step %', ctl(key, 9, { t: 'num', min: 1, max: 25 }))));
-    root.append(card);
-  }
-  // szabad keverősorok (shared/mixes.h): a csatornák saját értéke után, a szervó-határok előtt
-  if (has('mx.0')) {
-    root.append(h('h3', { style: 'margin-top:18px' }, 'Mixes'),
-      h('div', { class: 'note' }, 'Each line adds a source to a channel (or replaces it), after the channel’s own sources, curve, weight and trim, and before the servo limits. A channel used as a source gives its value before these mixes. Switches as a source give −100 / +100 %.'));
-    for (let i = 0; i < NMX; i++) root.append(mxCard(i));
-  }
-  return root;
-}
-// trim-gomb kódok: 0..31 gomb, 0x40.. Virt, 0x50.. panel-láb
-const TRIM_VALS = [255, ...range(32), ...range(NVIRT).map(i => 0x40 + i), ...range(NPIN).map(i => 0x50 + i)];
-const TRIM_OPTS = () => ['None', ...BTNS, ...VIRTS, ...PINS().map(p => 'Panel ' + p)];
-function summarizeChannel(i) {
-  const parts = [], rev = m => m[2] < 0 ? ' (rev)' : '';
-  for (let k = 0; k < NMIX; k++) {
-    const m = L(`ch.${i}.s${k}`);
-    if (m[0] === 1) parts.push(`Axis ${m[1] + 1}${rev(m)}`); else if (m[0] === 2) parts.push(`Btn ${m[1] + 1}`);
-    else if (m[0] === 4) parts.push(`Virt ${m[1] + 1}`); else if (m[0] === 5) parts.push(`VAxis ${m[1] + 1}${rev(m)}`);
-    else if (m[0] === 6) parts.push(`${slotName(m[1])}${m[1] < NPIN ? ' pot' : ''}${rev(m)}`); else if (m[0] === 7) parts.push(`${slotName(m[1])} btn`);
-  }
-  const d = has(`ch.${i}.dr`) ? L(`ch.${i}.dr`) : [0];
-  const o = has(`ch.${i}.out`) ? L(`ch.${i}.out`) : [-100, 100, 0, 0, 0];
-  const servo = o[0] !== -100 || o[1] !== 100 || o[2] || o[3] || o[4];
-  return (parts.length ? parts.join(' + ') : 'unassigned') + (d[0] ? '  ·  dual rate' : '') + (servo ? '  ·  servo' : '');
-}
-
-function paneCalib() {
-  if (!has('cal.0')) return emptyMsg();
-  const root = h('div');
-  for (let i = 0; i < NAX; i++) {
-    const k = `cal.${i}`;
-    root.append(h('div', { class: 'card' }, h('h3', null, 'Axis ' + (i + 1)), h('div', { class: 'grid' },
-      F('Minimum', ctl(k, 0, { t: 'num', min: -32768, max: 32767 })), F('Centre', ctl(k, 1, { t: 'num', min: -32768, max: 32767 })),
-      F('Maximum', ctl(k, 2, { t: 'num', min: -32768, max: 32767 })), F('Deadband %', ctl(k, 3, { t: 'num', min: 0, max: 25 })))));
-  }
-  root.append(h('button', { class: 'btn', onclick: () => { for (let i = 0; i < NAX; i++) S.cur[`cal.${i}`] = '-32768,0,32767,0'; markDirty(); renderPane(); } }, 'Reset all to full range'));
-  return root;
-}
-
-const pctOf = raw => Math.round(raw / 327.67), rawOf = p => Math.round(p * 327.67);
 function lsCard(i) {
   const k = `ls.${i}`, a = L(k), f = a[0];
   const set = fn => { const b = L(k).slice(); fn(b); S.cur[k] = lsFix(b).join(','); markDirty(); renderPane(); };
-  const sel = (opts, vals, cur, on) => { const s = h('select', { onchange: e => on(+e.target.value) }, opts.map((o, j) => h('option', { value: vals[j] }, o))); s.value = String(cur); return s; };
-  const num = (cur, lo, hi, on) => h('input', { type: 'number', min: lo, max: hi, value: cur, onchange: e => on(Math.min(hi, Math.max(lo, Math.round(+e.target.value || 0)))) });
-  const chk = (cur, on) => h('input', { type: 'checkbox', checked: !!cur, onchange: e => on(e.target.checked) });
   const card = h('div', { class: 'card' }, h('h3', null, LSN[i], f ? h('button', { class: 'btn sm bad', onclick: () => set(b => { b[0] = 0; }) }, 'Clear') : null));
   const g = h('div', { class: 'grid' });
   g.append(F('Function', sel(LS_FN, range(LS_FN.length), f, v => set(b => { if (!b[0] && lsCmpX(v)) { b[1] = 1; b[2] = 0; b[8] = 0; } b[0] = v; }))));
   const op = (ti, ii, analog, label, neg) => {
-    const kinds = analog ? LS_AN : LS_BO, t = a[ti];
-    const ko = (ti === 6 ? [[0, 'None']] : []).concat(kinds);
-    g.append(F(label + ' source', sel(ko.map(x => x[1]), ko.map(x => x[0]), t, v => set(b => { if (b[ti] !== v) { b[ti] = v; b[ii] = v === 9 ? 1 : 0; if (ti === 1 && v === 9) b[8] = 105; } }))));
-    if (!t) return;
-    const [io, iv] = lsItems(t);
-    g.append(F(label, sel(io, iv, a[ii], v => set(b => { b[ii] = v; if (ti === 1 && t === 9) { const [lo, hi] = lsXRange(9, v); b[8] = lo > 0 ? lo : (hi < 0 ? hi : 0); } }))));
-    if (neg) g.append(F('Invert ' + label, chk(a[5] & neg, on => set(b => { b[5] = on ? (b[5] | neg) : (b[5] & ~neg); }))));
+    const kinds = analog ? SRC_ANALOG : SRC_SW, t = a[ti];
+    g.append(F(label, srcSelect(kinds, t, a[ii], (nt, ni) => set(b => {
+      b[ti] = nt; b[ii] = ni;
+      if (ti === 1 && nt === 9) { const [lo, hi] = lsXRange(9, ni); b[8] = TDEF[ni] ?? (lo > 0 ? lo : (hi < 0 ? hi : 0)); }
+    }), ti === 6 ? 'None' : null)));
+    if (t && neg) g.append(F('Invert ' + label, chkIn(a[5] & neg, on => set(b => { b[5] = on ? (b[5] | neg) : (b[5] & ~neg); }))));
   };
   if (f) {
     const an = lsCmpX(f) || lsCmpB(f);
@@ -975,36 +1303,25 @@ function lsCard(i) {
     if (lsCmpB(f) || lsBool2(f)) op(3, 4, an, 'b', an ? 0 : 2);
     if (lsCmpX(f)) {
       let [lo, hi] = lsXRange(a[1], a[2]); if (f === 3 || f === 4) lo = 0;
-      const unit = a[1] === 9 ? (TELEM[a[2]].unit || 'value') + (TELEM[a[2]].dec ? ' ×10' : '') : a[1] === 10 ? 's' : '%';
-      g.append(F(`x (${unit})`, num(a[8], lo, hi, v => set(b => { b[8] = v; }))));
+      const unit = a[1] === 9 ? (TELEM[a[2]].unit || 'value') + (TELEM[a[2]].dec ? ' ×10' : '') : a[1] === 10 ? 's' : a[1] === 14 ? 'value' : '%';
+      g.append(F(`x (${unit})`, numIn(a[8], lo, hi, v => set(b => { b[8] = v; }))));
     }
-    if (f === 11) g.append(F('On time (0.1 s)', num(a[8], 1, 2500, v => set(b => { b[8] = v; }))), F('Off time (0.1 s)', num(a[9], 1, 2500, v => set(b => { b[9] = v; }))));
+    if (f === 11) g.append(F('On time (0.1 s)', numIn(a[8], 1, 2500, v => set(b => { b[8] = v; }))), F('Off time (0.1 s)', numIn(a[9], 1, 2500, v => set(b => { b[9] = v; }))));
     op(6, 7, false, 'AND switch', 4);
-    if (f !== 11) g.append(F('Delay (0.1 s)', num(a[10], 0, 250, v => set(b => { b[10] = v; }))), F('Duration (0.1 s, 0 = while true)', num(a[11], 0, 250, v => set(b => { b[11] = v; }))));
+    if (f !== 11) g.append(F('Delay (0.1 s)', numIn(a[10], 0, 250, v => set(b => { b[10] = v; }))), F('Duration (0.1 s, 0 = while true)', numIn(a[11], 0, 250, v => set(b => { b[11] = v; }))));
   }
   card.append(g);
   return card;
 }
-function mxCard(i) {
-  const k = `mx.${i}`, a = L(k);              // [dest, src_type, src_idx, weight, offset, sw_type, sw_idx, flags]
-  const set = fn => { const b = L(k).slice(); fn(b); if (!b[1]) b.fill(0); if (!b[5]) { b[6] = 0; b[7] &= 2; } S.cur[k] = b.join(','); markDirty(); renderPane(); };
-  const sel = (opts, vals, cur, on) => { const s = h('select', { onchange: e => on(+e.target.value) }, opts.map((o, j) => h('option', { value: vals[j] }, o))); s.value = String(cur); return s; };
-  const num = (cur, lo, hi, on) => h('input', { type: 'number', min: lo, max: hi, value: cur, onchange: e => on(Math.min(hi, Math.max(lo, Math.round(+e.target.value || 0)))) });
-  const card = h('div', { class: 'card' }, h('h3', null, 'Mix ' + (i + 1), a[1] ? h('button', { class: 'btn sm bad', onclick: () => set(b => { b[1] = 0; }) }, 'Clear') : null));
-  const g = h('div', { class: 'grid' });
-  g.append(F('Source', sel(MX_SRC.map(x => x[1]), MX_SRC.map(x => x[0]), a[1], v => set(b => { if (b[1] !== v) { const off = !b[1]; b[1] = v; b[2] = 0; if (off) { b[0] = 0; b[3] = 100; b[4] = 0; b[5] = 0; b[7] = 0; } } }))));
-  if (a[1]) {
-    if (a[1] !== 11) { const [io, iv] = lsItems(a[1]); g.append(F('Source item', sel(io, iv, a[2], v => set(b => { b[2] = v; })))); }
-    g.append(F('Into channel', sel(CHS, range(NCH), a[0], v => set(b => { b[0] = v; }))),
-      F('Weight %', num(a[3], -100, 100, v => set(b => { b[3] = v; }))), F('Offset %', num(a[4], -100, 100, v => set(b => { b[4] = v; }))),
-      F('Mode', sel(['Add to the channel', 'Replace the channel'], [0, 2], a[7] & 2, v => set(b => { b[7] = (b[7] & 1) | v; }))),
-      F('Only when', sel(MX_SW.map(x => x[1]), MX_SW.map(x => x[0]), a[5], v => set(b => { if (b[5] !== v) { b[5] = v; b[6] = 0; } }))));
-    if (a[5]) { const [io, iv] = lsItems(a[5]); g.append(F('Switch', sel(io, iv, a[6], v => set(b => { b[6] = v; }))),
-      F('Invert switch', h('input', { type: 'checkbox', checked: !!(a[7] & 1), onchange: e => set(b => { b[7] = (b[7] & 2) | (e.target.checked ? 1 : 0); }) }))); }
-  }
-  card.append(g);
-  return card;
+function paneLogic() {
+  if (!has('ls.0')) return emptyMsg();
+  const root = h('div', null, h('p', { class: 'note' }, 'A logic switch is on while its condition holds. Telemetry values use the sensor’s unit ×10 for one decimal (105 = 10.5 V); inputs, sticks, channels and trims count in %; delay and duration are in 0.1 s.'));
+  for (let i = 0; i < NLS; i++) root.append(lsCard(i));
+  return root;
 }
+
+// ── Special functions, timers, telemetry alarms ──
+const pctOf = raw => Math.round(raw / 327.67), rawOf = p => Math.round(p * 327.67);
 function paneSF() {
   if (!has('sf.0')) return emptyMsg();
   const root = h('div');
@@ -1019,13 +1336,8 @@ function paneSF() {
               FR('Announce each minute', ctl(k, 3, { t: 'chk' }))] : null)));
   }
   root.append(tg);
-  // logikai kapcsolók: feltételek, amelyek kapcsolóként használhatók (SF-trigger, hang-trigger, csatornaforrás)
-  if (has('ls.0')) {
-    root.append(h('h3', { style: 'margin-top:18px' }, 'Logic switches'),
-      h('div', { class: 'note' }, 'A logic switch is on while its condition holds. Pick it as “Logic switch” in a function trigger, a sound trigger or a channel source. Telemetry values use the sensor’s unit ×10 for one decimal (105 = 10.5 V); delay and duration are in 0.1 s.'));
-    for (let i = 0; i < NLS; i++) root.append(lsCard(i));
-  }
   root.append(h('h3', { style: 'margin-top:18px' }, 'Special functions'));
+  const thr = (k, f) => F(`Threshold (${pctOf(f[3])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(f[3]), oninput: e => { put(k, 3, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } }));
   for (let i = 0; i < NSF; i++) {
     const k = `sf.${i}`, f = L(k);
     const card = h('div', { class: 'card' }, h('h3', null, 'Row ' + (i + 1),
@@ -1035,34 +1347,30 @@ function paneSF() {
       const g = h('div', { class: 'grid', style: 'margin-top:8px' });
       g.append(F('Trigger source', ctl(k, 1, { t: 'sel', opts: TRIG_TYPES, vals: TRIG_VALS, none: 0, re: true })));
       if (f[1] === 4) g.append(F('Virtual button', ctl(k, 2, { t: 'sel', opts: VIRTS, vals: range(NVIRT) })));
-      if (f[1] === 7) g.append(F('Panel pin', ctl(k, 2, { t: 'sel', opts: PINS(), vals: range(NPIN) })));
+      if (f[1] === 7) g.append(F('Panel pin', ctl(k, 2, { t: 'sel', opts: range(NPIN).map(n => opName(7, n)), vals: range(NPIN) })));
       if (f[1] === 8) g.append(F('Logic switch', ctl(k, 2, { t: 'sel', opts: LSN, vals: range(NLS) })));
-      if (f[1] === 6) g.append(F('Panel pot', ctl(k, 2, { t: 'sel', opts: POTS(), vals: range(NSLOT) })),
-        F(`Threshold (${pctOf(f[3])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(f[3]), oninput: e => { put(k, 3, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
-        F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
-      if (f[1] === 1) g.append(F('Axis', ctl(k, 2, { t: 'sel', opts: AXES, vals: range(NAX) })),
-        F(`Threshold (${pctOf(f[3])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(f[3]), oninput: e => { put(k, 3, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
-        F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
-      else if (f[1] === 2) g.append(F('Button', ctl(k, 2, { t: 'sel', opts: BTNS, vals: range(32) })));
-      else if (f[1] === 3) g.append(F('Channel', ctl(k, 2, { t: 'sel', opts: CHS, vals: range(NCH) })),
-        F(`Threshold (${pctOf(f[3])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(f[3]), oninput: e => { put(k, 3, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
-        F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
+      if (f[1] === 6) g.append(F('Panel pot', ctl(k, 2, { t: 'sel', opts: range(NSLOT).map(n => opName(6, n)), vals: range(NSLOT) })), thr(k, f), F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
+      if (f[1] === 1) g.append(F('Axis', ctl(k, 2, { t: 'sel', opts: range(NAX).map(n => opName(1, n)), vals: range(NAX) })), thr(k, f), F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
+      else if (f[1] === 2) g.append(F('Button', ctl(k, 2, { t: 'sel', opts: range(32).map(n => opName(2, n)), vals: range(32) })));
+      else if (f[1] === 3) g.append(F('Channel', ctl(k, 2, { t: 'sel', opts: range(NCH).map(n => opName(3, n)), vals: range(NCH) })), thr(k, f), F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
       if (f[1]) g.append(F('Fires while the trigger is', ctl(k, 5, { t: 'sel', opts: ['Inactive', 'Active'] })));
       const t = f[0];
-      if (t === 1) g.append(F('Override channel', ctl(k, 6, { t: 'sel', opts: CHS, vals: range(NCH) })), F('Forced value %', ctl(k, 7, { t: 'num', min: -100, max: 100 })));
-      if (t === 9) {
-        g.append(F('Switches channel', ctl(k, 6, { t: 'sel', opts: ['All channels', ...CHS], vals: [DR_ALL, ...range(NCH)] })));
-        const tgt = f[6], on = n => has(`ch.${n}.dr`) && L(`ch.${n}.dr`)[0];
-        const ok = tgt === DR_ALL ? range(NCH).some(on) : on(tgt);
-        g.append(h('div', { class: 'note', style: ok ? '' : 'color:var(--warn,#c80)' }, ok
-          ? 'While active, the channel(s) use their rate 2 (Channels › Dual rate).'
-          : 'Switch on “Dual rate” on the channel(s) first (Channels › Dual rate); channels without it are not affected.'));
-      }
+      if (t === 1) g.append(F('Override channel', ctl(k, 6, { t: 'sel', opts: range(NCH).map(n => opName(3, n)), vals: range(NCH) })), F('Forced value %', ctl(k, 7, { t: 'num', min: -100, max: 100 })));
       if (t === 2) g.append(F('Sound', trackCtl(k, 8)));
-      if (t === 10) {                     // Say value: a szenzor az override_ch helyén, az ismétlés a timer_set_s helyén
+      if (t === SF_SAY) {                 // Say value: a szenzor az override_ch helyén, az ismétlés a timer_set_s helyén
         if (!(TELEM[f[6]] && TELEM[f[6]].num) || f[10] > 600) { const b = f.slice(); if (!(TELEM[b[6]] && TELEM[b[6]].num)) b[6] = 1; if (b[10] > 600) b[10] = 0; S.cur[k] = b.join(','); markDirty(); f.splice(0, f.length, ...b); }
         const ns = TELEM.map((x, id) => ({ ...x, id })).filter(x => x.num);
         g.append(F('Say sensor', ctl(k, 6, { t: 'sel', opts: ns.map(x => x.name), vals: ns.map(x => x.id) })), F('Repeat every (s, 0 = once)', ctl(k, 10, { t: 'num', min: 0, max: 600 })));
+      }
+      if (t === SF_ADJGV) {               // Adjust GV: GV az override_ch, mód a timer_idx, érték a sound_track, forrás a vol_min / vol_max
+        if (f[6] > NGV - 1 || f[9] > 2 || f[9] === 1 && !opOk(SRC_GVADJ, f[11], f[12])) {
+          const b = f.slice(); b[6] = Math.min(b[6], NGV - 1); if (b[9] > 2) b[9] = 0; if (b[9] === 1 && !opOk(SRC_GVADJ, b[11], b[12])) { b[11] = 12; b[12] = 0; }
+          S.cur[k] = b.join(','); markDirty(); f.splice(0, f.length, ...b);
+        }
+        g.append(F('Global variable', ctl(k, 6, { t: 'sel', opts: range(NGV).map(n => opName(14, n)), vals: range(NGV) })),
+          F('How', sel(['Set to a value', 'Follow a source', 'Step by a value (each time)'], [0, 1, 2], f[9], v => { const b = L(k); b[9] = v; if (v === 1 && !opOk(SRC_GVADJ, b[11], b[12])) { b[11] = 12; b[12] = 0; } S.cur[k] = b.join(','); markDirty(); renderPane(); })));
+        if (f[9] === 1) g.append(F('Source', srcSelect(SRC_GVADJ, f[11], f[12], (st, si) => { const b = L(k); b[11] = st; b[12] = si; S.cur[k] = b.join(','); markDirty(); renderPane(); })));
+        else g.append(F(f[9] === 2 ? 'Step' : 'Value', ctl(k, 8, { t: 'num', min: -1024, max: 1024 })));
       }
       if (t >= 3 && t <= 6 || t === 8) g.append(F('Timer', ctl(k, 9, { t: 'sel', opts: range(NTM).map(n => 'Timer ' + (n + 1)), vals: range(NTM) })));
       if (t === 3) g.append(F('Set to (seconds)', ctl(k, 10, { t: 'num', min: 0, max: 5999 })));
@@ -1071,7 +1379,7 @@ function paneSF() {
     }
     root.append(card);
   }
-  // telemetria-riasztások (profilonként; a rádió értékeli ki)
+  // telemetria-riasztások (modellenként; a rádió értékeli ki)
   if (has('ta.0')) {
     root.append(h('h3', { style: 'margin-top:18px' }, 'Telemetry alarms'),
       h('div', { class: 'note' }, 'Sounds when the sensor stays past the threshold for 1 s, then every 15 s. Sound 0 = alert beep.'));
@@ -1096,20 +1404,12 @@ function paneSF() {
 
 function paneModel() {
   if (!has('mid')) return emptyMsg();
-  const tso = +L('tso')[0];
-  const g = h('div', { class: 'grid' });
-  for (let i = 0; i < NCH; i++) g.append(FR(`CH${i + 1} trim sounds`, h('input', { type: 'checkbox', checked: !(tso & (1 << i)), onchange: e => {
-    const cur = +L('tso')[0]; S.cur.tso = String(e.target.checked ? cur & ~(1 << i) : cur | (1 << i)); markDirty(); } })));
   return h('div', null,
     h('div', { class: 'card' }, h('h3', null, 'ELRS Model ID'), F('Model ID (0 = not set)', ctl('mid', 0, { t: 'num', min: 0, max: 255 })),
       h('p', { class: 'note' }, 'Sent to the ELRS module whenever it connects. Used for Model Match.')),
-    has('pout') ? h('div', { class: 'card' }, h('h3', null, 'Output of this profile'),
+    has('pout') ? h('div', { class: 'card' }, h('h3', null, 'Output of this model'),
       F('Output', ctl('pout', 0, { t: 'sel', opts: ['Device default', 'CRSF (ELRS module)', 'PPM (trainer port)', 'USB joystick (to a PC)'] })),
-      h('p', { class: 'note' }, 'Loading a profile whose output differs from the running one restarts the board with that output; a profile with the same output loads without a restart. Profiles are never loaded automatically (not even when a controller is plugged in).')) : null,
-    has('pio') ? h('div', { class: 'card' }, h('h3', null, 'Panel buttons and pots'),
-      FR('Use the buttons and pots wired to the panel’s JP1 pins in this model', ctl('pio', 0, { t: 'chk' })),
-      h('p', { class: 'note' }, 'What each pin does is set under Device › Panel I/O. Off: channels that use a panel pin stay at their resting value.')) : null,
-    h('div', { class: 'card' }, h('h3', null, 'Trim max / min / centre announcements'), g));
+      h('p', { class: 'note' }, 'Loading a model whose output differs from the running one restarts the board with that output; a model with the same output loads without a restart.')) : null);
 }
 
 function paneSound() {
@@ -1241,14 +1541,14 @@ function setTab(t) {
   S.tab = t; renderAll();
 }
 function ctxBar() {
-  const c = S.ctx;
-  let label = 'No settings loaded yet', cls = '';
-  if (c.kind === 'live') label = 'Editing: live settings running on the board';
-  if (c.kind === 'profile') label = `Editing profile: ${c.name}`;
+  const c = S.ctx, A = S.lib.active, ar = A && radioById(A.r), am = ar && ar.models.find(m => m.id === A.m);
+  let label = 'No settings loaded yet';
+  if (c.kind === 'live') label = 'Editing what the board runs now' + (ar ? `: ${ar.name} › ${am ? am.name : 'model not saved'}` : ' (not saved in the library)');
+  if (c.kind === 'stored') label = `Editing the saved ${c.rname} › ${c.mname}`;
   if (c.kind === 'file') label = `Editing a copy from a backup file: ${c.name} (not on the board)`;
   const bar = h('div', { class: 'ctxbar' }, h('span', { class: 't' }, label), h('span', { class: 'dirty', id: 'dirty' }), h('span', { class: 'spacer' }));
-  if (c.kind === 'live' && S.active) bar.append(h('label', { class: 'f row', title: 'Also write the live values into the active profile' }, h('input', { type: 'checkbox', id: 'chkActive', checked: true }), h('span', null, 'Also save into the active profile')));
-  if (c.kind !== 'none') bar.append(h('button', { class: 'btn', disabled: !connected(), onclick: () => newProfileDialog('editor') }, 'Save as new profile…'));
+  if (c.kind === 'live' && A && A.r) bar.append(h('label', { class: 'f row', title: 'Also save the live values into the active radio and model on the SD card' }, h('input', { type: 'checkbox', id: 'chkActive', checked: true }), h('span', null, 'Also save into the active radio and model')));
+  if (c.kind !== 'none' && has('mid')) bar.append(h('button', { class: 'btn', disabled: !connected() || !S.lib.radios.length, onclick: () => newModelDialog(radioById(c.kind === 'stored' ? c.r : A && A.r) || S.lib.radios[0], 'editor') }, 'Save as new model…'));
   bar.append(h('button', { class: 'btn pri', id: 'bWrite', onclick: writeChanges }, 'Write to board'));
   return bar;
 }
@@ -1276,7 +1576,7 @@ $('#bConnect').onclick = async () => {
   const st = $('#status'); st.className = 'pill wait'; st.lastChild.textContent = 'Connecting…';
   try {
     await link.open();
-    await readLive(); await refreshProfiles();
+    await readLive(); await refreshLib();
     toast('Connected');
   } catch (e) {
     log('er', e.message); toast(e.message.length > 120 ? 'Could not connect – see the log' : e.message);
@@ -1327,7 +1627,7 @@ async function connectWifi(hv, kv) {
   const st = $('#status'); st.className = 'pill wait'; st.lastChild.textContent = 'Connecting…';
   try {
     await link.openWs(hv, kv);
-    await readLive(); await refreshProfiles();
+    await readLive(); await refreshLib();
     toast('Connected over Wi-Fi');
   } catch (e) {
     log('er', e.message); toast(e.message.length > 120 ? 'Could not connect – see the log' : e.message);

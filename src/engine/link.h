@@ -68,7 +68,8 @@ public:
     bool panelAlive() const { return _alive; }
     uint16_t virtMask() const { return _virt; }    // a kijelző virtuális gombjai (bit i = Virt i+1, 16 db)
     int16_t virtAxis(uint8_t i) const { return i < MAX_VIRT_AXES ? _vax[i] : 0; }   // a kijelző virtuális tengelyei (-32767..32767)
-    void    notifyChannel(uint8_t i) { if (i < 16) _post_ch |= (uint16_t)(1u << i); }   // a motor módosította (pl. trim-gomb): a panel értesítése
+    void    notifyTrims() { _post_ch |= 1u; }                                        // a motor módosította a trimeket (trim-gomb): a panel értesítése
+    void    notifyGVar(uint8_t i) { if (i < GVAR_MAX) _post_ch |= (uint16_t)(2u << i); }   // egy globális változó (Adjust GV)
     uint32_t rxFrames() const { return _rx_frames; }
     uint32_t rxBad()    const { return _parser.bad(); }
     uint32_t txDropped() const { return _tx_drop; }
@@ -138,14 +139,15 @@ private:
     uint8_t cfgGet(const LinkFrame& f);
     uint8_t cfgSet(const LinkFrame& f);
     uint8_t cfgCommit(const LinkFrame& f);
-    uint8_t profList();
+    uint8_t profList(const LinkFrame& f);
+    void    sendLibPage();
+    WireLibReq _lib_req = {}; bool _lib_pending = false;
     uint8_t profCmd(const LinkFrame& f);
     uint8_t command(const LinkFrame& f);
     uint8_t elrsReq(const LinkFrame& f);
     uint8_t elrsWrite(const LinkFrame& f);
     void sendCfg(uint8_t sec, uint8_t idx, uint8_t seq);
     uint8_t setGlobal(const WireGlobal& w);
-    uint8_t setChannel(uint8_t idx, const WireChannel& w);
     uint8_t setCal(uint8_t idx, const WireCal& w);
     uint8_t setSf(uint8_t idx, const WireSF& w);
     uint8_t setTimer(uint8_t idx, const WireTimer& w);

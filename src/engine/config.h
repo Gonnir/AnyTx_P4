@@ -2,7 +2,8 @@
 #include <string.h>
 #include <Arduino.h>
 #include "logic.h"     // LS_MAX, WireLogic (shared/logic.h; a telem.h-t is behúzza)
-#include "mixes.h"     // MIXL_MAX, WireMixLine (szabad keverősorok)
+#include "mixes.h"     // MIXL_MAX, WireMixLine (keverősorok)
+#include "model_def.h" // az EdgeTX-ét követő modell: bemenet-sorok, keverők, kimenetek, görbék, trimek, GV-k
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  AnyTx – global configuration
@@ -170,19 +171,8 @@ static inline const char* inputSourceName(InputSource s) {
     }
 }
 
-// ─── CHANNEL MIXER ───────────────────────────────────────────────────────────
-//
-//  Each output channel starts at a resting position (base) and every mix slot
-//  adds to it:
-//
-//    AXIS   slot: contribution = axis_value * weight/100
-//                 a negative weight reverses that axis's influence
-//    BUTTON slot: contribution = (target - base) * weight/100  while active
-//
-//  So "rests at centre, one button drives it low, another drives it high" is
-//  base = MID with two button slots targeting LOW and HIGH.  Two axes feeding
-//  one channel is simply two AXIS slots, each reversible on its own.
-//
+// ─── FORRÁSOK ─────────────────────────────────────────────────────────────────
+// A bemenetek, keverősorok, speciális funkciók és hang-triggerek forrásai (a model_def.h LsOp számozásával egyezik).
 // CHANNEL is only ever used as a Special Function trigger (a channel's output
 // value, trig_index = 0-based channel, trig_threshold = percent -100..100).
 // VIRT: a kijelző virtuális gombjai (Virt1..Virt8), keverő-forrásként, trim-gombként és triggerként. Hozzáfűzve.
@@ -221,36 +211,7 @@ struct AdsPinCfg : PanelPinCfg { AdsPinCfg() { min = 200; center = 13200; max = 
 static inline void panelDefaultCal(PanelPinCfg& p, uint8_t slot) {
     if (panelSlotIsAds(slot)) { p.min = 200; p.center = 13200; p.max = 26200; } else { p.min = 100; p.center = 2048; p.max = 3995; }
 }
-enum class ButtonMode : uint8_t { MOMENTARY = 0, STICKY = 1 };
-enum class MixTarget  : uint8_t { LO = 0, MID, HI };   // (LOW/HIGH az ESP32 Arduino-magban makró)
 
-#define MAX_MIX_SOURCES 3
-
-static inline const char* mixTargetName(MixTarget t) {
-    switch (t) { case MixTarget::LO: return "LOW";
-                 case MixTarget::MID: return "MID";
-                 default:             return "HIGH"; }
-}
-
-// Resting / target value in normalised axis units
-static inline int32_t mixTargetValue(MixTarget t) {
-    switch (t) { case MixTarget::LO: return -32768;
-                 case MixTarget::MID: return 0;
-                 default:             return  32767; }
-}
-
-struct MixSource {
-    SourceType type     = SourceType::NONE;
-    uint8_t    index    = 0;                    // axis or button number
-    int8_t     weight   = 100;                  // -100..+100 (sign = reverse)
-    MixTarget  target   = MixTarget::HI;      // buttons: where it pushes
-    ButtonMode btn_mode = ButtonMode::MOMENTARY;
-};
-
-// What a channel does when the input link is lost
-#define TRIM_BTN_NONE 0xFF
-#define TRIM_BTN_VIRT0 0x40     // trim_up / trim_dn 0x40..0x4F: virtuális gomb (Virt1..16)
-#define TRIM_BTN_PANEL0 0x50    // trim_up / trim_dn 0x50..0x56: a panelre kötött gomb (PANEL_IO_GPIO[] sorrendben)
 static inline bool trimCodeValid(uint8_t b) {
     return b == TRIM_BTN_NONE || b < 32 || (b >= TRIM_BTN_VIRT0 && b < TRIM_BTN_VIRT0 + MAX_VIRT_BUTTONS) ||
            (b >= TRIM_BTN_PANEL0 && b < TRIM_BTN_PANEL0 + PANEL_IO_PINS);
@@ -260,19 +221,6 @@ static inline bool panelSrcIndexOk(SourceType t, uint8_t index) {
     if (t == SourceType::PAXIS) return index < PANEL_SLOTS;
     if (t == SourceType::PBTN)  return index < PANEL_IO_PINS;
     return true;
-}
-// Keverő-forrás érvényes-e (a CHANNEL csak SF-trigger lehet)
-static inline bool mixSourceValid(uint8_t type, uint8_t index) {
-    switch (type) {
-        case 0: return true;
-        case 1: case 2: return index < 32;
-        case 4: return index < MAX_VIRT_BUTTONS;
-        case 5: return index < MAX_VIRT_AXES;
-        case 6: return index < PANEL_SLOTS;
-        case 7: return index < PANEL_IO_PINS;
-        case 8: return index < LS_MAX;          // logikai kapcsoló: be = a cél-érték, mint egy gomb
-        default: return false;
-    }
 }
 
 enum class FailsafeMode : uint8_t {
@@ -296,77 +244,6 @@ enum class LinkLossAction : uint8_t { CHANNELS = 0, CUT_TX };
 
 static inline const char* linkLossName(LinkLossAction a) {
     return (a == LinkLossAction::CHANNELS) ? "Channels" : "Cut TX";
-}
-
-struct ChannelConfig {
-    MixTarget    base    = MixTarget::MID;      // value with nothing active
-    MixSource    src[MAX_MIX_SOURCES];
-
-    // Applied after mixing, in this order: expo shapes the curve, then weight
-    // scales the travel.
-    int8_t       expo    = 0;                   // -100..+100
-                                                //  >0 softer around centre
-                                                //  <0 sharper around centre
-
-    // Optional 5-point curve, used instead of expo when enabled. Points sit at
-    // input -100 / -50 / 0 / +50 / +100 percent and the output is linearly
-    // interpolated between them, so any shape can be drawn by hand.
-    bool         curve_on = false;
-    int8_t       curve[5] = { -100, -50, 0, 50, 100 };   // linear by default
-    int8_t       weight  = 100;                 // -125..+125 output scale,
-                                                // negative reverses the channel
-    int8_t       trim    = 0;                   // -100..+100, shifts the centre
-                                                // by that % of full travel.
-                                                // Applied after weight so the
-                                                // offset is absolute.
-
-    FailsafeMode fs_mode  = FailsafeMode::HOLD;
-    int8_t       fs_value = 0;                  // percent, -100 = low, 0 = mid
-
-    // Trim buttons: nudge this channel's trim by trim_step on each press, the
-    // way the trim rockers on a normal transmitter do. 0xFF means unassigned.
-    // Appended here deliberately - see the persistence note below.
-    uint8_t      trim_up   = TRIM_BTN_NONE;
-    uint8_t      trim_dn   = TRIM_BTN_NONE;
-    uint8_t      trim_step = 1;                 // percent per press, 1..25
-};
-
-// ─── DUAL RATE ───────────────────────────────────────────────────────────────
-// A channel's second rate set: travel (weight), expo and an optional 5-point curve, used instead of the
-// normal ones while a Dual rate special function aimed at the channel is active. "on" = the channel takes part;
-// a channel with it off ignores the switch. Kept as a separate array appended to AppConfig / DeviceProfile:
-// growing ChannelConfig would move every later channel in files saved by older firmware.
-struct ChannelRate2 {
-    bool   on       = false;
-    int8_t weight   = 100;                      // -125..+125, like ChannelConfig::weight
-    int8_t expo     = 0;                        // -100..+100
-    bool   curve_on = false;
-    int8_t curve[5] = { -100, -50, 0, 50, 100 };
-};
-
-#include "telem.h"
-// ─── SERVO OUTPUT (limits, subtrim, slow) ────────────────────────────────────
-// Applied at the very end of a channel, after weight and trim: subtrim moves the centre, min/max
-// clip the travel (so a servo cannot be driven into its end stop, whatever the mix does), slow
-// limits how fast the output may move (landing gear, flaps). A separate parallel array like
-// ChannelRate2 - see the ONLY EVER APPEND rule below. Defaults = no change (the output was
-// already clipped to +-100 %).
-struct ChannelOut {
-    int8_t   min     = -100;        // -100..0 %, lower end of the travel
-    int8_t   max     = 100;         // 0..100 %, upper end
-    int16_t  subtrim = 0;           // -500..500, tenths of a percent (centre shift)
-    uint8_t  slow_up = 0;           // 0..100, tenths of a second for the full travel upwards (0 = instant)
-    uint8_t  slow_dn = 0;           // the same downwards
-};
-// Values from a file may be out of range: clamp them (the link and the companion validate on input).
-static inline void sanitizeChOut(ChannelOut* o, size_t n) {
-    for (size_t i = 0; i < n; i++) {
-        ChannelOut& c = o[i];
-        if (c.min < -100) c.min = -100; if (c.min > 0) c.min = 0;
-        if (c.max > 100) c.max = 100;   if (c.max < 0) c.max = 0;
-        if (c.subtrim < -500) c.subtrim = -500; if (c.subtrim > 500) c.subtrim = 500;
-        if (c.slow_up > 100) c.slow_up = 100; if (c.slow_dn > 100) c.slow_dn = 100;
-    }
 }
 
 // ─── AXIS CALIBRATION ────────────────────────────────────────────────────────
@@ -512,10 +389,10 @@ enum class SFType : uint8_t {
     VOLUME,             // continuously ties voice volume to an axis position
     TIMER_RUN,          // level-based: the timer runs while the condition holds,
                          // stops when it doesn't (appended - values are persisted)
-    DUAL_RATE,          // level-based: while the condition holds, the target channel(s) use their
-                         // second rate set (ChannelRate2). override_ch = channel, SF_DR_ALL = every channel
     SAY_VALUE,          // a telemetria-szenzor értékét felolvassa (EdgeTX-hangcsomag): override_ch = szenzor (TS_*),
                          // timer_set_s = ismétlés másodpercben, amíg a feltétel áll (0 = egyszer, az élre)
+    ADJUST_GV,          // EdgeTX "Adjust GV": override_ch = GV (0..8), timer_idx = mód (0 érték, 1 forrásból, 2 léptetés),
+                         // sound_track = az érték / a lépés (int16), vol_min / vol_max = a forrás (LsOp típus, index)
     _COUNT
 };
 
@@ -529,15 +406,14 @@ static inline const char* sfTypeName(SFType t) {
         case SFType::TIMER_RESET:      return "Reset Timer";
         case SFType::VOLUME:           return "Volume";
         case SFType::TIMER_RUN:        return "Run Timer";
-        case SFType::DUAL_RATE:        return "Dual rate";
         case SFType::SAY_VALUE:        return "Say value";
+        case SFType::ADJUST_GV:        return "Adjust GV";
         default:                       return "(pick one)";
     }
 }
 
 #define MAX_SPECIAL_FUNCS 12
 
-#define SF_DR_ALL 16   // DUAL_RATE: override_ch value for "all channels"
 struct SpecialFunction {
     SFType     type          = SFType::NONE;   // NONE = empty slot
 
@@ -556,19 +432,50 @@ struct SpecialFunction {
     uint8_t    vol_max       = 30;    // VOLUME: volume at the trigger axis's maximum, 0..30
 };
 
+// ─── A MODELL ─────────────────────────────────────────────────────────────────
+// Minden, ami a modellel (profillal) együtt mentődik és töltődik: a három réteg (model_def.h), a betanított
+// vezérlők, a kalibráció, a speciális funkciók, időzítők, telemetria-riasztások és logikai kapcsolók.
+// Az aktív modell az AppConfig.md; a profilfájl (DeviceProfile) ugyanezt tárolja a VID/PID kulcs mellett.
+// A rádió (input-profil): a hardver. Egy USB-eszközhöz köthető (VID/PID); alatta tetszőleges számú modell.
+struct RadioData {
+    WireControl     ctl[CTL_MAX];                 // a betanított vezérlők neve
+    WireTrimBtns    tbtn;                         // a T1..T8 trimek gombjai
+    AxisCal         cal[MAX_INPUT_AXES];          // a tengelyek kalibrációja
+    bool            panel_io_on = false;          // a panelre kötött gombok / tengelyek használata
+    RadioData() { for (auto& c : ctl) c = WireControl{}; tbtn = trimbtns_default(); }
+};
+struct ModelData {
+    WireName        in_name[NUM_INPUTS];          // a bemenetek neve
+    WireExpo        expo[EXPO_MAX];               // a bemenetek sorai (EdgeTX Inputs)
+    WireMixLine     mixl[MIXL_MAX];               // a keverősorok (EdgeTX Mixes)
+    WireOutput      out[NUM_OUTPUTS];             // a kimenetek (EdgeTX Outputs)
+    WireCurve       curve[CURVE_MAX];             // CV1..CV16
+    WireTrims       trims;                        // T1..T8
+    WireGVar        gv[GVAR_MAX];                 // GV1..GV9
+    uint8_t         model_id = 0;                 // ELRS Model Match (0 = ki)
+    SpecialFunction sf[MAX_SPECIAL_FUNCS];
+    TimerDef        timers[MAX_TIMERS];
+    bool            timer_minute_call[MAX_TIMERS] = { true, true, true, true };
+    uint16_t        trim_sound_off = 0;           // bit i = a T(i+1) trim nem szól a végeken / középen
+    uint8_t         profile_out = 0;              // 0 = a készülék alapja (out_mode), 1 CRSF, 2 PPM, 3 USB joystick
+    WireTAlarm      talarm[TELEM_MAX_ALARMS] = {};
+    WireLogic       ls[LS_MAX] = {};
+    ModelData() {
+        for (auto& n : in_name) n = WireName{};
+        for (auto& e : expo) e = WireExpo{};
+        for (auto& x : mixl) x = WireMixLine{};
+        for (auto& o : out) o = output_default();
+        for (auto& c : curve) c = curve_default();
+        trims = WireTrims{}; trims.step = 1;
+        for (auto& g : gv) g = gvar_default();
+    }
+};
+
 // ─── PERSISTED CONFIG ────────────────────────────────────────────────────────
-// ─── PERSISTENCE ─────────────────────────────────────────────────────────────
-//  Settings live in /settings.bin on the flash filesystem and survive a
-//  firmware update. Loading is size-tolerant (see storage.h), so:
-//
-//      ONLY EVER APPEND FIELDS to AppConfig, ChannelConfig and DeviceProfile.
-//      Never reorder, remove, or change the type of an existing field.
-//
-//  Follow that and the magic below never needs to change again - which is the
-//  whole point, because bumping it wipes every saved setting and profile.
-//  CONFIG_VERSION is informational only; it is not checked when loading.
-#define CONFIG_MAGIC   0xC0FFEE70
-#define CONFIG_VERSION 27   // +1: grew SoundConfig.event_track[] from 10 to
+//  Settings live in /settings.bin on the flash filesystem (size-tolerant load, see storage.h). The three-layer
+//  model (2026-12) changed the layout: the magic was bumped, so older files are ignored and defaults load.
+#define CONFIG_MAGIC   0xC0FFEE80
+#define CONFIG_VERSION 28   // +1: grew SoundConfig.event_track[] from 10 to
                              // 13 entries (added Minute/Minutes/Timer over,
                              // now editable from Sound Setup > Events instead
                              // of being hardcoded track numbers) - like v25's
@@ -591,7 +498,8 @@ struct AppConfig {
     uint32_t      magic;
     uint8_t       version;
     DeviceMode    mode;
-    ChannelConfig channels[CRSF_NUM_CHANNELS];
+    RadioData     rd;                // az aktív rádió (input-profil): vezérlők, kalibráció
+    ModelData     md;                // az aktív modell
     ELRSConfig    elrs;
 
     // ── CRSF line settings ──────────────────────────────────────────────────
@@ -623,7 +531,6 @@ struct AppConfig {
     uint8_t hid_port = 0;
 
     // ── Per-axis calibration ────────────────────────────────────────────────
-    AxisCal cal[MAX_INPUT_AXES];
 
     // ── Startup throttle safety ─────────────────────────────────────────────
     // Refuse to output anything but minimum on the throttle channel until it
@@ -647,12 +554,9 @@ struct AppConfig {
 
     SoundConfig sound;
 
-    SpecialFunction sf[MAX_SPECIAL_FUNCS];
-    TimerDef        timers[MAX_TIMERS];
 
     // ELRS Model ID - see the "MODEL MATCH" note near DeviceProfile below.
     // 0 means "not set" (matches ELRS's own default/disabled state).
-    uint8_t model_id = 0;
 
     InactivityConfig inactivity;
 
@@ -668,43 +572,24 @@ struct AppConfig {
     // played unconditionally before this became switchable. NOTE: this
     // initializer has one `true` per MAX_TIMERS slot (currently 4) - add or
     // remove entries if MAX_TIMERS above ever changes.
-    bool timer_minute_call[MAX_TIMERS] = { true, true, true, true };
 
     // The profile that was active when settings were last written, so it can
     // be loaded again after a power cycle (see AnyTx.ino setup()). Appended.
-    bool     last_profile_valid = false;
-    uint16_t last_profile_vid   = 0;
-    uint16_t last_profile_pid   = 0;
+    uint16_t last_radio = 0;           // a legutóbb használt rádió és modell a könyvtárban (0 = nincs)
+    uint16_t last_model = 0;
 
     // Bit i set = channel i's trim does NOT play its max/min/centre sound
     // (Channels > CHn > Trim > Sound). 0 = every channel plays them.
     // A bitmask rather than a field in ChannelConfig so the saved layout of
     // the 16-channel array doesn't move.
-    uint16_t trim_sound_off = 0;
 
     // A panel JP1 lábainak funkciója (a bekötés a lapé, ezért globális) és az, hogy az aktív profil
-    // használja-e őket (ez profilonként mentődik, lásd DeviceProfile.panel_io_on). Hozzáfűzve.
+    // használja-e őket (ez a rádióé, lásd RadioData.panel_io_on).
     PanelPinCfg pio[PANEL_IO_PINS];
-    bool        panel_io_on = false;
 
     // Az I2C-re kötött ADS1115 négy bemenete (a cím automatikusan: 0x48..0x4B közül az első). Hozzáfűzve.
     AdsPinCfg   ads[PANEL_ADS_CH];
 
-    // Az aktív profil kimenete: 0 = a készülék alapértéke (out_mode), 1 = CRSF, 2 = PPM, 3 = USB joystick.
-    // A ténylegesen futó kimenet effectiveOut(); ha eltér a futótól, a készülék elment és újraindul.
-    uint8_t     profile_out = 0;
-
-    // Dual rate: each channel's second rate set (see ChannelRate2). Appended; travels with the profile.
-    ChannelRate2 rate2[CRSF_NUM_CHANNELS];
-
-    // Servo output: limits, subtrim, slow. Appended: older files load with the defaults (no change).
-    ChannelOut chout[CRSF_NUM_CHANNELS];
-
-    // Telemetry alarms (shared/telem.h): a sensor below / above a threshold plays a sound or an alert beep.
-    // Appended: older files load with none.
-    WireTAlarm talarm[TELEM_MAX_ALARMS] = {};
-    WireLogic  ls[LS_MAX] = {};                   // appended: logikai kapcsolók (shared/logic.h), profilonként
-    WireMixLine mixl[MIXL_MAX] = {};              // appended: szabad keverősorok (shared/mixes.h), profilonként
 };
 // ── bool-mezők a fájlból ─────────────────────────────────────────────────────
 // A beállítás- és profilfájlok nyers bájtként (memcpy) töltődnek be. Ha egy bool helyén 0/1-től eltérő bájt áll
@@ -716,44 +601,93 @@ static inline bool normBool(bool& b) {
     if (r <= 1) return false;
     r = 0; memcpy(&b, &r, 1); return true;
 }
-static inline int normRate2Bools(ChannelRate2* r, size_t n) { int k = 0; for (size_t i = 0; i < n; i++) { k += normBool(r[i].on); k += normBool(r[i].curve_on); } return k; }
-static inline int normChannelBools(ChannelConfig* ch, size_t n) { int k = 0; for (size_t i = 0; i < n; i++) k += normBool(ch[i].curve_on); return k; }
 static inline int normSfBools(SpecialFunction* sf, size_t n) { int k = 0; for (size_t i = 0; i < n; i++) { k += normBool(sf[i].trig_rising); k += normBool(sf[i].fire_active); } return k; }
 static inline int normTimerBools(TimerDef* t, size_t n) { int k = 0; for (size_t i = 0; i < n; i++) k += normBool(t[i].enabled); return k; }
 static inline int normBoolArr(bool* b, size_t n) { int k = 0; for (size_t i = 0; i < n; i++) k += normBool(b[i]); return k; }
+// A modell bool-jai és rétegei: ami érvénytelen, alapértékre áll. Visszaadja, hány bool-t kellett javítani.
+static inline int normModelData(ModelData& m) {
+    int k = normSfBools(m.sf, MAX_SPECIAL_FUNCS) + normTimerBools(m.timers, MAX_TIMERS) + normBoolArr(m.timer_minute_call, MAX_TIMERS);
+    for (auto& n : m.in_name) if (!name_ok(n.name, IO_NAME)) n = WireName{};
+    for (auto& e : m.expo) if (!expo_valid(e) || e.src_type == LSO_NONE) e = WireExpo{};
+    for (auto& x : m.mixl) if (!mixl_valid(x) || x.src_type == LSO_NONE) x = WireMixLine{};
+    for (auto& c : m.curve) if (!curve_valid(c)) c = curve_default();
+    if (!trims_valid(m.trims)) { m.trims = WireTrims{}; m.trims.step = 1; }
+    for (auto& g : m.gv) if (!gvar_valid(g)) g = gvar_default();
+    for (auto& o : m.out) if (!output_valid(o)) o = output_default();
+    for (auto& a : m.talarm) if (!talarm_valid(a)) a = WireTAlarm{};
+    for (auto& l : m.ls) if (!ls_valid(l)) l = WireLogic{};
+    if (m.profile_out > 3) m.profile_out = 0;
+    return k;
+}
+static inline int normRadioData(RadioData& r) {
+    for (auto& c : r.ctl) if (!control_valid(c) || c.type == LSO_NONE) c = WireControl{};
+    if (!trimbtns_valid(r.tbtn)) r.tbtn = trimbtns_default();
+    for (auto& a : r.cal) if (a.deadband > 25) a.deadband = 0;
+    return normBool(r.panel_io_on);
+}
 // Az AppConfig minden bool-ja (a beágyazottak is). Visszaadja, hányat kellett javítani.
 static inline int normConfigBools(AppConfig& c) {
     int k = 0;
     k += normBool(c.ppm.invert); k += normBool(c.inactivity.enabled); k += normBool(c.sound.enabled);
     for (auto& t : c.sound.triggers) k += normBool(t.rising);
-    k += normChannelBools(c.channels, CRSF_NUM_CHANNELS); k += normSfBools(c.sf, MAX_SPECIAL_FUNCS); k += normTimerBools(c.timers, MAX_TIMERS);
+    k += normModelData(c.md); k += normRadioData(c.rd);
     k += normBool(c.crsf_invert); k += normBool(c.crsf_half_duplex); k += normBool(c.crsf_single_pin); k += normBool(c.crsf_auto_pol);
     k += normBool(c.thr_check); k += normBool(c.force_raw_hid); k += normBool(c.stall_recovery);
-    k += normBoolArr(c.timer_minute_call, MAX_TIMERS); k += normBool(c.last_profile_valid); k += normBool(c.panel_io_on);
     for (auto& p : c.pio) k += normBool(p.invert);
     for (auto& p : c.ads) k += normBool(p.invert);
-    k += normRate2Bools(c.rate2, CRSF_NUM_CHANNELS);
-    sanitizeChOut(c.chout, CRSF_NUM_CHANNELS);
-    for (auto& a : c.talarm) if (!talarm_valid(a)) a = WireTAlarm{};
-    for (auto& l : c.ls) if (!ls_valid(l)) l = WireLogic{};
-    for (auto& m : c.mixl) if (!mixl_valid(m)) m = WireMixLine{};
     return k;
 }
 
 static inline OutputMode effectiveOut(const AppConfig& c) {
-    return (c.profile_out >= 1 && c.profile_out <= 3) ? (OutputMode)(c.profile_out - 1) : c.out_mode;
+    return (c.md.profile_out >= 1 && c.md.profile_out <= 3) ? (OutputMode)(c.md.profile_out - 1) : c.out_mode;
 }
 // A panel egy "helyének" beállítása (0..6 JP1-láb, 7..10 ADS A0..A3)
 static inline PanelPinCfg&       panelSlotCfg(AppConfig& c, uint8_t s)       { return s < PANEL_IO_PINS ? c.pio[s] : c.ads[s - PANEL_IO_PINS]; }
 static inline const PanelPinCfg& panelSlotCfg(const AppConfig& c, uint8_t s) { return s < PANEL_IO_PINS ? c.pio[s] : c.ads[s - PANEL_IO_PINS]; }
+
+// A kezdő modell. Beépített rádiónál a panel potjai (ha be vannak állítva), különben a virtuális tengelyek adják
+// a négy botot. USB-kontrollernél négy bot (Ail, Ele fordítva, Thr, Rud) a CH1-4-re és az első gomb élesítő
+// kapcsolónak a CH5-re; a többi bemeneti módban 1:1 átvezetés (tengely i -> bemenet i -> CH i).
+static inline void modelDefaults(ModelData& md, const AppConfig& cfg, bool builtin) {
+    md = ModelData();
+    static const char* const NM[4] = { "Ail", "Ele", "Thr", "Rud" };
+    // EdgeTX-alap: I1..I4 a négy bot a saját trimjével (T1..T4), CH1..CH4 = I1..I4 (AETR)
+    auto stick = [&](uint8_t i, uint8_t t, uint8_t idx, bool inv) {
+        io_set_name(md.in_name[i].name, IO_NAME, NM[i]);
+        md.expo[i] = WireExpo{ i, t, idx, (int8_t)(inv ? -100 : 100), 0, { CURVE_EXPO, 0 }, 0, 0, 0, (uint8_t)(i + 1) };
+        md.mixl[i] = WireMixLine{ i, LSO_INPUT, i, 100, 0, { CURVE_DIFF, 0 }, 0, 0, 0, MLTPX_ADD, 0, 0, 0, 0 };
+        io_set_name(md.out[i].name, IO_NAME, NM[i]);
+    };
+    auto arm = [&](uint8_t t, uint8_t idx) {           // CH5: élesítés, váltó-gombbal
+        md.mixl[4] = WireMixLine{ 4, t, idx, 100, 0, { CURVE_DIFF, 0 }, 0, 0, MIXL_STICKY, MLTPX_ADD, 0, 0, 0, 0 };
+        io_set_name(md.out[4].name, IO_NAME, "Arm");
+    };
+    if (builtin) {                                       // a rádió saját potjai, különben a virtuális tengelyek
+        uint8_t k = 0;
+        for (uint8_t s = 0; s < PANEL_SLOTS && k < 4; s++) if (panelSlotCfg(cfg, s).func == PanelFunc::AXIS) { stick(k, LSO_PAXIS, s, false); k++; }
+        for (uint8_t v = 0; k < 4; v++, k++) stick(k, LSO_VAXIS, v, false);
+        uint8_t b = 0;
+        for (uint8_t s = 0; s < PANEL_IO_PINS; s++) if (cfg.pio[s].func == PanelFunc::BUTTON) { b = s + 1; break; }
+        if (b) arm(LSO_PBTN, (uint8_t)(b - 1)); else arm(LSO_VIRT, 0);
+    } else if (cfg.mode == DeviceMode::USB_INPUT) {      // gamepad: Ail = 0, Ele = 1 (fordítva), Thr = 3, Rud = 2; az első gomb élesít
+        const uint8_t ax[4] = { 0, 1, 3, 2 };
+        for (uint8_t i = 0; i < 4; i++) stick(i, LSO_AXIS, ax[i], i == 1);
+        arm(LSO_BUTTON, 0);
+    } else {                                             // SBUS / PPM / ELRS-vevő / UART: 1:1 átvezetés
+        for (uint8_t i = 0; i < NUM_INPUTS; i++) {
+            char n[IO_NAME + 1]; snprintf(n, sizeof n, "In%d", i + 1); io_set_name(md.in_name[i].name, IO_NAME, n);
+            md.expo[i] = WireExpo{ i, LSO_AXIS, i, 100, 0, { CURVE_EXPO, 0 }, 0, 0, 0, 0 };
+            md.mixl[i] = WireMixLine{ i, LSO_INPUT, i, 100, 0, { CURVE_DIFF, 0 }, 0, 0, 0, MLTPX_ADD, 0, 0, 0, 0 };
+        }
+    }
+}
 
 // ─── PER-DEVICE PROFILE ──────────────────────────────────────────────────────
 // Channel mixes are saved per USB device (keyed by VID/PID) in LittleFS, so
 // each controller keeps its own mapping and is restored automatically when
 // plugged back in.
 // Same append-only rule as above; this should not need bumping again either.
-#define PROFILE_MAGIC 0x50524F50u
-#define PROFILE_NAME_LEN 14
+#define PROFILE_NAME_LEN LIB_NAME
 
 // ─── MODEL MATCH ──────────────────────────────────────────────────────────────
 // ExpressLRS TX modules use a small Model ID (0-255, 0 = unset) both to pick
@@ -771,22 +705,23 @@ static inline const PanelPinCfg& panelSlotCfg(const AppConfig& c, uint8_t s) { r
 // (a module that reset comes back assuming Model ID 0 until told otherwise).
 // The "Model Match" enable/disable toggle itself is an ordinary parameter in
 // the module's own live tree - see Menu > ELRS Setup, not this project.
-struct DeviceProfile {
-    uint32_t      magic;
-    uint16_t      vid, pid;
-    char          name[PROFILE_NAME_LEN];
-    ChannelConfig channels[CRSF_NUM_CHANNELS];
-    AxisCal       cal[MAX_INPUT_AXES];    // calibration travels with the device
-    uint8_t       model_id = 0;
-    SpecialFunction sf[MAX_SPECIAL_FUNCS];  // appended: special functions travel with the profile
-    TimerDef        timers[MAX_TIMERS];     // appended: timers travel with the profile too
-    bool            timer_minute_call[MAX_TIMERS] = { true, true, true, true };
-    uint16_t        trim_sound_off = 0;     // appended: see AppConfig
-    bool            panel_io_on = false;    // appended: a panelre kötött gombok / tengelyek használata
-    uint8_t         out_sel = 0;            // appended: a profil kimenete (0 = készülék-alap, 1 CRSF, 2 PPM, 3 USB joystick)
-    ChannelRate2    rate2[CRSF_NUM_CHANNELS];   // appended: dual rate (second rate set per channel)
-    ChannelOut      chout[CRSF_NUM_CHANNELS];   // appended: servo limits, subtrim, slow
-    WireTAlarm      talarm[TELEM_MAX_ALARMS] = {};  // appended: telemetry alarms
-    WireLogic       ls[LS_MAX] = {};                // appended: logical switches
-    WireMixLine     mixl[MIXL_MAX] = {};            // appended: free mix lines
+// ─── A KÖNYVTÁR (SD-kártya, lásd library.h) ───────────────────────────────────
+//   /r/RRRR/radio.bin   RadioFile: a rádió (input-profil), RRRR = hexa azonosító
+//   /r/RRRR/MMMM.bin    ModelFile: a rádió egy modellje
+#define LIB_NAME   16                  // név (lezáróval együtt)
+#define RADIO_MAGIC 0x52414431u         // "RAD1"
+#define MODEL_MAGIC 0x4D4F4431u         // "MOD1"
+#define MANUAL_VID  0xFFF0              // a rádió nincs USB-eszközhöz kötve
+struct RadioFile {
+    uint32_t  magic;
+    uint16_t  vid, pid;                 // a kötött USB-eszköz (MANUAL_VID: kézi)
+    char      name[LIB_NAME];
+    uint16_t  last_model;               // a rádió legutóbb használt modellje
+    RadioData rd;
 };
+struct ModelFile {
+    uint32_t  magic;
+    char      name[LIB_NAME];
+    ModelData md;
+};
+

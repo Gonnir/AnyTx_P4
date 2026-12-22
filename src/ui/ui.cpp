@@ -3,7 +3,11 @@
 #include "fx.h"
 #include "widgets.h"
 #include "curve.h"
-#include "mixsrc.h"
+#include "srcpick.h"
+#include "inputs.h"
+#include "gvars.h"
+#include "controls.h"
+#include "textkb.h"
 #include "cal.h"
 #include "wizard.h"
 #include "timers.h"
@@ -50,18 +54,13 @@ static const char* const FS_OPTS[]    = { "Hold last", "Fixed value" };
 struct Chans { lv_obj_t *page; lv_obj_t *row[16], *bar[16], *val[16], *name[16], *hint[16]; };
 struct Edit  {
     lv_obj_t *page, *title, *bar, *val, *back, *list;
-    lv_obj_t *tLearn[2], *tClear[2], *tVirt[2], *capBtn, *clrBtn;
-    lv_obj_t *srcRow[3], *expoRow, *trimHint, *fsHint, *trimStepRow, *trimSndRow, *fsValRow, *trimOpen, *fsOpen;
-    lv_obj_t *svHint, *svOpen, *svMin, *svMax, *svSub, *svUp, *svDn;                    // szervó: végkitérés, subtrim, lassítás
-    lv_obj_t *rateHint, *rateOpen;                                                       // Rates almenü: súly, expo, görbe, dual rate
-    lv_obj_t *base, *srcHint[3], *weight, *expo, *trim, *trimStep, *trimZero, *trimUpHint, *trimDnHint, *trimSnd, *fsMode, *fsVal, *curveBtn, *curveHint;
-    lv_obj_t *drSw, *drHint, *drWRow, *drW, *drExpoRow, *drExpo, *drCurveRow, *drCurveBtn, *drCurveHint;   // dual rate (második rate-készlet)
+    lv_obj_t *mixHint, *mixBtn, *name, *rev, *min, *max, *sub, *curve, *fsMode, *fsVal, *fsValRow, *capBtn, *clrBtn;
     int ch = 0;
 };
 struct Sub { lv_obj_t *page = nullptr, *list = nullptr, *title = nullptr, *back = nullptr, *ret = nullptr; };   // almenü: saját oldal, vissza gombbal
 struct Sett {
     lv_obj_t *themeSel, *fx, *wifiRow, *wifiBtn, *wifiHint, *dispOpen, *dispHint, *batOpen, *batHint, *batNow, *batCells, *batWarn, *batCrit, *batCal, *bright, *dimMin, *dimLvl, *dimLvlRow, *logOpen, *logHint, *logMode, *logLs, *logLsRow, *logPer, *logNow, *findBtn, *findHint;
-    lv_obj_t *modelOpen, *modelSetHint, *sndHint;
+    lv_obj_t *modelOpen, *modelSetHint, *sndHint, *inBtn, *cvBtn, *gvBtn, *ctlBtn, *trimRow, *trimHint, *trimStep, *trimVal[TRIM_MAX], *trimLbl[TRIM_MAX], *trimSnd;
     lv_obj_t *safetyRow, *usbRow, *safetyHint, *safetyOpen, *usbOpen, *deviceOpen, *thrChRow, *inactMinRow, *volRow, *storeHint, *modelHint;
     lv_obj_t *page, *pageModel, *pageSys, *homeBtn, *pioBtn, *pioUse, *profOut, *mode, *outBtn, *modelId, *padPort, *rawHid, *diagBtn, *stall, *restartBtn, *safeBtn, *resetBtn, *loss, *grace, *thr, *thrCh, *inact, *inactMin, *calBtn, *wizBtn, *capBtn, *tmBtn, *sfBtn, *lsBtn, *mxBtn, *telBtn, *sndBtn, *profBtn, *elrsBtn;
 };
@@ -70,10 +69,10 @@ struct Shell {
     lv_obj_t *scr, *content, *tabbar, *tabBtn[TAB_COUNT], *tabInd[TAB_COUNT], *tabIcon[TAB_COUNT], *tabTxt[TAB_COUNT];
     lv_obj_t *pill, *pillDot, *pillTxt, *prof, *lqBars[4], *lqTxt, *saveBtn, *overlay, *ovTxt, *ovSub, *ovSpin, *batLbl = nullptr;
     bool batHave = false; uint32_t batMv = 0; uint8_t batLevel = 0, batShownLevel = 255; uint32_t batToastMs = 0; int batShownPct = -1; bool lqHidden = false;
-    int tab = TAB_HOME; bool inEdit = false, inCurve = false, inSrc = false, inCal = false, inTimers = false, inSf = false, inSound = false, inTelem = false, inLogic = false, inMixes = false, inFind = false, inProfiles = false, inElrs = false, inOutput = false, inDiag = false, inWireless = false, inWizard = false, inHomeCfg = false, inPio = false; uint32_t seenRev = 0xFFFFFFFF;
+    int tab = TAB_HOME; bool inEdit = false, inCal = false, inTimers = false, inSf = false, inSound = false, inTelem = false, inLogic = false, inMixes = false, inInputs = false, inCurves = false, inGvars = false, inControls = false, inFind = false, inProfiles = false, inElrs = false, inOutput = false, inDiag = false, inWireless = false, inWizard = false, inHomeCfg = false, inPio = false; uint32_t seenRev = 0xFFFFFFFF;
     int pillState = -1; bool saveShown = false;
     Chans chans; Edit edit; Sett sett;
-    Sub subRate, subTrim, subFs, subServo, subModel, subSafety, subUsb, subDevice, subDisplay, subBattery, subLog; Sub* subOpen = nullptr;
+    Sub subModel, subTrims, subSafety, subUsb, subDevice, subDisplay, subBattery, subLog; Sub* subOpen = nullptr;
     PanelPrefs* prefs = nullptr; void (*prefsChanged)() = nullptr;
     WifiCtl* wifi = nullptr; uint32_t wifiHintMs = 0; void (*restartFn)() = nullptr;
     char storage[64] = "";
@@ -87,7 +86,7 @@ static bool is_settings_tab(int t) { return t == TAB_MODEL || t == TAB_SYSTEM; }
 // Az oldalak és a widgetek: ui/home.cpp; a szerkesztő a Model > Home screen alatt (profilonként mentődik).
 static void open_homecfg();
 
-// ═══ CHANNELS ════════════════════════════════════════════════════════════════
+// ═══ CHANNELS (a kimenetek) ══════════════════════════════════════════════════
 static void row_click(lv_event_t* e) { open_channel((int)(intptr_t)lv_event_get_user_data(e)); }
 
 static constexpr int CH_ROW_H = 74, CH_ROW_PITCH = 82;
@@ -109,224 +108,136 @@ static void build_channels(lv_obj_t* parent) {
         lv_obj_add_event_cb(row, row_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }
 }
-static void refresh_channels() {                    // a források összefoglalója (konfiguráció-változáskor)
-    const Model& m = *g.m; char t[64];
+// A csatorna összefoglalója: a keverősorai forrásai ("I1 Ail + T5"), és ha nem alap, a kimenet beállításai
+static void channel_summary(int i, char* t, size_t n) {
+    const Model& m = *g.m; int k = 0, cnt = 0; t[0] = 0;
+    for (const auto& l : m.mixl) if (l.src_type != LSO_NONE && l.dest == i) {
+        char s[24]; src_name(l.src_type, l.src_idx, s, sizeof s);
+        if (cnt < 2) k += snprintf(t + k, n - k, "%s%s", cnt ? " + " : "", s);
+        cnt++; if (k >= (int)n - 1) break;
+    }
+    if (cnt > 2 && k < (int)n - 1) k += snprintf(t + k, n - k, " +%d", cnt - 2);
+    if (!cnt) snprintf(t, n, "No mix");
+    const WireOutput& o = m.out[i];
+    if ((o.flags & OUT_REVERSE) && (size_t)k < n - 6) k += snprintf(t + k, n - k, "  REV");
+}
+static void refresh_channels() {
+    char t[64], nm[16];
     for (int i = 0; i < 16; i++) {
-        const WireChannel& c = m.ch[i]; int n = 0; t[0] = 0;
-        for (int k = 0; k < LINK_MAX_MIX_SRC; k++) if (c.src[k].type != SRC_NONE) {
-            char s[24]; src_label(c.src[k], s, sizeof s); n += snprintf(t + n, sizeof t - n, "%s%s", n ? " + " : "", s);
-            if (n >= (int)sizeof t - 1) break;
-        }
-        if (!t[0]) snprintf(t, sizeof t, "No source");
-        if (c.dr_on) { size_t l = strlen(t); if (l > sizeof t - 8) l = sizeof t - 8; snprintf(t + l, sizeof t - l, "  -  DR"); }
-        if (int nm = mixl_count_to(*g.m, i)) { size_t l = strlen(t); if (l > sizeof t - 10) l = sizeof t - 10; snprintf(t + l, sizeof t - l, "  -  +%d mix", nm); }
-        set_text_if_changed(g.chans.hint[i], t);
+        channel_summary(i, t, sizeof t); set_text_if_changed(g.chans.hint[i], t);
+        char lb[24]; io_name(g.m->out[i].name, IO_NAME, nm, sizeof nm);
+        snprintf(lb, sizeof lb, nm[0] ? "CH%d %s" : "CH%d", i + 1, nm); set_text_if_changed(g.chans.name[i], lb);
     }
 }
 static void update_channels() {
     const Model& m = *g.m; char b[12];
     for (int i = 0; i < 16; i++) {
         int p = m.chPercent(i); bool ov = m.have_slow && (m.slow.override_mask >> i) & 1;
-        bool r2 = m.have_fast && (m.fast.dr_active >> i) & 1;                   // dual rate: a második rate él
         lv_bar_set_value(g.chans.bar[i], p, LV_ANIM_OFF);
         fmt_pct(b, sizeof b, p); set_text_if_changed(g.chans.val[i], b);
         lv_obj_set_style_text_color(g.chans.val[i], col(ov ? VIO : TEXT), 0);
-        lv_obj_set_style_text_color(g.chans.name[i], col(ov ? VIO : (r2 ? ACC : MUTED)), 0);
-        char nm[12]; snprintf(nm, sizeof nm, r2 ? "CH%d  R2" : "CH%d", i + 1); set_text_if_changed(g.chans.name[i], nm);
+        lv_obj_set_style_text_color(g.chans.name[i], col(ov ? VIO : MUTED), 0);
     }
 }
 
-// ═══ CHANNEL EDIT ════════════════════════════════════════════════════════════
-static const char* const BASE_OPTS[] = { "Low", "Middle", "High" };
-static void open_curve(int rate = 0);
-static void curve_back();
-static void open_src(int slot);
-static void src_back();
-static void refresh_edit_fwd();
-static void edit_set(void (*mut)(WireChannel&, int32_t), int32_t v) {
-    WireChannel c = g.m->ch[g.edit.ch]; mut(c, v); g.link->setChannel((uint8_t)g.edit.ch, c);
-}
-static void cb_base(int i, void*)        { edit_set([](WireChannel& c, int32_t x) { c.base = (uint8_t)x; }, i); }
-static void cb_weight(int32_t v, void*)  { edit_set([](WireChannel& c, int32_t x) { c.weight = (int8_t)x; }, v); }
-static void cb_expo(int32_t v, void*)    { edit_set([](WireChannel& c, int32_t x) { c.expo = (int8_t)x; }, v); }
-static void cb_trim(int32_t v, void*)    { edit_set([](WireChannel& c, int32_t x) { c.trim = (int8_t)x; }, v); }
-static void cb_tstep(int32_t v, void*)   { edit_set([](WireChannel& c, int32_t x) { c.trim_step = (uint8_t)x; }, v); }
-static void cb_fsmode(int i, void*)      { edit_set([](WireChannel& c, int32_t x) { c.fs_mode = (uint8_t)x; }, i); }
-static void cb_fsval(int32_t v, void*)   { edit_set([](WireChannel& c, int32_t x) { c.fs_value = (int8_t)x; }, v); }
-// szervó: végkitérés, subtrim (tized %), lassítás (tized mp)
-static void cb_svmin(int32_t v, void*)   { edit_set([](WireChannel& c, int32_t x) { c.lim_min = (int8_t)x; }, v); }
-static void cb_svmax(int32_t v, void*)   { edit_set([](WireChannel& c, int32_t x) { c.lim_max = (int8_t)x; }, v); }
-static void cb_svsub(int32_t v, void*)   { edit_set([](WireChannel& c, int32_t x) { c.subtrim = (int16_t)x; }, v); }
-static void cb_svup(int32_t v, void*)    { edit_set([](WireChannel& c, int32_t x) { c.slow_up = (uint8_t)x; }, v); }
-static void cb_svdn(int32_t v, void*)    { edit_set([](WireChannel& c, int32_t x) { c.slow_dn = (uint8_t)x; }, v); }
-// dual rate: a második rate-készlet (a Dual rate special function kapcsolja)
-static void cb_dr_on(bool on, void*)     { edit_set([](WireChannel& c, int32_t x) { c.dr_on = (uint8_t)x; }, on ? 1 : 0); }
-static void cb_dr_w(int32_t v, void*)    { edit_set([](WireChannel& c, int32_t x) { c.dr_weight = (int8_t)x; }, v); }
-static void cb_dr_expo(int32_t v, void*) { edit_set([](WireChannel& c, int32_t x) { c.dr_expo = (int8_t)x; }, v); }
-
-// trim-gombok hozzárendelése (Learn) és törlése
-static void trim_learned(bool ok, const TeachResult& r, void* user) {
-    if (!ok) return;
-    if (user == nullptr) edit_set([](WireChannel& c, int32_t x) { c.trim_up = (uint8_t)x; }, r.index);
-    else                 edit_set([](WireChannel& c, int32_t x) { c.trim_dn = (uint8_t)x; }, r.index);
-}
-static void trim_learn_click(lv_event_t* e) {
-    bool dn = lv_event_get_user_data(e) != nullptr;
-    char t[48]; snprintf(t, sizeof t, "Learn  -  CH%d trim %s button", g.edit.ch + 1, dn ? "down" : "up");
-    learn_start(t, TEACH_BUTTON_ONLY, trim_learned, dn ? (void*)1 : nullptr);
-}
-// trim-gombnak a kijelző egyik virtuális gombja (Virt 1-8)
-static void trim_virt_click(lv_event_t* e) {
-    bool dn = lv_event_get_user_data(e) != nullptr; uint8_t cur = dn ? g.m->ch[g.edit.ch].trim_dn : g.m->ch[g.edit.ch].trim_up;
-    // a lista: Virt 1-16, utána a panelre kötött gombok (IO28 ... IO52)
-    static const char* opts[LINK_MAX_VIRT + LINK_PANEL_PINS]; static char pl[LINK_PANEL_PINS][24];
-    const char* const* vo = home_virt_opts(); for (int i = 0; i < LINK_MAX_VIRT; i++) opts[i] = vo[i];
-    for (int i = 0; i < LINK_PANEL_PINS; i++) { snprintf(pl[i], sizeof pl[i], "Panel %s", pio_pin_name(i)); opts[LINK_MAX_VIRT + i] = pl[i]; }
-    int sel = (cur >= LINK_TRIM_VIRT0 && cur < LINK_TRIM_VIRT0 + LINK_MAX_VIRT) ? cur - LINK_TRIM_VIRT0
-            : (cur >= LINK_TRIM_PANEL0 && cur < LINK_TRIM_PANEL0 + LINK_PANEL_PINS) ? LINK_MAX_VIRT + cur - LINK_TRIM_PANEL0 : 0;
-    choice_sheet_open(dn ? "Trim down: screen / panel button" : "Trim up: screen / panel button", opts, LINK_MAX_VIRT + LINK_PANEL_PINS, sel, [](int i, void* u) {
-        int code = i < LINK_MAX_VIRT ? LINK_TRIM_VIRT0 + i : LINK_TRIM_PANEL0 + (i - LINK_MAX_VIRT);
-        if (u) edit_set([](WireChannel& c, int32_t x) { c.trim_dn = (uint8_t)x; }, code);
-        else   edit_set([](WireChannel& c, int32_t x) { c.trim_up = (uint8_t)x; }, code);
-    }, dn ? (void*)1 : nullptr);
-}
-static void trim_clear_click(lv_event_t* e) {
-    if (lv_event_get_user_data(e) != nullptr) edit_set([](WireChannel& c, int32_t) { c.trim_dn = LINK_TRIM_BTN_NONE; }, 0);
-    else                                      edit_set([](WireChannel& c, int32_t) { c.trim_up = LINK_TRIM_BTN_NONE; }, 0);
-}
-static void trim_sound_cb(bool on, void*) {
-    WireProfileMeta pm = g.m->prof; uint16_t bit = (uint16_t)(1u << g.edit.ch);
-    if (on) pm.trim_sound_off &= (uint16_t)~bit; else pm.trim_sound_off |= bit;
-    g.link->setProfileMeta(pm);
-}
-// A jelenlegi kimenetet failsafe-értékként rögzíti (mint az eredeti captureFailsafe): fs_value = a kimenet %-ban, mód = Fixed value.
-// A panel végzi, így a cache azonnal helyes, és nincs szükség külön RP-oldali parancsra.
+// ═══ OUTPUT EDIT (EdgeTX Outputs) ════════════════════════════════════════════
+template <typename F> static void out_set(F f) { WireOutput o = g.m->out[g.edit.ch]; f(o); if (output_valid(o)) g.link->setOutput((uint8_t)g.edit.ch, o); }
+static void open_mixes_for(int ch);
+// A jelenlegi kimenetet failsafe-értékként rögzíti: fs_value = a kimenet %-ban, mód = Fixed value.
 static void capture_failsafe(int from, int to) {
     for (int i = from; i < to; i++) {
         int pct = ((int)g.m->fast.ch[i] - 172) * 200 / (1811 - 172) - 100; if (pct < -100) pct = -100; if (pct > 100) pct = 100;
-        WireChannel c = g.m->ch[i]; c.fs_value = (int8_t)pct; c.fs_mode = 1; g.link->setChannel((uint8_t)i, c);
+        WireOutput o = g.m->out[i]; o.fs_value = (int8_t)pct; o.fs_mode = 1; g.link->setOutput((uint8_t)i, o);
     }
-}
-static void capture_click(lv_event_t*) { capture_failsafe(g.edit.ch, g.edit.ch + 1); toast(LV_SYMBOL_OK "  Failsafe value captured", OK); }
-
-static WireChannel default_channel() {
-    WireChannel c{}; c.base = TGT_MID; c.weight = 100; c.curve[0] = -100; c.curve[1] = -50; c.curve[3] = 50; c.curve[4] = 100;
-    c.dr_weight = 100; c.dr_curve[0] = -100; c.dr_curve[1] = -50; c.dr_curve[3] = 50; c.dr_curve[4] = 100;   // dual rate: ki, alapértékek
-    c.lim_min = -100; c.lim_max = 100;                                     // szervó: teljes út, subtrim és lassítás nélkül
-    c.trim_up = c.trim_dn = LINK_TRIM_BTN_NONE; c.trim_step = 1;
-    for (int i = 0; i < LINK_MAX_MIX_SRC; i++) { c.src[i].weight = 100; c.src[i].target = TGT_HIGH; }
-    return c;
-}
-static void clear_channel_done(bool ok, void*) {
-    if (!ok) return; g.link->setChannel((uint8_t)g.edit.ch, default_channel());
-    WireProfileMeta pm = g.m->prof; pm.trim_sound_off &= (uint16_t)~(1u << g.edit.ch); g.link->setProfileMeta(pm);
-    toast("Channel cleared", WARN);
-}
-static void clear_channel_click(lv_event_t*) {
-    char t[40], m[120]; snprintf(t, sizeof t, "Clear channel %d?", g.edit.ch + 1);
-    snprintf(m, sizeof m, "Sources, curve, trim and failsafe of this channel return to their defaults.");
-    dialog_confirm(t, m, "Hold to clear", BAD, true, clear_channel_done, nullptr);
-}
-
-static lv_obj_t* edit_front() { return g.subOpen && g.subOpen->ret == g.edit.page ? g.subOpen->page : g.edit.page; }   // a csatorna látható oldala
-static void curve_back() {                       // görbeszerkesztő -> ahonnan nyílt (Rates almenü)
-    g.inCurve = false; refresh_edit_fwd();
-    lv_obj_t* p = edit_front(); lv_obj_remove_flag(p, LV_OBJ_FLAG_HIDDEN); fx_reveal(p, FX_BACK);
-}
-static void open_curve(int rate) {
-    g.inCurve = true; lv_obj_add_flag(edit_front(), LV_OBJ_FLAG_HIDDEN);
-    curve_open(g.edit.ch, rate);
-}
-static void src_back() {                         // forrás-szerkesztő -> csatornaszerkesztő
-    g.inSrc = false; refresh_edit_fwd();
-    lv_obj_remove_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.edit.page, FX_BACK);
-}
-static void open_src(int slot) {
-    g.inSrc = true; lv_obj_add_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN);
-    mixsrc_open(g.edit.ch, slot);
 }
 static void back_click(lv_event_t*) { g.inEdit = false; lv_obj_add_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(g.chans.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.chans.page, FX_BACK); }
-
-static void trim_btn_text(char* b, size_t n, uint8_t v) {
-    if (v == LINK_TRIM_BTN_NONE) snprintf(b, n, "Not assigned");
-    else if (v >= LINK_TRIM_VIRT0 && v < LINK_TRIM_VIRT0 + LINK_MAX_VIRT) virt_label(v - LINK_TRIM_VIRT0, b, n);
-    else if (v >= LINK_TRIM_PANEL0 && v < LINK_TRIM_PANEL0 + LINK_PANEL_PINS) pio_src_label(v - LINK_TRIM_PANEL0, false, b, n);
-    else snprintf(b, n, "Button %d", v + 1);
-}
-
 static void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
-static void refresh_edit() {
-    Edit& e = g.edit; const WireChannel& c = g.m->ch[e.ch];
-    char t[96]; snprintf(t, sizeof t, "Channel %d", e.ch + 1); set_title(e.title, t);
-    snprintf(t, sizeof t, "Channel %d  -  Trim", e.ch + 1); set_title(g.subTrim.title, t);
-    snprintf(t, sizeof t, "Channel %d  -  Failsafe", e.ch + 1); set_title(g.subFs.title, t);
-    snprintf(t, sizeof t, "Channel %d  -  Servo", e.ch + 1); set_title(g.subServo.title, t);
-    snprintf(t, sizeof t, "Channel %d  -  Rates", e.ch + 1); set_title(g.subRate.title, t);
-    if (!choice_field_busy(e.base)) choice_field_set(e.base, c.base > 2 ? 1 : c.base);
-    for (int i = 0; i < 3; i++) {
-        src_summary(c.src[i], t, sizeof t); set_text_if_changed(e.srcHint[i], t);
-        vis(e.srcRow[i], i == 0 || c.src[i].type != SRC_NONE || c.src[i - 1].type != SRC_NONE);        // csak a használt és a következő szabad forrás
-    }
-    if (!num_field_busy(e.weight))   num_field_set(e.weight, c.weight);
-    if (!num_field_busy(e.expo))     num_field_set(e.expo, c.expo);
-    vis(e.expoRow, !c.curve_on);                                                                         // saját görbénél az expo nem számít
-    if (!num_field_busy(e.trim))     num_field_set(e.trim, c.trim);
-    if (!num_field_busy(e.trimStep)) num_field_set(e.trimStep, c.trim_step);
-    trim_btn_text(t, sizeof t, c.trim_up); set_text_if_changed(e.trimUpHint, t);
-    trim_btn_text(t, sizeof t, c.trim_dn); set_text_if_changed(e.trimDnHint, t);
-    bool anyTrimBtn = c.trim_up != LINK_TRIM_BTN_NONE || c.trim_dn != LINK_TRIM_BTN_NONE;
-    vis(e.trimStepRow, anyTrimBtn); vis(e.trimSndRow, anyTrimBtn);                                       // gomb nélkül nincs lépésköz / hang
-    switch_set(e.trimSnd, !((g.m->prof.trim_sound_off >> e.ch) & 1u));
-    { char sg[40]; snprintf(sg, sizeof sg, "%+d%%", c.trim);
-      snprintf(t, sizeof t, "Offset %s  -  %s", sg, anyTrimBtn ? (c.trim_up != LINK_TRIM_BTN_NONE && c.trim_dn != LINK_TRIM_BTN_NONE ? "up + down buttons" : c.trim_up != LINK_TRIM_BTN_NONE ? "up button only" : "down button only") : "no buttons");
-      set_text_if_changed(e.trimHint, t); }
-    if (!num_field_busy(e.fsVal))    num_field_set(e.fsVal, c.fs_value);
-    if (!choice_field_busy(e.fsMode)) choice_field_set(e.fsMode, c.fs_mode > 1 ? 0 : c.fs_mode);
-    vis(e.fsValRow, c.fs_mode == 1);                                                                      // az érték csak fix értéknél számít
-    if (c.fs_mode == 1) snprintf(t, sizeof t, "Fixed value %+d%%", c.fs_value); else snprintf(t, sizeof t, "Hold last values");
-    set_text_if_changed(e.fsHint, t);
-    // szervó: összegzés a sorban, mezők az aloldalon
-    if (!num_field_busy(e.svMin)) num_field_set(e.svMin, c.lim_min);
-    if (!num_field_busy(e.svMax)) num_field_set(e.svMax, c.lim_max);
-    if (!num_field_busy(e.svSub)) num_field_set(e.svSub, c.subtrim);
-    if (!num_field_busy(e.svUp))  num_field_set(e.svUp, c.slow_up);
-    if (!num_field_busy(e.svDn))  num_field_set(e.svDn, c.slow_dn);
-    {   int k = snprintf(t, sizeof t, "%d / %+d%%", c.lim_min, c.lim_max);
-        if (c.subtrim) k += snprintf(t + k, sizeof t - k, ", subtrim %+.1f", c.subtrim / 10.0);
-        if (c.slow_up || c.slow_dn) k += snprintf(t + k, sizeof t - k, ", slow %.1f/%.1f s", c.slow_up / 10.0, c.slow_dn / 10.0);
-        if (c.lim_min == -100 && c.lim_max == 100 && !c.subtrim && !c.slow_up && !c.slow_dn) snprintf(t, sizeof t, "Full travel, no subtrim");
-        set_text_if_changed(e.svHint, t); }
-    set_text_if_changed(e.curveHint, c.curve_on ? "Active: custom 5-point shape" : "Off: expo setting is used");
-    // dual rate: a második rate sorai csak bekapcsolva látszanak
-    switch_set(e.drSw, c.dr_on != 0);
-    vis(e.drWRow, c.dr_on); vis(e.drExpoRow, c.dr_on && !c.dr_curve_on); vis(e.drCurveRow, c.dr_on);
-    if (!num_field_busy(e.drW))    num_field_set(e.drW, c.dr_weight);
-    if (!num_field_busy(e.drExpo)) num_field_set(e.drExpo, c.dr_expo);
-    set_text_if_changed(e.drCurveHint, c.dr_curve_on ? "Active: custom 5-point shape" : "Off: rate 2 expo is used");
-    bool sw = false;                                                    // kapcsolja-e valamelyik Dual rate függvény
-    for (int i = 0; i < LINK_MAX_SF; i++) if (g.m->sf[i].type == SF_DUAL_RATE && (g.m->sf[i].override_ch == e.ch || g.m->sf[i].override_ch == LINK_DR_ALL)) sw = true;
-    set_text_if_changed(e.drHint, !c.dr_on ? "Second weight / expo / curve on a switch" :
-                                  sw ? "Switched by a Dual rate function" : "Add a Dual rate special function");
-    lv_obj_set_style_text_color(e.drHint, col(c.dr_on && !sw ? WARN : MUTED), 0);
-    {   int k = snprintf(t, sizeof t, "%d%%", c.weight);
-        if (c.curve_on) k += snprintf(t + k, sizeof t - k, ", curve"); else if (c.expo) k += snprintf(t + k, sizeof t - k, ", expo %d%%", c.expo);
-        if (c.dr_on) snprintf(t + k, sizeof t - k, "  -  dual rate %d%%%s", c.dr_weight, sw ? "" : " (no switch)");
-        set_text_if_changed(e.rateHint, t);
-        lv_obj_set_style_text_color(e.rateHint, col(c.dr_on && !sw ? WARN : MUTED), 0); }
-}
 
+static void refresh_edit() {
+    Edit& e = g.edit; const WireOutput& o = g.m->out[e.ch];
+    char t[96], nm[16];
+    io_name(o.name, IO_NAME, nm, sizeof nm);
+    snprintf(t, sizeof t, nm[0] ? "CH%d  %s" : "Channel %d", e.ch + 1, nm); set_title(e.title, t);
+    lv_label_set_text(lv_obj_get_child(e.name, 0), nm[0] ? nm : "(none)");
+    channel_summary(e.ch, t, sizeof t); set_text_if_changed(e.mixHint, t);
+    switch_set(e.rev, (o.flags & OUT_REVERSE) != 0);
+    if (!num_field_busy(e.min)) num_field_set(e.min, o.min);
+    if (!num_field_busy(e.max)) num_field_set(e.max, o.max);
+    if (!num_field_busy(e.sub)) num_field_set(e.sub, o.subtrim);
+    if (!choice_field_busy(e.curve)) choice_field_set(e.curve, o.curve > 0 ? o.curve : o.curve < 0 ? CURVE_MAX - o.curve : 0);
+    if (!choice_field_busy(e.fsMode)) choice_field_set(e.fsMode, o.fs_mode > 1 ? 0 : o.fs_mode);
+    if (!num_field_busy(e.fsVal)) num_field_set(e.fsVal, o.fs_value);
+    vis(e.fsValRow, o.fs_mode == 1);
+}
 static void refresh_edit_fwd() { refresh_edit(); }
 
-static void src_click(lv_event_t* e) { open_src((int)(intptr_t)lv_event_get_user_data(e)); }
+static void build_edit(lv_obj_t* parent) {
+    Edit& e = g.edit;
+    e.page = make_plain(parent, 0, 0, SW, CONTENT_H); lv_obj_add_flag(e.page, LV_OBJ_FLAG_HIDDEN);
+    e.back = back_button(e.page);
+    lv_obj_add_event_cb(e.back, back_click, LV_EVENT_CLICKED, nullptr);
+    e.title = make_title(e.page, "Channel 1", F20, TEXT); lv_obj_set_pos(e.title, 128, 12);
+    e.bar = make_bar(e.page, 130, 10, true, BAR2, BAR, -100, 100); lv_obj_set_pos(e.bar, 276, 19);
+    e.val = make_label(e.page, "+0", F16, TEXT); lv_obj_set_width(e.val, 52); lv_obj_set_style_text_align(e.val, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(e.val, 414, 14);
+    e.list = make_list(e.page, 50, CONTENT_H - 50);
+    static const NumSpec sMin = { -100, 0, 1, 0, "%", "Lower limit" }, sMax = { 0, 100, 1, 0, "%", "Upper limit" },
+                         sSub = { -1000, 1000, 1, 1, "%", "Subtrim" }, sFV = { -100, 100, 1, 0, "%", "Failsafe value" };
+    lv_obj_t* r = row_card(e.list, "Mixes", "", &e.mixHint);
+    lv_obj_set_width(e.mixHint, 290); lv_label_set_long_mode(e.mixHint, LV_LABEL_LONG_DOT);
+    e.mixBtn = pill_button(r, "Edit  " LV_SYMBOL_RIGHT, 112, ACC); row_right(e.mixBtn); make_pressable(r, SEL);
+    lv_obj_add_event_cb(e.mixBtn, [](lv_event_t*) { open_mixes_for(g.edit.ch); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(r, [](lv_event_t*) { open_mixes_for(g.edit.ch); }, LV_EVENT_CLICKED, nullptr);
+    r = row_card(e.list, "Name", "Shown on the channel list");
+    e.name = pill_button(r, "", 160); row_right(e.name);
+    lv_obj_add_event_cb(e.name, [](lv_event_t*) {
+        char cur[IO_NAME + 1]; io_name(g.m->out[g.edit.ch].name, IO_NAME, cur, sizeof cur);
+        textkb_open_ex("Channel name", cur, IO_NAME, TK_FULL, [](bool ok, const char* t, void*) {
+            if (ok) out_set([&](WireOutput& o) { io_set_name(o.name, IO_NAME, t); }); }, nullptr);
+    }, LV_EVENT_CLICKED, nullptr);
+    r = row_card(e.list, "Reverse", "Servo direction");
+    e.rev = switch_create(r, false, [](bool on, void*) { out_set([&](WireOutput& o) { if (on) o.flags |= OUT_REVERSE; else o.flags &= (uint8_t)~OUT_REVERSE; }); }, nullptr);
+    lv_obj_align(e.rev, LV_ALIGN_RIGHT_MID, -14, 0);
+    r = row_card(e.list, "Min", "Travel at -100%");
+    e.min = num_field_create(r, sMin, -100, [](int32_t v, void*) { out_set([&](WireOutput& o) { o.min = (int8_t)v; }); }, nullptr); row_right(e.min);
+    r = row_card(e.list, "Max", "Travel at +100%");
+    e.max = num_field_create(r, sMax, 100, [](int32_t v, void*) { out_set([&](WireOutput& o) { o.max = (int8_t)v; }); }, nullptr); row_right(e.max);
+    r = row_card(e.list, "Subtrim", "Centre shift");
+    e.sub = num_field_create(r, sSub, 0, [](int32_t v, void*) { out_set([&](WireOutput& o) { o.subtrim = (int16_t)v; }); }, nullptr); row_right(e.sub);
+    { int n; const char* const* opts = curve_opts(true, true, &n);
+      r = row_card(e.list, "Curve", "Output curve (CV)");
+      e.curve = choice_field_create(r, "Output curve", opts, n, 0, [](int i, void*) {
+          out_set([&](WireOutput& o) { o.curve = (int8_t)(i == 0 ? 0 : i <= CURVE_MAX ? i : -(i - CURVE_MAX)); }); }, nullptr);
+      row_right(e.curve); }
+    r = row_card(e.list, "Failsafe", "Behaviour on link loss");
+    e.fsMode = choice_field_create(r, "Failsafe mode", FS_OPTS, 2, 0, [](int i, void*) { out_set([&](WireOutput& o) { o.fs_mode = (uint8_t)i; }); }, nullptr); row_right(e.fsMode);
+    r = row_card(e.list, "Failsafe value", "Output while the link is lost"); e.fsValRow = r; lv_obj_set_style_bg_color(r, col(SUBROW), 0);
+    e.fsVal = num_field_create(r, sFV, 0, [](int32_t v, void*) { out_set([&](WireOutput& o) { o.fs_value = (int8_t)v; }); }, nullptr); row_right(e.fsVal);
+    r = row_card(e.list, "Capture failsafe", "Use the current output as the value");
+    e.capBtn = pill_button(r, LV_SYMBOL_DOWNLOAD "  Capture", 132, ACC); row_right(e.capBtn);
+    lv_obj_add_event_cb(e.capBtn, [](lv_event_t*) { capture_failsafe(g.edit.ch, g.edit.ch + 1); toast(LV_SYMBOL_OK "  Failsafe value captured", OK); }, LV_EVENT_CLICKED, nullptr);
+    r = row_card(e.list, "Reset output", "Full travel, no subtrim, normal");
+    e.clrBtn = pill_button(r, LV_SYMBOL_REFRESH "  Reset", 132, WARN); row_right(e.clrBtn);
+    lv_obj_add_event_cb(e.clrBtn, [](lv_event_t*) {
+        out_set([&](WireOutput& o) { WireOutput d = output_default(); memcpy(d.name, o.name, IO_NAME); o = d; });
+        toast(LV_SYMBOL_OK "  Output reset", OK);
+    }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t* nl = make_label(e.list, "Applied last, as in EdgeTX: the output curve, then the subtrim, then min / max scale the "
+                                      "travel, then the direction. What drives the channel is set in its mixes.", F14, MUTED);
+    lv_obj_set_width(nl, 452); lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_left(nl, 6, 0);
+}
+
+static void update_edit() {
+    Edit& e = g.edit; const Model& m = *g.m; int p = m.chPercent(e.ch); char b[12];
+    lv_bar_set_value(e.bar, p, LV_ANIM_OFF); fmt_pct(b, sizeof b, p); set_text_if_changed(e.val, b);
+}
 
 // ═══ ALMENÜK ═════════════════════════════════════════════════════════════════
-static void refresh_edit();
 static void refresh_settings();
 static void sub_close_all() { if (g.subOpen) { lv_obj_add_flag(g.subOpen->page, LV_OBJ_FLAG_HIDDEN); g.subOpen = nullptr; } }
 static void sub_back_click(lv_event_t* e) {
     Sub* sb = (Sub*)lv_event_get_user_data(e);
     lv_obj_add_flag(sb->page, LV_OBJ_FLAG_HIDDEN); g.subOpen = nullptr;
-    if (sb->ret == g.edit.page) refresh_edit(); else refresh_settings();
+    refresh_settings();
     lv_obj_remove_flag(sb->ret, LV_OBJ_FLAG_HIDDEN); fx_reveal(sb->ret, FX_BACK);
 }
 static void sub_open(Sub& sb) {
@@ -347,117 +258,6 @@ static lv_obj_t* sub_row(lv_obj_t* list, const char* title, const char* hint, Su
     lv_obj_add_event_cb(r, sub_open_click, LV_EVENT_CLICKED, &target); lv_obj_add_event_cb(b, sub_open_click, LV_EVENT_CLICKED, &target);
     if (openBtn) *openBtn = b;
     return r;
-}
-
-static void build_edit(lv_obj_t* parent) {
-    Edit& e = g.edit;
-    e.page = make_plain(parent, 0, 0, SW, CONTENT_H); lv_obj_add_flag(e.page, LV_OBJ_FLAG_HIDDEN);
-    e.back = back_button(e.page);
-    lv_obj_add_event_cb(e.back, back_click, LV_EVENT_CLICKED, nullptr);
-    e.title = make_title(e.page, "Channel 1", F20, TEXT); lv_obj_set_pos(e.title, 128, 12);
-    e.bar = make_bar(e.page, 130, 10, true, BAR2, BAR, -100, 100); lv_obj_set_pos(e.bar, 276, 19);
-    e.val = make_label(e.page, "+0", F16, TEXT); lv_obj_set_width(e.val, 52); lv_obj_set_style_text_align(e.val, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(e.val, 414, 14);
-
-    e.list = make_list(e.page, 50, CONTENT_H - 50);
-    auto add = [&](const char* title, const char* hint) { return row_card(e.list, title, hint); };
-    lv_obj_t* r;
-    static const NumSpec sW   = { -125, 125, 1, 0, "%", "Weight" };
-    static const NumSpec sE   = { -100, 100, 1, 0, "%", "Expo" };
-    static const NumSpec sT   = { -100, 100, 1, 0, "%", "Trim" };
-    static const NumSpec sTS  = { 1, 25, 1, 0, "", "Trim step" };
-    static const NumSpec sFV  = { -100, 100, 1, 0, "%", "Failsafe value" };
-    build_sub(g.subRate, parent, "Rates", e.page);
-    build_sub(g.subTrim, parent, "Trim", e.page);
-    build_sub(g.subFs, parent, "Failsafe", e.page);
-    build_sub(g.subServo, parent, "Servo", e.page);
-
-    // ── bemenetek (mix) ──
-    r = add("Rest position", "Output with nothing active"); e.base = choice_field_create(r, "Rest position", BASE_OPTS, 3, 1, cb_base, nullptr); row_right(e.base);
-    for (int i = 0; i < LINK_MAX_MIX_SRC; i++) {
-        char t[16]; snprintf(t, sizeof t, "Source %d", i + 1);
-        r = row_card(e.list, t, "", &e.srcHint[i]); lv_obj_set_width(e.srcHint[i], 290); e.srcRow[i] = r;
-        lv_obj_t* b = pill_button(r, "Edit  " LV_SYMBOL_RIGHT, 112, ACC); row_right(b);
-        make_pressable(r, SEL);
-        lv_obj_add_event_cb(r, src_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-        lv_obj_add_event_cb(b, src_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-    }
-    // ── kimenet: súly, expo, görbe, dual rate a Rates almenüben ──
-    sub_row(e.list, "Rates", "", g.subRate, &e.rateHint, &e.rateOpen);
-    lv_obj_set_width(e.rateHint, 290); lv_label_set_long_mode(e.rateHint, LV_LABEL_LONG_DOT);
-    lv_obj_t* const mainList = e.list; e.list = g.subRate.list;              // az add() / row_card(e.list) innentől az almenübe ír
-    r = add("Weight", "Negative = reversed");  e.weight = num_field_create(r, sW, 100, cb_weight, nullptr);  row_right(e.weight);
-    r = add("Expo", "Softens the centre of the stick"); e.expoRow = r; e.expo = num_field_create(r, sE, 0, cb_expo, nullptr); row_right(e.expo);
-    r = row_card(e.list, "Response curve", "", &e.curveHint);
-    e.curveBtn = pill_button(r, "Edit  " LV_SYMBOL_RIGHT, 112, ACC); row_right(e.curveBtn);
-    lv_obj_add_event_cb(e.curveBtn, [](lv_event_t*) { open_curve(0); }, LV_EVENT_CLICKED, nullptr);
-    // ── dual rate ──
-    static const NumSpec sW2 = { -125, 125, 1, 0, "%", "Rate 2 weight" };
-    static const NumSpec sE2 = { -100, 100, 1, 0, "%", "Rate 2 expo" };
-    r = row_card(e.list, "Dual rate", "", &e.drHint); lv_obj_set_width(e.drHint, 330); lv_label_set_long_mode(e.drHint, LV_LABEL_LONG_DOT);
-    e.drSw = switch_create(r, false, cb_dr_on, nullptr); row_right(e.drSw);
-    r = add("Rate 2 weight", "Travel while rate 2 is on"); e.drWRow = r; e.drW = num_field_create(r, sW2, 100, cb_dr_w, nullptr); row_right(e.drW);
-    r = add("Rate 2 expo", "Used while rate 2 is on"); e.drExpoRow = r; e.drExpo = num_field_create(r, sE2, 0, cb_dr_expo, nullptr); row_right(e.drExpo);
-    r = row_card(e.list, "Rate 2 curve", "", &e.drCurveHint); e.drCurveRow = r;
-    e.drCurveBtn = pill_button(r, "Edit  " LV_SYMBOL_RIGHT, 112, ACC); row_right(e.drCurveBtn);
-    lv_obj_add_event_cb(e.drCurveBtn, [](lv_event_t*) { open_curve(1); }, LV_EVENT_CLICKED, nullptr);
-    for (lv_obj_t* o : { e.drWRow, e.drExpoRow, e.drCurveRow }) lv_obj_set_style_bg_color(o, col(SUBROW), 0);   // a Dual rate sor alá tartoznak
-    e.list = mainList;
-    sub_row(e.list, "Trim", "", g.subTrim, &e.trimHint, &e.trimOpen);
-    sub_row(e.list, "Failsafe", "", g.subFs, &e.fsHint, &e.fsOpen);
-    sub_row(e.list, "Servo", "", g.subServo, &e.svHint, &e.svOpen);
-    lv_obj_set_width(e.svHint, 290); lv_label_set_long_mode(e.svHint, LV_LABEL_LONG_DOT);
-    r = add("Clear channel", "Reset sources, curve, trim and failsafe");
-    { lv_obj_t* b = pill_button(r, LV_SYMBOL_TRASH "  Clear", 132, BAD); row_right(b); lv_obj_add_event_cb(b, clear_channel_click, LV_EVENT_CLICKED, nullptr); e.clrBtn = b; }
-
-    // ── Trim almenü ──
-    lv_obj_t* tl = g.subTrim.list;
-    r = row_card(tl, "Trim", "Centre offset");  e.trim = num_field_create(r, sT, 0, cb_trim, nullptr); row_right(e.trim);
-    r = row_card(tl, "Centre trim", "Set the trim back to 0");
-    { lv_obj_t* b = pill_button(r, LV_SYMBOL_REFRESH "  Centre", 132, ACC); row_right(b); e.trimZero = b; lv_obj_add_event_cb(b, [](lv_event_t*) { cb_trim(0, nullptr); toast(LV_SYMBOL_OK "  Trim centred", OK); }, LV_EVENT_CLICKED, nullptr); }
-    for (int k = 0; k < 2; k++) {                              // trim fel / le gomb
-        r = row_card(tl, k ? "Trim down button" : "Trim up button", "", k ? &e.trimDnHint : &e.trimUpHint);
-        { lv_obj_t* hh = k ? e.trimDnHint : e.trimUpHint; lv_obj_set_width(hh, 176); lv_label_set_long_mode(hh, LV_LABEL_LONG_DOT); }
-        lv_obj_t* x = pill_button(r, LV_SYMBOL_CLOSE, 52, 0); row_right(x);
-        lv_obj_t* l = pill_button(r, LV_SYMBOL_PLAY "  Learn", 112, ACC); lv_obj_align(l, LV_ALIGN_RIGHT_MID, -70, 0);
-        lv_obj_t* v = pill_button(r, "More", 72, 0); lv_obj_align(v, LV_ALIGN_RIGHT_MID, -70 - 112 - 8, 0);
-        lv_obj_add_event_cb(v, trim_virt_click, LV_EVENT_CLICKED, k ? (void*)1 : nullptr);
-        e.tLearn[k] = l; e.tClear[k] = x; e.tVirt[k] = v;
-        lv_obj_add_event_cb(l, trim_learn_click, LV_EVENT_CLICKED, k ? (void*)1 : nullptr);
-        lv_obj_add_event_cb(x, trim_clear_click, LV_EVENT_CLICKED, k ? (void*)1 : nullptr);
-    }
-    r = row_card(tl, "Trim step", "Size of one trim button press"); e.trimStepRow = r; e.trimStep = num_field_create(r, sTS, 1, cb_tstep, nullptr); row_right(e.trimStep);
-    r = row_card(tl, "Trim sound", "Beep at the limits and centre"); e.trimSndRow = r; e.trimSnd = switch_create(r, true, trim_sound_cb, nullptr); lv_obj_align(e.trimSnd, LV_ALIGN_RIGHT_MID, -14, 0);
-
-    // ── Szervó almenü: végkitérés, subtrim, lassítás ──
-    {   static const NumSpec sMin = { -100, 0, 1, 0, "%", "Lower limit" }, sMax = { 0, 100, 1, 0, "%", "Upper limit" },
-                             sSub = { -500, 500, 1, 1, "%", "Subtrim" }, sSlow = { 0, 100, 1, 1, "s", "Slow" };
-        lv_obj_t* sl = g.subServo.list;
-        { lv_obj_t* nl = make_label(sl, "Applied last, after weight and trim: the servo never goes past the limits, whatever the mix does.", F14, MUTED);
-          lv_obj_set_width(nl, 452); lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_left(nl, 6, 0); }
-        r = row_card(sl, "Lower limit", "End of the travel, down"); e.svMin = num_field_create(r, sMin, -100, cb_svmin, nullptr); row_right(e.svMin);
-        r = row_card(sl, "Upper limit", "End of the travel, up");   e.svMax = num_field_create(r, sMax, 100, cb_svmax, nullptr); row_right(e.svMax);
-        r = row_card(sl, "Subtrim", "Fixed centre shift");          e.svSub = num_field_create(r, sSub, 0, cb_svsub, nullptr); row_right(e.svSub);
-        r = row_card(sl, "Slow up", "Time for the full travel");    e.svUp = num_field_create(r, sSlow, 0, cb_svup, nullptr); row_right(e.svUp);
-        r = row_card(sl, "Slow down", "0 = as fast as the input");  e.svDn = num_field_create(r, sSlow, 0, cb_svdn, nullptr); row_right(e.svDn);
-        r = row_card(sl, "Reset servo", "Full travel, no subtrim or slow");
-        lv_obj_t* b = pill_button(r, LV_SYMBOL_REFRESH "  Reset", 132, ACC); row_right(b);
-        lv_obj_add_event_cb(b, [](lv_event_t*) {
-            edit_set([](WireChannel& c, int32_t) { c.lim_min = -100; c.lim_max = 100; c.subtrim = 0; c.slow_up = 0; c.slow_dn = 0; }, 0);
-            toast(LV_SYMBOL_OK "  Servo settings reset", OK);
-        }, LV_EVENT_CLICKED, nullptr);
-    }
-
-    // ── Failsafe almenü ──
-    lv_obj_t* fl = g.subFs.list;
-    r = row_card(fl, "Failsafe", "Behaviour on link loss"); e.fsMode = choice_field_create(r, "Failsafe mode", FS_OPTS, 2, 0, cb_fsmode, nullptr); row_right(e.fsMode);
-    r = row_card(fl, "Failsafe value", "Output while the link is lost"); e.fsValRow = r; e.fsVal = num_field_create(r, sFV, 0, cb_fsval, nullptr); row_right(e.fsVal);
-    r = row_card(fl, "Capture failsafe", "Use the current output as the value");
-    { lv_obj_t* b = pill_button(r, LV_SYMBOL_DOWNLOAD "  Capture", 132, ACC); row_right(b); lv_obj_add_event_cb(b, capture_click, LV_EVENT_CLICKED, nullptr); e.capBtn = b; }
-}
-
-static void update_edit() {
-    Edit& e = g.edit; const Model& m = *g.m; int p = m.chPercent(e.ch); char b[12];
-    lv_bar_set_value(e.bar, p, LV_ANIM_OFF); fmt_pct(b, sizeof b, p); set_text_if_changed(e.val, b);
 }
 
 // ═══ SETTINGS ════════════════════════════════════════════════════════════════
@@ -493,6 +293,10 @@ static void open_sound();
 static void open_telem();
 static void open_logic();
 static void open_mixes();
+static void open_inputs();
+static void open_curves();
+static void open_gvars();
+static void open_controls();
 static void open_find();
 static void open_sf();
 static void sf_back();
@@ -518,6 +322,7 @@ static void build_settings(lv_obj_t* parent) {
     s.pageSys   = make_plain(parent, 0, 0, SW, CONTENT_H); lv_obj_add_flag(s.pageSys, LV_OBJ_FLAG_HIDDEN);
     s.page = s.pageModel;
     build_sub(g.subModel, parent, "Model settings", s.pageModel);
+    build_sub(g.subTrims, parent, "Trims", s.pageModel);
     build_sub(g.subSafety, parent, "Safety", s.pageSys);
     build_sub(g.subUsb, parent, "USB controller options", s.pageSys);
     build_sub(g.subDevice, parent, "Device", s.pageSys);
@@ -544,15 +349,21 @@ static void build_settings(lv_obj_t* parent) {
 
     // ════ MODEL fül: minden, ami a modellel / profillal együtt mentődik ════
     sec("Active model");
-    r = open_row("Profiles", "Load, save, rename", &s.profBtn, open_profiles);
-    s.modelHint = lv_obj_get_child(r, 1);                                         // a sor alcíme: az aktív profil neve
-    open_row("Setup wizard", "Guided channels, mixes, trim", &s.wizBtn, open_wizard, "Start  " LV_SYMBOL_RIGHT);
-    sub_row(list, "Model settings", "", g.subModel, &s.modelSetHint, &s.modelOpen);       // kimenet, Model ID, panel I/O
+    r = open_row("Models", "Radios and models on the SD card", &s.profBtn, open_profiles);
+    s.modelHint = lv_obj_get_child(r, 1);                                         // a sor alcíme: az aktív rádió / modell
+    lv_obj_set_width(s.modelHint, 290); lv_label_set_long_mode(s.modelHint, LV_LABEL_LONG_DOT);
+    open_row("Setup wizard", "Plane, car or boat in a few steps", &s.wizBtn, open_wizard, "Start  " LV_SYMBOL_RIGHT);
+    sub_row(list, "Model settings", "", g.subModel, &s.modelSetHint, &s.modelOpen);       // kimenet, Model ID
     lv_obj_set_width(s.modelSetHint, 290); lv_label_set_long_mode(s.modelSetHint, LV_LABEL_LONG_DOT);
-    sec("Controls");
-    open_row("Calibration", "Range, centre, deadband", &s.calBtn, open_cal);
+    sec("Mixing");
+    open_row("Inputs", "Sticks with rates, expo, curves, trims", &s.inBtn, open_inputs);
+    open_row("Mixes", "What drives each channel", &s.mxBtn, open_mixes);
+    open_row("Curves", "Custom curves CV1-CV16", &s.cvBtn, open_curves);
+    open_row("Global variables", "GV1-GV9", &s.gvBtn, open_gvars);
+    s.trimRow = sub_row(list, "Trims", "", g.subTrims, &s.trimHint, nullptr);
+    lv_obj_set_width(s.trimHint, 290); lv_label_set_long_mode(s.trimHint, LV_LABEL_LONG_DOT);
+    sec("Switches and functions");
     open_row("Logic switches", "Conditions to use as switches", &s.lsBtn, open_logic);
-    open_row("Mixes", "Extra mixing between channels", &s.mxBtn, open_mixes);
     open_row("Special functions", "Switch-driven actions", &s.sfBtn, open_sf);
     open_row("Timers", "Countdown / count-up", &s.tmBtn, open_timers);
     sec("Telemetry and screen");
@@ -568,9 +379,26 @@ static void build_settings(lv_obj_t* parent) {
         s.profOut = choice_field_create(r, "Profile output", PO, 4, 0, [](int i, void*) { profile_out_pick(i); }, nullptr); right(s.profOut); }
     r = add("Model ID", "ELRS model match, 0 = off");
     s.modelId = num_field_create(r, sMid, 0, [](int32_t x, void*) { WireProfileMeta pm = g.m->prof; pm.model_id = (uint8_t)x; g.link->setProfileMeta(pm); }, nullptr); right(s.modelId);
-    r = add("Panel buttons and pots", "Use the JP1 pins in this model");       // profilonként (System > Panel I/O)
-    s.pioUse = switch_create(r, false, [](bool on, void*) { WireProfileMeta pm = g.m->prof; pm.panel_io = on ? 1 : 0; g.link->setProfileMeta(pm); }, nullptr);
-    lv_obj_align(s.pioUse, LV_ALIGN_RIGHT_MID, -14, 0);
+
+    // ── Trims almenü: a modell T1..T8 trimje (a gombjuk a rádióé: System › Controls) ──
+    list = g.subTrims.list;
+    {   static const NumSpec sTS = { 1, 25, 1, 0, "%", "Trim step" };
+        static const NumSpec sTV = { -100, 100, 1, 0, "%", "Trim value" };
+        r = add("Trim step", "Size of one button press");
+        s.trimStep = num_field_create(r, sTS, 1, [](int32_t x, void*) { WireTrims t = g.m->trims; t.step = (uint8_t)x; g.link->setTrims(t); }, nullptr); right(s.trimStep);
+        for (int t = 0; t < TRIM_MAX; t++) {
+            char tt[6]; snprintf(tt, sizeof tt, "T%d", t + 1);
+            r = row_card(list, tt, "", &s.trimLbl[t]);
+            s.trimVal[t] = num_field_create(r, sTV, 0, [](int32_t x, void* u) { WireTrims w = g.m->trims; w.v[(intptr_t)u] = (int8_t)x; g.link->setTrims(w); }, (void*)(intptr_t)t);
+            right(s.trimVal[t]);
+        }
+        r = add("Trim sounds", "Beep at the ends and the centre");
+        s.trimSnd = switch_create(r, true, [](bool on, void*) { WireProfileMeta pm = g.m->prof; pm.trim_sound_off = on ? 0 : 0xFFFF; g.link->setProfileMeta(pm); }, nullptr);
+        lv_obj_align(s.trimSnd, LV_ALIGN_RIGHT_MID, -14, 0);
+        r = add("Centre all trims", "Set T1-T8 back to 0");
+        lv_obj_t* b = pill_button(r, LV_SYMBOL_REFRESH "  Centre", 132, ACC); right(b);
+        lv_obj_add_event_cb(b, [](lv_event_t*) { WireTrims t = g.m->trims; memset(t.v, 0, sizeof t.v); g.link->setTrims(t); toast(LV_SYMBOL_OK "  Trims centred", OK); }, LV_EVENT_CLICKED, nullptr);
+    }
 
     // ════ SYSTEM fül ════
     list = listS;
@@ -582,11 +410,16 @@ static void build_settings(lv_obj_t* parent) {
         s.wifiBtn = pill_button(s.wifiRow, "Open  " LV_SYMBOL_RIGHT, 112, ACC); right(s.wifiBtn);
         lv_obj_add_event_cb(s.wifiBtn, [](lv_event_t*) { open_wireless(); }, LV_EVENT_CLICKED, nullptr);
     }
-    sec("Input");
+    sec("Radio (input profile)");
+    open_row("Controls", "Teach sticks, pots, buttons and trims", &s.ctlBtn, open_controls);
+    open_row("Calibration", "Range, centre, deadband", &s.calBtn, open_cal);
+    r = add("Panel buttons and pots", "Use the JP1 pins with this radio");       // a rádióé (System > Panel I/O)
+    s.pioUse = switch_create(r, false, [](bool on, void*) { WireProfileMeta pm = g.m->prof; pm.panel_io = on ? 1 : 0; g.link->setProfileMeta(pm); }, nullptr);
+    lv_obj_align(s.pioUse, LV_ALIGN_RIGHT_MID, -14, 0);
+    open_row("Panel I/O", "Buttons and pots wired to JP1", &s.pioBtn, open_pio);
     r = add("Input device", "Source of the stick data");
     s.mode = choice_field_create(r, "Input device", MODE_OPTS, 5, 0, mode_changed, nullptr); right(s.mode);
     s.usbRow = sub_row(list, "USB options", "Pad port, raw HID, stall recovery", g.subUsb, nullptr, &s.usbOpen);          // csak USB-kontrollernél
-    open_row("Panel I/O", "Buttons and pots wired to JP1", &s.pioBtn, open_pio);
     sec("Sound and alerts");
     r = open_row("Sound setup", "", &s.sndBtn, open_sound);                     // a hang a készüléké (nem profilonként)
     s.sndHint = lv_obj_get_child(r, 1); lv_obj_set_width(s.sndHint, 290); lv_label_set_long_mode(s.sndHint, LV_LABEL_LONG_DOT);
@@ -729,8 +562,21 @@ static void refresh_settings() {
         static const char* const PO[] = { "Device default output", "CRSF (ELRS)", "PPM trainer", "USB joystick" };
         k = snprintf(t, sizeof t, "%s", PO[g.m->prof.out_sel <= 3 ? g.m->prof.out_sel : 0]);
         if (g.m->prof.model_id) k += snprintf(t + k, sizeof t - k, ", ID %u", g.m->prof.model_id);
-        if (g.m->prof.panel_io) snprintf(t + k, sizeof t - k, ", panel I/O");
-        set_text_if_changed(s.modelSetHint, t); }
+        set_text_if_changed(s.modelSetHint, t);
+        const WireTrims& tr = g.m->trims; k = snprintf(t, sizeof t, "Step %d%%", tr.step);
+        for (int i = 0; i < TRIM_MAX && k < (int)sizeof t - 8; i++) if (tr.v[i]) k += snprintf(t + k, sizeof t - k, ", T%d %+d", i + 1, tr.v[i]);
+        set_text_if_changed(s.trimHint, t);
+        if (!num_field_busy(s.trimStep)) num_field_set(s.trimStep, tr.step);
+        for (int i = 0; i < TRIM_MAX; i++) {
+            if (!num_field_busy(s.trimVal[i])) num_field_set(s.trimVal[i], tr.v[i]);
+            char owner[CTL_NAME + 1] = "", u[24], d[24], h[64];
+            for (const auto& c : g.m->ctl) if (c.type && c.trim == i + 1) io_name(c.name, CTL_NAME, owner, sizeof owner);
+            trim_btn_label(g.m->tbtn.up[i], u, sizeof u); trim_btn_label(g.m->tbtn.dn[i], d, sizeof d);
+            if (g.m->tbtn.up[i] == 0xFF && g.m->tbtn.dn[i] == 0xFF) snprintf(h, sizeof h, "%s%sno buttons", owner, owner[0] ? ": " : "");
+            else snprintf(h, sizeof h, "%s%s%s / %s", owner, owner[0] ? ": " : "", u, d);
+            set_text_if_changed(s.trimLbl[i], h);
+        }
+        switch_set(s.trimSnd, g.m->prof.trim_sound_off == 0); }
     switch_set(s.inact, gl.inact_enabled); if (!num_field_busy(s.inactMin)) num_field_set(s.inactMin, gl.inact_minutes);
     vis(s.inactMinRow, gl.inact_enabled);                                           // idő csak bekapcsolt riasztásnál
     if (g.prefs) {
@@ -774,7 +620,8 @@ static void refresh_settings() {
     set_text_if_changed(s.storeHint, g.storage[0] ? g.storage : "Restart, safe mode, factory reset");
     if (s.modelHint) {
         const Model& m = *g.m;
-        if (m.have_slow && m.slow.prof_name[0]) snprintf(t, sizeof t, "Active: %s", m.slow.prof_name); else snprintf(t, sizeof t, "No profile loaded  -  load, save, rename");
+        if (m.have_slow && m.slow.radio) snprintf(t, sizeof t, "%s  /  %s", m.slow.radio_name, m.slow.model ? m.slow.prof_name : "(model not saved)");
+        else snprintf(t, sizeof t, "Not saved yet  -  radios and models on the SD card");
         set_text_if_changed(s.modelHint, t);
     }
 }
@@ -790,8 +637,22 @@ static void telem_back() { g.inTelem = false; refresh_settings(); lv_obj_remove_
 static void open_telem() { g.inTelem = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); telem_open(); }
 static void logic_back() { g.inLogic = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_logic() { g.inLogic = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); logic_open(); }
-static void mixes_back() { g.inMixes = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_mixes() { g.inMixes = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); mixes_open(); }
+static bool g_mixFromEdit = false;
+static void mixes_back() {
+    g.inMixes = false;
+    if (g_mixFromEdit) { g_mixFromEdit = false; refresh_edit(); lv_obj_remove_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.edit.page, FX_BACK); return; }
+    refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK);
+}
+static void open_mixes() { g.inMixes = true; g_mixFromEdit = false; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); mixes_open(); }
+static void open_mixes_for(int ch) { g.inMixes = true; g_mixFromEdit = true; lv_obj_add_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN); mixes_open(ch); }
+static void inputs_back() { g.inInputs = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
+static void open_inputs() { g.inInputs = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); inputs_open(); }
+static void curves_back() { g.inCurves = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
+static void open_curves() { g.inCurves = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); curve_open(); }
+static void gvars_back() { g.inGvars = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
+static void open_gvars() { g.inGvars = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); gvars_open(); }
+static void controls_back() { g.inControls = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
+static void open_controls() { g.inControls = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); controls_open(); }
 static void find_back() { g.inFind = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_find() { if (g.tab != TAB_MODEL) goto_tab(TAB_MODEL); g.inFind = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); findmodel_open(); }
 static void profiles_back() { g.inProfiles = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
@@ -898,7 +759,7 @@ static void update_statusbar() {
     }
     // profilnév, LQ
     char b[24];
-    set_text_if_changed(g.prof, m.have_slow && m.slow.prof_name[0] ? m.slow.prof_name : "no profile");
+    set_text_if_changed(g.prof, m.have_slow && m.slow.model && m.slow.prof_name[0] ? m.slow.prof_name : "not saved");
     int lq = m.have_slow && m.flag(LF_LINK_OK) ? m.slow.link.lq : 0;
     int n = lq >= 90 ? 4 : lq >= 70 ? 3 : lq >= 40 ? 2 : lq > 0 ? 1 : 0;
     uint32_t lc = lq >= 80 ? OK : (lq >= 50 ? WARN : (lq > 0 ? BAD : DIM));
@@ -928,9 +789,9 @@ static void show_page(lv_obj_t* page, FxKind k) { lv_obj_remove_flag(page, LV_OB
 void goto_tab(int tab) {
     if (tab < 0 || tab >= TAB_COUNT) return;
     const int prevTab = g.tab;
-    const bool deep = g.inEdit || g.inCurve || g.inSrc || g.subOpen || g.inCal || g.inTimers || g.inSf || g.inSound || g.inTelem || g.inLogic || g.inMixes || g.inFind || g.inProfiles || g.inElrs || g.inOutput ||
+    const bool deep = g.inEdit || g.inInputs || g.inCurves || g.inGvars || g.inControls || g.subOpen || g.inCal || g.inTimers || g.inSf || g.inSound || g.inTelem || g.inLogic || g.inMixes || g.inFind || g.inProfiles || g.inElrs || g.inOutput ||
                       g.inDiag || g.inWireless || g.inWizard || g.inHomeCfg || g.inPio;   // almenüből a saját fülére: "vissza" irány
-    g.tab = tab; g.inEdit = false; g.inCurve = false; g.inSrc = false; g.inCal = false; g.inTimers = false; g.inSf = false; g.inSound = false; g.inTelem = false; g.inLogic = false; g.inMixes = false; g.inFind = false; g.inProfiles = false; g.inElrs = false; g.inOutput = false; g.inDiag = false; g.inWireless = false; g.inWizard = false; g.inHomeCfg = false; g.inPio = false; sub_close_all(); homecfg_close(); pio_close(); wizard_close(); wireless_close(); curve_close(); mixsrc_close(); cal_close(); timers_close(); sf_close(); sound_close(); telem_close(); logic_close(); mixes_close(); findmodel_close(); profiles_close(); elrs_close(); output_close(); diag_close();
+    g.tab = tab; g.inEdit = false; g.inInputs = false; g.inCurves = false; g.inGvars = false; g.inControls = false; g.inCal = false; g.inTimers = false; g.inSf = false; g.inSound = false; g.inTelem = false; g.inLogic = false; g.inMixes = false; g.inFind = false; g.inProfiles = false; g.inElrs = false; g.inOutput = false; g.inDiag = false; g.inWireless = false; g.inWizard = false; g.inHomeCfg = false; g.inPio = false; sub_close_all(); homecfg_close(); pio_close(); wizard_close(); wireless_close(); curve_close(); inputs_close(); gvars_close(); controls_close(); cal_close(); timers_close(); sf_close(); sound_close(); telem_close(); logic_close(); mixes_close(); findmodel_close(); profiles_close(); elrs_close(); output_close(); diag_close();
     lv_obj_add_flag(home_root(), LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g.chans.page, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN);  lv_obj_add_flag(g.sett.pageModel, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g.sett.pageSys, LV_OBJ_FLAG_HIDDEN);
     if (tab == TAB_MODEL) g.sett.page = g.sett.pageModel; else if (tab == TAB_SYSTEM) g.sett.page = g.sett.pageSys;   // ide térnek vissza a részképernyők
@@ -1040,7 +901,7 @@ static void update_thr_warn() {
     if (!want) return;
     int ch = m.global.thr_ch < LINK_NUM_CHANNELS ? m.global.thr_ch : 2;
     // nyugalmi állás: a csatorna failsafe-értéke (autó / hajó: semleges), különben a minimum (a motor ugyanígy dönt)
-    const WireChannel& tc = m.ch[ch]; bool neutral = tc.fs_mode == 1 && tc.fs_value > -90;
+    const WireOutput& tc = m.out[ch]; bool neutral = tc.fs_mode == 1 && tc.fs_value > -90;
     char b[64];
     if (neutral && tc.fs_value >= -2 && tc.fs_value <= 2) snprintf(b, sizeof b, "Move CH%d to neutral (centre) to enable output.", ch + 1);
     else if (neutral) snprintf(b, sizeof b, "Move CH%d to its rest position (%+d%%) to enable output.", ch + 1, tc.fs_value);
@@ -1081,8 +942,11 @@ void init(Model* m, LinkClient* link) {
     lv_obj_remove_flag(g.scr, LV_OBJ_FLAG_SCROLLABLE);
     g.content = make_plain(g.scr, 0, BAR_H, SW, CONTENT_H);
     home_build(g.content, m, link, open_homecfg); home_set_find_cb(open_find); build_channels(g.content); build_edit(g.content);
-    curve_build(g.content, m, link, curve_back);
-    mixsrc_build(g.content, m, link, src_back);
+    srcpick_init(m);
+    curve_build(g.content, m, link, curves_back);
+    inputs_build(g.content, m, link, inputs_back);
+    gvars_build(g.content, m, link, gvars_back);
+    controls_build(g.content, m, link, controls_back);
     build_settings(g.content);
     cal_build(g.content, m, link, cal_back);
     wizard_build(g.content, m, link, wizard_back);
@@ -1114,8 +978,9 @@ void update() {
     nav_update();
     if (g.m->rev != g.seenRev) {                                   // a konfiguráció változott: a mezők frissítése
         g.seenRev = g.m->rev;
-        if (g.inCurve) curve_refresh(); else if (g.inSrc) { mixsrc_refresh(); } else if (g.inEdit) refresh_edit();
-        else if (g.inCal) cal_refresh(); else if (g.inTimers) timers_refresh(); else if (g.inSf) sf_refresh(); else if (g.inSound) sound_refresh(); else if (g.inTelem) telem_refresh(); else if (g.inLogic) logic_refresh(); else if (g.inMixes) mixes_refresh(); else if (g.inProfiles) profiles_refresh(); else if (g.inElrs) elrs_refresh(); else if (g.inOutput) output_refresh(); else if (g.inWireless) wireless_refresh(); else if (g.inDiag) diag_refresh();
+        if (g.inMixes) mixes_refresh(); else if (g.inEdit) refresh_edit();
+        else if (g.inInputs) inputs_refresh(); else if (g.inCurves) curve_refresh(); else if (g.inGvars) gvars_refresh(); else if (g.inControls) controls_refresh();
+        else if (g.inCal) cal_refresh(); else if (g.inTimers) timers_refresh(); else if (g.inSf) sf_refresh(); else if (g.inSound) sound_refresh(); else if (g.inTelem) telem_refresh(); else if (g.inLogic) logic_refresh(); else if (g.inProfiles) profiles_refresh(); else if (g.inElrs) elrs_refresh(); else if (g.inOutput) output_refresh(); else if (g.inWireless) wireless_refresh(); else if (g.inDiag) diag_refresh();
         else if (g.inPio) { pio_refresh(); refresh_settings(); }
         else if (is_settings_tab(g.tab)) refresh_settings(); else if (g.tab == TAB_CHANNELS) refresh_channels();
     }
@@ -1140,9 +1005,8 @@ void update() {
         if (g.tab == TAB_SYSTEM && now - fh >= 1000) { fh = now; char t[80];
             if (gpslog_logging()) snprintf(t, sizeof t, "Writing logs/%s, %lu rows", gpslog_file(), (unsigned long)gpslog_lines()); else snprintf(t, sizeof t, "Not recording now");
             set_text_if_changed(g.sett.logNow, t); } }
-    if (g.inCurve) curve_update();
-    else if (g.inSrc) mixsrc_update();
-    else if (g.inEdit) update_edit();
+    if (g.inInputs) inputs_update();
+    else if (g.inEdit && !g.inMixes) update_edit();
     else if (g.inCal) cal_update();
     else if (g.inWizard) wizard_update();
     else if (g.tab == TAB_HOME) home_update();
@@ -1150,19 +1014,19 @@ void update() {
 }
 
 void onEvent(uint8_t ev, uint16_t arg) {
+    if (ev == EV_PROFILE) { profiles_library_changed(); return; }
     if (ev != EV_TOAST) return;
     switch (arg) {
         case TOAST_SAVED:           toast(LV_SYMBOL_OK "  Settings saved", OK); break;
-        case TOAST_PROFILE_SAVED:   toast(LV_SYMBOL_OK "  Profile saved", OK); break;
-        case TOAST_PROFILE_LOADED:  toast(LV_SYMBOL_OK "  Profile loaded", ACC); break;
-        case TOAST_PROFILE_DELETED: toast("Profile deleted", WARN); break;
-        case TOAST_NO_PROFILE:      toast(LV_SYMBOL_WARNING "  No profile for this device", WARN); break;
+        case TOAST_PROFILE_SAVED:   toast(LV_SYMBOL_OK "  Saved to the SD card", OK); break;
+        case TOAST_PROFILE_LOADED:  toast(LV_SYMBOL_OK "  Loaded", ACC); break;
+        case TOAST_PROFILE_DELETED: toast("Deleted", WARN); break;
+        case TOAST_NO_PROFILE:      toast(LV_SYMBOL_WARNING "  Nothing to save to", WARN); break;
         case TOAST_FLASH_ERROR:     toast(LV_SYMBOL_WARNING "  Storage write failed", BAD); break;
     }
 }
 
-lv_obj_t* dbg_trim_zero() { return g.edit.trimZero; }
-lv_obj_t* dbg_sub_btn(int id) { switch (id) { case 0: return g.edit.trimOpen; case 1: return g.edit.fsOpen; case 7: return g.edit.svOpen; case 8: return g.edit.rateOpen; case 9: return g.sett.modelOpen; case 10: return g.sett.logOpen; case 2: return g.sett.safetyOpen; case 3: return g.sett.usbOpen; case 5: return g.sett.dispOpen; case 6: return g.sett.batOpen; default: return g.sett.deviceOpen; } }
+lv_obj_t* dbg_sub_btn(int id) { switch (id) { case 9: return g.sett.modelOpen; case 10: return g.sett.logOpen; case 11: return g.sett.trimRow; case 2: return g.sett.safetyOpen; case 3: return g.sett.usbOpen; case 5: return g.sett.dispOpen; case 6: return g.sett.batOpen; default: return g.sett.deviceOpen; } }
 lv_obj_t* dbg_sub_back() { return g.subOpen ? g.subOpen->back : nullptr; }
 lv_obj_t* dbg_switch(int id) { switch (id) { case 0: return g.sett.thr; case 1: return g.sett.inact; default: return sound_dbg_voice(); } }
 bool dbg_sub_open() { return g.subOpen != nullptr; }
@@ -1175,21 +1039,20 @@ lv_obj_t* dbg_channel_row(int i) { return g.chans.row[i]; }
 lv_obj_t* dbg_back_button() { return g.edit.back; }
 lv_obj_t* dbg_save_button() { return g.saveBtn; }
 lv_obj_t* dbg_edit_list() { return g.edit.list; }
-lv_obj_t* dbg_curve_button() { return g.edit.curveBtn; }
-lv_obj_t* dbg_dr_switch() { return g.edit.drSw; }
-lv_obj_t* dbg_rate_hint() { return g.edit.rateHint; }
 lv_obj_t* dbg_model_set_hint() { return g.sett.modelSetHint; }
-lv_obj_t* dbg_dr_curve_button() { return g.edit.drCurveBtn; }
-bool      dbg_dr_rows_visible() { return !lv_obj_has_flag(g.edit.drWRow, LV_OBJ_FLAG_HIDDEN); }
 lv_obj_t* dbg_settings_list(int tab) { return lv_obj_get_child(tab == TAB_SYSTEM ? g.sett.pageSys : g.sett.pageModel, 0); }
 int dbg_tab_of(lv_obj_t* o) {                                 // melyik fül oldalán van egy beállítás-elem
     for (lv_obj_t* p = o; p; p = lv_obj_get_parent(p)) { if (p == g.sett.pageModel) return TAB_MODEL; if (p == g.sett.pageSys) return TAB_SYSTEM; if (p == g.chans.page) return TAB_CHANNELS; }
     return TAB_HOME;
 }
 lv_obj_t* dbg_edit_btn(int id) {
-    switch (id) { case 0: return g.edit.tLearn[0]; case 1: return g.edit.tLearn[1]; case 2: return g.edit.tClear[0]; case 3: return g.edit.tClear[1];
-                  case 4: return g.edit.capBtn; case 5: return g.edit.clrBtn; case 7: return g.edit.tVirt[0]; case 8: return g.edit.tVirt[1]; default: return g.edit.trimSnd; }
+    switch (id) { case 4: return g.edit.capBtn; case 5: return g.edit.clrBtn; case 6: return g.edit.mixBtn; case 7: return g.edit.name; default: return g.edit.rev; }
 }
+lv_obj_t* dbg_inputs_button() { return g.sett.inBtn; }
+lv_obj_t* dbg_curves_button() { return g.sett.cvBtn; }
+lv_obj_t* dbg_gvars_button() { return g.sett.gvBtn; }
+lv_obj_t* dbg_controls_button() { return g.sett.ctlBtn; }
+lv_obj_t* dbg_trim_value(int t) { return g.sett.trimVal[t]; }
 lv_obj_t* dbg_home_arrow(int) { return home_dbg_timer_btn(); }
 int dbg_home_timer() { return home_dbg_timer(); }
 bool dbg_home_arc_visible() { return home_dbg_arc_visible(); }
@@ -1197,7 +1060,6 @@ bool dbg_home_big_visible() { return home_dbg_big_visible(); }
 lv_obj_t* dbg_home_cfg_button() { return g.sett.homeBtn; }
 lv_obj_t* dbg_pio_button() { return g.sett.pioBtn; }
 lv_obj_t* dbg_pio_use() { return g.sett.pioUse; }
-lv_obj_t* dbg_src_card(int i) { return lv_obj_get_parent(g.edit.srcHint[i]); }
 lv_obj_t* dbg_cal_button() { return g.sett.calBtn; }
 lv_obj_t* dbg_wizard_button() { return g.sett.wizBtn; }
 lv_obj_t* dbg_timers_button() { return g.sett.tmBtn; }

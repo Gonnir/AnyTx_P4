@@ -11,7 +11,7 @@ namespace ui {
 typedef void (*LearnCb)(bool ok, const TeachResult& r, void* user);
 
 void learn_init(Model* m);
-void learn_start(const char* title, TeachKind kind, LearnCb cb, void* user);
+void learn_start(const char* title, TeachKind kind, LearnCb cb, void* user, bool panel = false);   // panel: a panel potjai / gombjai is
 void learn_update();            // ~30 Hz, a UI update() hívja
 bool learn_active();
 void learn_cancel();

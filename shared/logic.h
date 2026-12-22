@@ -29,7 +29,12 @@ enum LsOp : uint8_t {
     LSO_LOGIC = 8,      // egy másik logikai kapcsoló
     LSO_TELEM = 9,      // telemetria-szenzor (TS_*), az értéke a szenzor egész egységében (105 = 10,5 V)
     LSO_TIMER = 10,     // időzítő (0..3), az értéke másodperc
+    LSO_MAX   = 11,     // fix +100 % ("MAX"; csak bemenet- és keverősor-forrás)
+    LSO_INPUT = 12,     // bemenet I1..I16 (%), a trimmel
+    LSO_TRIM  = 13,     // trim T1..T8 (%)
+    LSO_GVAR  = 14,     // globális változó GV1..GV9 (a saját értéke)
 };
+#define GVAR_MAX 9
 
 // neg bitjei: a kapcsoló-operandus tagadása
 #define LS_NEG_A   0x01
@@ -52,7 +57,8 @@ struct WireLogic {                 // 16 bájt
 static_assert(sizeof(WireLogic) == 16, "WireLogic size");
 
 static inline bool ls_op_analog(uint8_t t) {
-    return t == LSO_AXIS || t == LSO_CHANNEL || t == LSO_VAXIS || t == LSO_PAXIS || t == LSO_TELEM || t == LSO_TIMER;
+    return t == LSO_AXIS || t == LSO_CHANNEL || t == LSO_VAXIS || t == LSO_PAXIS || t == LSO_TELEM || t == LSO_TIMER ||
+           t == LSO_INPUT || t == LSO_TRIM || t == LSO_GVAR;
 }
 static inline bool ls_op_bool(uint8_t t) { return t == LSO_BUTTON || t == LSO_VIRT || t == LSO_PBTN || t == LSO_LOGIC; }
 // Hány index van egy operandus-fajtában
@@ -61,6 +67,7 @@ static inline int ls_op_count(uint8_t t) {
         case LSO_AXIS: return 16;   case LSO_BUTTON: return 32; case LSO_CHANNEL: return 16; case LSO_VIRT: return 16;
         case LSO_VAXIS: return 8;   case LSO_PAXIS: return 11;  case LSO_PBTN: return 7;     case LSO_LOGIC: return LS_MAX;
         case LSO_TELEM: return TS_COUNT; case LSO_TIMER: return 4;
+        case LSO_MAX: return 1;     case LSO_INPUT: return 16;  case LSO_TRIM: return 8;     case LSO_GVAR: return GVAR_MAX;
         default: return 0;
     }
 }
@@ -77,6 +84,7 @@ static inline bool ls_func_bool2(uint8_t f) { return f >= LS_AND && f <= LS_STIC
 static inline void ls_x_range(uint8_t a_type, uint8_t a_idx, int32_t* lo, int32_t* hi) {
     if (a_type == LSO_TELEM && a_idx < TS_COUNT) { *lo = TELEM_SENSORS[a_idx].lo; *hi = TELEM_SENSORS[a_idx].hi; }
     else if (a_type == LSO_TIMER) { *lo = -5999; *hi = 5999; }
+    else if (a_type == LSO_GVAR) { *lo = -1024; *hi = 1024; }
     else { *lo = -100; *hi = 100; }
 }
 static inline bool ls_valid(const WireLogic& l) {

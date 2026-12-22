@@ -23,7 +23,7 @@
 #include <stddef.h>
 #include <string.h>
 
-#define ANYTX_LINK_VERSION      13  // 13: szabad keverősorok (CS_MIXL), SF_SAY_VALUE; 12: logikai kapcsolók (CS_LOGIC, SRC_LOGIC, WireFast.ls_state); 11: szervó-végkitérés (WireChannel.lim_*, subtrim, slow_*), telemetria (MSG_TELEM); 10: 10: dual rate (WireChannel.dr_*, WireFast.dr_active, SF_DUAL_RATE); 9: a saját Bluetooth-kimenet kivéve (out 0..2, CMD 9 szabad); 8: Bluetooth kimenet (out 3, WireSlow.out_state, CMD_BT_FORGET); 7: 7: profilonkénti kimenet (WireProfileMeta.out_sel), WireSlow.out_mode = a futó kimenet; 6: ADS1115 (11 panel-hely, WireFast.ads_addr); 2: virtuális gombok (MSG_VIRT, SRC_VIRT, virtuális trim-gombok); 3: virtuális tengelyek (SRC_VAXIS); 4: 16 virtuális gomb; 5: panel I/O (SRC_PAXIS/PBTN, CS_PANELIO)
+#define ANYTX_LINK_VERSION      14  // 14: EdgeTX-modell (CS_EXPO, CS_INNAME, CS_OUTPUT, CS_CURVE, CS_TRIMS, CS_GVAR, 64 keverősor; a rádió: CS_CONTROL, CS_TRIMBTN; WireChannel és SF_DUAL_RATE kivéve, SF_ADJUST_GV), rádió / modell könyvtár (WireLibReq, WireLibItem); 13: szabad keverősorok (CS_MIXL), SF_SAY_VALUE; 12: logikai kapcsolók (CS_LOGIC, SRC_LOGIC, WireFast.ls_state); 11: szervó-végkitérés (WireChannel.lim_*, subtrim, slow_*), telemetria (MSG_TELEM); 10: 10: dual rate (WireChannel.dr_*, WireFast.dr_active, SF_DUAL_RATE); 9: a saját Bluetooth-kimenet kivéve (out 0..2, CMD 9 szabad); 8: Bluetooth kimenet (out 3, WireSlow.out_state, CMD_BT_FORGET); 7: 7: profilonkénti kimenet (WireProfileMeta.out_sel), WireSlow.out_mode = a futó kimenet; 6: ADS1115 (11 panel-hely, WireFast.ads_addr); 2: virtuális gombok (MSG_VIRT, SRC_VIRT, virtuális trim-gombok); 3: virtuális tengelyek (SRC_VAXIS); 4: 16 virtuális gomb; 5: panel I/O (SRC_PAXIS/PBTN, CS_PANELIO)
 #define ANYTX_LINK_BAUD         921600
 #define ANYTX_LINK_SOF          0xA5
 #define ANYTX_LINK_MAX_PAYLOAD  255
@@ -34,12 +34,11 @@
 // a static_assert-ek lent jelzik, hogy a vezetékformátumot is bővíteni kell.
 #define LINK_NUM_CHANNELS   16
 #define LINK_MAX_AXES       16
-#define LINK_MAX_MIX_SRC    3
 #define LINK_MAX_SF         12
 #define LINK_MAX_TIMERS     4
 #define LINK_MAX_TRIGGERS   6
 #define LINK_SOUND_EVENTS   13
-#define LINK_PROFILE_NAME   14
+#define LINK_PROFILE_NAME   16    // a rádió és a modell neve (lezáróval)
 #define LINK_TUNNEL_MAX     128   // egy MSG_TUNNEL keret legfeljebb ennyi bájtot visz
 
 // ─── Üzenettípusok ───────────────────────────────────────────────────────────
@@ -64,9 +63,9 @@ enum LinkMsg : uint8_t {
     MSG_CFG_SET     = 0x22,   // [section][index][wire struct]  -> ACK/NAK
     MSG_CFG_COMMIT  = 0x23,   // [flags]  bit0: mentés a profilba is
 
-    // profilok
-    MSG_PROF_LIST   = 0x30,   // ESP kér; RP: MSG_PROF_ITEM sorozat
-    MSG_PROF_ITEM   = 0x31,   // WireProfItem
+    // könyvtár: rádiók (input-profilok) és modelljeik az SD-n, lapozva
+    MSG_PROF_LIST   = 0x30,   // ESP kér: WireLibReq; RP: ACK, majd MSG_PROF_ITEM sorozat (legfeljebb LINK_LIB_PAGE, vagy egy üres, ha nincs)
+    MSG_PROF_ITEM   = 0x31,   // WireLibItem
     MSG_PROF_CMD    = 0x32,   // WireProfCmd -> ACK/NAK
 
     // parancsok
@@ -91,8 +90,8 @@ enum LinkErr : uint8_t {
 
 enum CfgSection : uint8_t {
     CS_GLOBAL  = 1,   // index 0            WireGlobal
-    CS_CHANNEL = 2,   // index 0..15        WireChannel
-    CS_CAL     = 3,   // index 0..15        WireCal
+    CS_EXPO    = 2,   // index 0..63        WireExpo (shared/model_def.h): a bemenetek sorai
+    CS_CAL     = 3,   // index 0..15        WireCal (a rádióé)
     CS_SF      = 4,   // index 0..11        WireSF
     CS_TIMER   = 5,   // index 0..3         WireTimer
     CS_SOUND   = 6,   // index 0            WireSound
@@ -100,7 +99,14 @@ enum CfgSection : uint8_t {
     CS_PANELIO = 8,   // index 0..10        WirePanelPin (0..6: a JP1 lábai, 7..10: ADS1115 A0..A3; globális)
     CS_TALARM  = 9,   // index 0..3         WireTAlarm (shared/telem.h): telemetria-riasztások, profilonként
     CS_LOGIC   = 10,  // index 0..15        WireLogic (shared/logic.h): logikai kapcsolók, profilonként
-    CS_MIXL    = 11,  // index 0..15        WireMixLine (shared/mixes.h): szabad keverősorok, profilonként
+    CS_MIXL    = 11,  // index 0..63        WireMixLine (shared/model_def.h): a modell keverősorai
+    CS_OUTPUT  = 12,  // index 0..15        WireOutput: a modell kimenetei CH1..CH16
+    CS_CONTROL = 13,  // index 0..23        WireControl: a rádió betanított vezérlői
+    CS_INNAME  = 14,  // index 0..15        WireName: a bemenetek neve
+    CS_CURVE   = 15,  // index 0..15        WireCurve: CV1..CV16
+    CS_TRIMS   = 16,  // index 0            WireTrims: a modell trimjei T1..T8 és a lépés
+    CS_TRIMBTN = 17,  // index 0            WireTrimBtns: a rádió trimgombjai
+    CS_GVAR    = 18,  // index 0..8         WireGVar: GV1..GV9
 };
 
 enum LinkEvent : uint8_t {
@@ -147,10 +153,9 @@ enum LinkTarget : uint8_t { TGT_LOW = 0, TGT_MID = 1, TGT_HIGH = 2 };
 enum LinkBtnMode : uint8_t { BTN_MOMENTARY = 0, BTN_STICKY = 1 };
 #define LINK_TRIM_BTN_NONE 0xFF
 // Special Function típusok (az RP SFType számozásával azonos; a mentett értékek miatt sosem rendezhető át)
-enum LinkSf : uint8_t { SF_NONE = 0, SF_OVERRIDE = 1, SF_PLAY_SOUND, SF_TIMER_SET, SF_TIMER_START, SF_TIMER_STOP, SF_TIMER_RESET, SF_VOLUME, SF_TIMER_RUN, SF_DUAL_RATE, SF_SAY_VALUE };   // SF_SAY_VALUE: override_ch = TS_* szenzor, timer_set_s = ismétlés (s, 0 = egyszer)
-#define LINK_DR_ALL 16
+enum LinkSf : uint8_t { SF_NONE = 0, SF_OVERRIDE = 1, SF_PLAY_SOUND, SF_TIMER_SET, SF_TIMER_START, SF_TIMER_STOP, SF_TIMER_RESET, SF_VOLUME, SF_TIMER_RUN, SF_SAY_VALUE, SF_ADJUST_GV };   // SF_ADJUST_GV: override_ch = GV, timer_idx = mód (0 érték, 1 forrás, 2 léptetés), sound_track = érték (int16), vol_min / vol_max = forrás   // SF_SAY_VALUE: override_ch = TS_* szenzor, timer_set_s = ismétlés (s, 0 = egyszer)
 // EV_BEEP fajtái (a csipogás mintáját a kijelző oldala állítja elő; a beállítások ott szűrnek)
-enum LinkBeep : uint8_t { BEEP_TRIM = 1, BEEP_TRIM_CENTER = 2, BEEP_TRIM_LIMIT = 3, BEEP_COUNTDOWN = 4, BEEP_ALERT = 5, BEEP_TEST = 6 };   // SF_DUAL_RATE: override_ch = 0..15 one channel, 16 = every channel
+enum LinkBeep : uint8_t { BEEP_TRIM = 1, BEEP_TRIM_CENTER = 2, BEEP_TRIM_LIMIT = 3, BEEP_COUNTDOWN = 4, BEEP_ALERT = 5, BEEP_TEST = 6 };
 
 enum LinkFlags : uint8_t {
     LF_CONNECTED = 1 << 0,   // van bemeneti eszköz
@@ -167,6 +172,7 @@ enum LinkFlags : uint8_t {
 #include "telem.h"
 #include "logic.h"
 #include "mixes.h"
+#include "model_def.h"
 
 #pragma pack(push, 1)
 
@@ -187,7 +193,7 @@ struct WireAck {
     uint8_t  code;             // LinkErr
 };
 
-struct WireFast {              // 122 bájt
+struct WireFast {              // 168 bájt
     uint16_t ch[LINK_NUM_CHANNELS];     // CRSF egység 172..1811, override-ok után
     int16_t  axes[LINK_MAX_AXES];       // normalizált bemenet, -32768..32767
     uint32_t buttons;
@@ -199,8 +205,9 @@ struct WireFast {              // 122 bájt
     uint16_t pio_btn;                   // bit i = a láb gombja lenyomva (pergésmentesítve)
     uint8_t  pio_on;                    // az aktív profil használja-e
     uint8_t  ads_addr;                  // ADS1115: 0 = nincs használva, 1 = nem található, 0x48..0x4B = megvan ezen a címen
-    uint16_t dr_active;                 // bit i = CH i+1 éppen a második rate-jét használja (dual rate)
     uint16_t ls_state;                  // bit i = L(i+1) logikai kapcsoló be
+    int16_t  inp[16];                   // a bemenetek értéke a trimmel (-1024..1024)
+    uint8_t  iline[16];                 // bemenetenként az aktív sor sorszáma (0xFF: nincs)
 };
 
 struct WireLink {
@@ -217,8 +224,9 @@ struct WireSlow {
     uint8_t     source;                      // InputSource
     uint8_t     out_mode;                    // OutputMode
     uint16_t    override_mask;               // bit i = i. csatornát override tartja
-    uint16_t    prof_vid, prof_pid;
-    char        prof_name[LINK_PROFILE_NAME];
+    uint16_t    radio, model;                // az aktív rádió és modell azonosítója (0 = nincs mentve)
+    char        radio_name[LINK_PROFILE_NAME];
+    char        prof_name[LINK_PROFILE_NAME];   // a modell neve
     WireLink    link;
     WireTimerRT timers[LINK_MAX_TIMERS];
     uint8_t     model_id;
@@ -230,29 +238,6 @@ struct WireSlow {
 struct WireEvent { uint8_t ev; uint16_t arg; };
 
 // ── Beállítások ──
-struct WireMix  { uint8_t type, index; int8_t weight; uint8_t target, btn_mode; };
-
-struct WireChannel {                         // 45 bájt
-    uint8_t  base;
-    WireMix  src[LINK_MAX_MIX_SRC];
-    int8_t   expo;
-    uint8_t  curve_on;
-    int8_t   curve[5];
-    int8_t   weight, trim;
-    uint8_t  fs_mode;
-    int8_t   fs_value;
-    uint8_t  trim_up, trim_dn, trim_step;
-    // dual rate: a második rate-készlet (Dual rate special function kapcsolja); dr_on = 0: a csatorna nem vesz részt
-    uint8_t  dr_on;
-    int8_t   dr_weight, dr_expo;
-    uint8_t  dr_curve_on;
-    int8_t   dr_curve[5];
-    // szervó: végkitérés (min -100..0, max 0..100 %), subtrim (tized %, -500..500), lassítás (tized mp a teljes útra, 0..100)
-    int8_t   lim_min, lim_max;
-    int16_t  subtrim;
-    uint8_t  slow_up, slow_dn;
-};
-
 struct WireCal { int16_t min, center, max; uint8_t deadband; };
 
 struct WireSF {                              // 16 bájt
@@ -291,16 +276,28 @@ struct WireProfileMeta { uint8_t model_id; uint16_t trim_sound_off; uint8_t pane
 // A panel egy JP1-lábának funkciója (CS_PANELIO, index = láb sorszáma)
 struct WirePanelPin { uint8_t func, invert; int16_t min, center, max; uint8_t deadband; };
 
-// ── Profilok ──
-struct WireProfItem {
-    uint8_t  index, total;
-    uint16_t vid, pid;
+// ── Könyvtár ──
+#define LINK_LIB_PAGE 8                       // egy kérésre legfeljebb ennyi tétel
+enum LibKind : uint8_t { LIB_RADIOS = 0, LIB_MODELS = 1 };
+struct WireLibReq  { uint8_t kind; uint16_t radio; uint16_t offset; };   // radio: LIB_MODELS-nél, melyik rádió modelljei
+struct WireLibItem {
+    uint8_t  kind;
+    uint16_t radio;                           // LIB_MODELS: a rádió; LIB_RADIOS: a tétel azonosítója is
+    uint16_t total, index;                    // index = offset + n; total = 0: nincs tétel (az id is 0)
+    uint16_t id;                              // a rádió / modell azonosítója
+    uint16_t vid, pid;                        // rádió: a kötött USB-eszköz (MANUAL_VID: nincs kötve)
     char     name[LINK_PROFILE_NAME];
     uint8_t  active;
-    uint8_t  out_sel;                         // a profil kimenete (0 = készülék-alap, 1 CRSF, 2 PPM, 3 USB joystick)
+    uint8_t  out_sel;                         // modell: a kimenete (0 = készülék-alap, 1 CRSF, 2 PPM, 3 USB joystick)
 };
-enum ProfOp : uint8_t { PROF_LOAD = 1, PROF_DELETE, PROF_RENAME, PROF_SAVE_ACTIVE, PROF_SAVE_NEW };
-struct WireProfCmd { uint8_t op; uint16_t vid, pid; char name[LINK_PROFILE_NAME]; };
+enum ProfOp : uint8_t {
+    LIB_LOAD_RADIO = 1, LIB_LOAD_MODEL, LIB_SAVE,
+    LIB_NEW_RADIO,      // arg: 0 = a csatlakoztatott USB-eszközhöz kötve, 1 = beépített (saját gombok / potok), 2 = kézi (a mostani másolata)
+    LIB_NEW_MODEL,      // arg: 0 = üres (alap), 1 = a mostani másolata
+    LIB_DEL_RADIO, LIB_DEL_MODEL, LIB_REN_RADIO, LIB_REN_MODEL,
+    LIB_BIND_RADIO,     // a csatlakoztatott USB-eszközhöz köti (bedugáskor ez töltődik be)
+};
+struct WireProfCmd { uint8_t op; uint16_t radio, model; uint8_t arg; char name[LINK_PROFILE_NAME]; };
 
 struct WireCmd { uint8_t cmd; int32_t arg; };
 
@@ -328,9 +325,8 @@ struct WireElrsWrite { uint8_t field_id, kind; int32_t value; char str[48]; };  
 
 #pragma pack(pop)
 
-static_assert(sizeof(WireFast)     == 122, "WireFast");
+static_assert(sizeof(WireFast)     == 168, "WireFast");
 static_assert(sizeof(WirePanelPin) == 9, "WirePanelPin");
-static_assert(sizeof(WireChannel)  == 45, "WireChannel");
 static_assert(sizeof(WireSF)       == 16, "WireSF");
 static_assert(sizeof(WireGlobal)   == 22, "WireGlobal");
 static_assert(sizeof(WireSound)    == 70, "WireSound");

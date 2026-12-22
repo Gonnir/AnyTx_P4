@@ -114,16 +114,16 @@ static void update_gimbals(WInst& w, const Model& m) {
     if (v[2] != w.last[2] || v[3] != w.last[3]) { w.last[2] = v[2]; w.last[3] = v[3]; lv_obj_set_pos(w.dotR, c0 + v[2] * PAD_TRAVEL / 100, c0 - v[3] * PAD_TRAVEL / 100); }
     char b[12];
     for (int i = 0; i < 4; i++) { fmt_pct(b, sizeof b, m.chPercent(i)); set_text_if_changed(w.stick[i], b); }
-    lv_bar_set_value(w.trim[0], m.ch[2].trim, LV_ANIM_OFF); lv_bar_set_value(w.trim[1], m.ch[3].trim, LV_ANIM_OFF);
-    lv_bar_set_value(w.trim[2], m.ch[1].trim, LV_ANIM_OFF); lv_bar_set_value(w.trim[3], m.ch[0].trim, LV_ANIM_OFF);
+    lv_bar_set_value(w.trim[0], m.trims.v[2], LV_ANIM_OFF); lv_bar_set_value(w.trim[1], m.trims.v[3], LV_ANIM_OFF);   // T1..T4 = Ail, Ele, Thr, Rud
+    lv_bar_set_value(w.trim[2], m.trims.v[1], LV_ANIM_OFF); lv_bar_set_value(w.trim[3], m.trims.v[0], LV_ANIM_OFF);
 }
 
 // ─── Csak trimek ─────────────────────────────────────────────────────────────
-// CH1-4 mindig, továbbá minden csatorna, amelyhez trim-gomb tartozik (legfeljebb 8).
+// T1-T4 mindig, továbbá minden trim, amelyhez a rádióban gomb tartozik (legfeljebb 8).
 static uint16_t trim_set(const Model& m, uint8_t* chs, int* n) {
     uint16_t s = 0; int k = 0;
-    for (int i = 0; i < LINK_NUM_CHANNELS && k < 8; i++)
-        if (i < 4 || m.ch[i].trim_up != LINK_TRIM_BTN_NONE || m.ch[i].trim_dn != LINK_TRIM_BTN_NONE) { if (chs) chs[k] = (uint8_t)i; k++; s |= (uint16_t)(1u << i); }
+    for (int i = 0; i < TRIM_MAX && k < 8; i++)
+        if (i < 4 || m.tbtn.up[i] != LINK_TRIM_BTN_NONE || m.tbtn.dn[i] != LINK_TRIM_BTN_NONE) { if (chs) chs[k] = (uint8_t)i; k++; s |= (uint16_t)(1u << i); }
     if (n) *n = k;
     return s;
 }
@@ -137,7 +137,8 @@ static void build_trims(WInst& w, lv_obj_t* c, const Model& m) {
     static const char* const AETR[4] = { "AIL", "ELE", "THR", "RUD" };
     for (int k = 0; k < w.n; k++) {
         int x = 12 + (k % 2) * 226, y = top + (k / 2) * rh; char b[8];
-        if (w.chs[k] < 4) snprintf(b, sizeof b, "%s", AETR[w.chs[k]]); else snprintf(b, sizeof b, "CH%d", w.chs[k] + 1);
+        char own[CTL_NAME + 1] = ""; for (const auto& ct : m.ctl) if (ct.type && ct.trim == w.chs[k] + 1) io_name(ct.name, CTL_NAME, own, sizeof own);
+        if (own[0]) snprintf(b, sizeof b, "%.6s", own); else if (w.chs[k] < 4) snprintf(b, sizeof b, "%s", AETR[w.chs[k]]); else snprintf(b, sizeof b, "T%d", w.chs[k] + 1);
         lv_obj_t* l = make_label(w.root, b, F14, MUTED); lv_obj_set_pos(l, x, y);
         w.bar[k] = make_bar(w.root, 110, 12, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.bar[k], x + 50, y + 4);
         w.val[k] = make_label(w.root, "+0", F16, TEXT); lv_obj_set_width(w.val[k], 50); lv_obj_set_style_text_align(w.val[k], LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(w.val[k], x + 162, y - 1);
@@ -146,7 +147,7 @@ static void build_trims(WInst& w, lv_obj_t* c, const Model& m) {
 static void update_trims(WInst& w, const Model& m) {
     if (trim_set(m, nullptr, nullptr) != w.sig) { h.dirty = true; return; }      // új trim-gomb került egy csatornára: újraépítés
     char b[12];
-    for (int k = 0; k < w.n; k++) { int t = m.ch[w.chs[k]].trim; lv_bar_set_value(w.bar[k], t, LV_ANIM_OFF); fmt_pct(b, sizeof b, t); set_text_if_changed(w.val[k], b); }
+    for (int k = 0; k < w.n; k++) { int t = m.trims.v[w.chs[k]]; lv_bar_set_value(w.bar[k], t, LV_ANIM_OFF); fmt_pct(b, sizeof b, t); set_text_if_changed(w.val[k], b); }
 }
 
 // ─── Időzítő ─────────────────────────────────────────────────────────────────
@@ -778,7 +779,7 @@ uint16_t home_virt_mask() { return (uint16_t)((h.vMoment | h.vLatch) & h.vUsed);
 void home_tick() {
     // a betöltött profil (modell) saját elrendezése; a mentés 1 s-mal az utolsó változás után
     if (h.store && h.m && h.m->have_slow) {
-        if (h.store->select(h.m->slow.prof_vid, h.m->slow.prof_pid, lv_tick_get())) layout_replaced();
+        if (h.store->select(h.m->slow.model ? h.m->slow.radio : 0, h.m->slow.model, lv_tick_get())) layout_replaced();
         if (h.store->reloadIfChanged()) layout_replaced();                 // a webes szerkesztő visszaállította a fájlt
         h.store->poll(lv_tick_get());
     }

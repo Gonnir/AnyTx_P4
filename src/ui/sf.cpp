@@ -7,6 +7,7 @@
 #include "home.h"
 #include "pio.h"
 #include "logic.h"
+#include "srcpick.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -16,17 +17,16 @@ static const char* const SRC_OPTS[]  = { "Input", "Channel", "Virtual button", "
 static int src_idx(uint8_t t) { return t == SRC_CHANNEL ? 1 : (t == SRC_VIRT ? 2 : (t == SRC_PBTN ? 3 : (t == SRC_LOGIC ? 4 : 0))); }
 static const char* const BTN_OPTS[]  = { "Pressed / on", "Released / off" };
 static const char* const LVL_OPTS[]  = { "Above level", "Below level" };
-static const char* const FUNC_OPTS[] = { "Override CH", "Dual rate", "Play sound", "Say value", "Set timer", "Run timer", "Start timer", "Stop timer", "Reset timer", "Volume" };
+static const char* const FUNC_OPTS[] = { "Override CH", "Adjust GV", "Play sound", "Say value", "Set timer", "Run timer", "Start timer", "Stop timer", "Reset timer", "Volume" };
 // a lista sorrendje (az eredeti SF_PICK_ORDER); a mentett SFType-számozás nem rendezhető át
-static const uint8_t FUNC_PICK[] = { SF_OVERRIDE, SF_DUAL_RATE, SF_PLAY_SOUND, SF_SAY_VALUE, SF_TIMER_SET, SF_TIMER_RUN, SF_TIMER_START, SF_TIMER_STOP, SF_TIMER_RESET, SF_VOLUME };
+static const uint8_t FUNC_PICK[] = { SF_OVERRIDE, SF_ADJUST_GV, SF_PLAY_SOUND, SF_SAY_VALUE, SF_TIMER_SET, SF_TIMER_RUN, SF_TIMER_START, SF_TIMER_STOP, SF_TIMER_RESET, SF_VOLUME };
 static const int NFUNC = 10;
 // Say value: a számszerű telemetria-szenzorok
 static uint8_t g_saySens[TS_COUNT]; static const char* g_sayOpts[TS_COUNT]; static int g_sayN = 0;
 static int say_pos(uint8_t s) { for (int i = 0; i < g_sayN; i++) if (g_saySens[i] == s) return i; return 0; }
-// Dual rate: melyik csatorna (0 = mind, 1..16 = CH1..CH16)
-static const char* const DR_CH_OPTS[LINK_NUM_CHANNELS + 1] = { "All channels", "CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8",
-                                                               "CH9", "CH10", "CH11", "CH12", "CH13", "CH14", "CH15", "CH16" };
-static int  dr_idx(uint8_t ch) { return ch >= LINK_DR_ALL ? 0 : ch + 1; }
+// Adjust GV (EdgeTX): melyik GV, hogyan (érték / forrás / léptetés)
+static const char* const GV_OPTS[GVAR_MAX] = { "GV1", "GV2", "GV3", "GV4", "GV5", "GV6", "GV7", "GV8", "GV9" };
+static const char* const GVM_OPTS[3] = { "Set to a value", "Take a source's value", "Step on each trigger" };
 
 static int pick_index(uint8_t type) { for (int i = 0; i < NFUNC; i++) if (FUNC_PICK[i] == type) return i; return 0; }
 static bool fires_above(const WireSF& f) { return f.trig_rising == (f.fire_active != 0); }       // aktív = az "above" oldalon, ha rising
@@ -42,7 +42,7 @@ struct Ctx {
     lv_obj_t *edit = nullptr, *eList = nullptr;
     lv_obj_t *srcCard, *virtCard, *pinCard, *trigCard, *chCard, *fbCard, *flCard, *lvlCard, *fnCard, *ovChCard, *ovPctCard, *sndCard, *tiCard, *tmCard, *tsCard, *vminCard, *vmaxCard, *delCard;
     lv_obj_t *src, *virtF, *pinF, *trigHint, *learnBtn, *clrBtn, *chF, *fb, *fl, *lvl, *fn, *ovCh, *ovPct, *snd, *ti, *tmin, *tsec, *vmin, *vmax, *delBtn;
-    lv_obj_t *drCard = nullptr, *drCh = nullptr, *drNote = nullptr, *lsCard = nullptr, *lsF = nullptr, *sayCard = nullptr, *sayF = nullptr, *repCard = nullptr, *repF = nullptr;
+    lv_obj_t *gvCard = nullptr, *gvF = nullptr, *gvmCard = nullptr, *gvmF = nullptr, *gvvCard = nullptr, *gvvF = nullptr, *gvsCard = nullptr, *gvsF = nullptr, *lsCard = nullptr, *lsF = nullptr, *sayCard = nullptr, *sayF = nullptr, *repCard = nullptr, *repF = nullptr;
     int sel = -1; bool open = false; uint32_t sig = 0xFFFFFFFF;
 } c;
 
@@ -82,13 +82,17 @@ void cb_fn(int i, void*) {
     mutate([&](WireSF& f) {
         f.type = FUNC_PICK[i];
         if (f.type == SF_SAY_VALUE) { if (f.override_ch == TS_NONE || f.override_ch >= TS_COUNT || !TELEM_SENSORS[f.override_ch].numeric) f.override_ch = TS_VOLT; f.timer_set_s = 0; }
-        else if (f.override_ch >= LINK_NUM_CHANNELS) f.override_ch = 0;             // a "minden csatorna" csak a dual rate-nél él, a szenzor csak a Say value-nál
+        else if (f.type == SF_ADJUST_GV) { if (f.override_ch >= GVAR_MAX) f.override_ch = 0; f.timer_idx = 0; f.sound_track = 0; f.vol_min = LSO_AXIS; f.vol_max = 0; }
+        else if (f.override_ch >= LINK_NUM_CHANNELS) f.override_ch = 0;             // a szenzor csak a Say value-nál
         if (f.type == SF_TIMER_SET && f.timer_set_s == 0) f.timer_set_s = 330;
     });
 }
 void cb_say(int i, void*)       { mutate([&](WireSF& f) { f.override_ch = g_saySens[i < g_sayN ? i : 0]; }); }
 void cb_rep(int32_t v, void*)   { mutate([&](WireSF& f) { f.timer_set_s = (uint16_t)v; }); }
-void cb_drch(int i, void*)      { mutate([&](WireSF& f) { f.override_ch = (uint8_t)(i == 0 ? LINK_DR_ALL : i - 1); }); }
+void cb_gv(int i, void*)        { mutate([&](WireSF& f) { f.override_ch = (uint8_t)i; }); }
+void cb_gvm(int i, void*)       { mutate([&](WireSF& f) { f.timer_idx = (uint8_t)i; if (i == 2 && (int16_t)f.sound_track == 0) f.sound_track = 1; }); }
+void cb_gvv(int32_t v, void*)   { mutate([&](WireSF& f) { f.sound_track = (uint16_t)(int16_t)v; }); }
+void cb_gvs(uint8_t t, uint8_t i, void*) { mutate([&](WireSF& f) { f.vol_min = t; f.vol_max = i; }); }
 void cb_ovch(int32_t v, void*)  { mutate([&](WireSF& f) { f.override_ch = (uint8_t)(v - 1); }); }
 void cb_ovpct(int32_t v, void*) { mutate([&](WireSF& f) { f.override_pct = (int8_t)v; }); }
 void cb_snd(uint16_t v, void*)  { mutate([&](WireSF& f) { f.sound_track = v; }); }
@@ -144,7 +148,12 @@ const char* sf_trigger_text(const WireSF& f, char* b, size_t n) {
 const char* sf_function_text(const WireSF& f, char* b, size_t n) {
     switch (f.type) {
         case SF_OVERRIDE:    snprintf(b, n, "Override CH%d to %+d%%", f.override_ch + 1, f.override_pct); break;
-        case SF_DUAL_RATE:   if (f.override_ch >= LINK_DR_ALL) snprintf(b, n, "Dual rate: all channels"); else snprintf(b, n, "Dual rate: CH%d", f.override_ch + 1); break;
+        case SF_ADJUST_GV: {
+            int v = (int16_t)f.sound_track;
+            if (f.timer_idx == 1) { char s[24]; src_name(f.vol_min, f.vol_max, s, sizeof s); snprintf(b, n, "GV%d = %s", f.override_ch + 1, s); }
+            else if (f.timer_idx == 2) snprintf(b, n, "GV%d %+d", f.override_ch + 1, v);
+            else snprintf(b, n, "GV%d = %d", f.override_ch + 1, v);
+            break; }
         case SF_SAY_VALUE:   if (f.timer_set_s) snprintf(b, n, "Say %s, every %d s", f.override_ch < TS_COUNT ? TELEM_SENSORS[f.override_ch].name : "?", f.timer_set_s);
                              else snprintf(b, n, "Say %s", f.override_ch < TS_COUNT ? TELEM_SENSORS[f.override_ch].name : "?"); break;
         case SF_PLAY_SOUND:  if (f.sound_track) { char t[48]; sound_label(f.sound_track, t, sizeof t); snprintf(b, n, "Play: %s", t); } else snprintf(b, n, "Play sound (none chosen)"); break;
@@ -217,10 +226,15 @@ void sf_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.fn = choice_field_create(r, "Function", FUNC_OPTS, NFUNC, 1, cb_fn, nullptr); row_right(c.fn);
     r = row_card(c.eList, "Override channel", "Channel to force"); c.ovChCard = r;
     c.ovCh = num_field_create(r, sOvCh, 1, cb_ovch, nullptr); row_right(c.ovCh);
-    r = row_card(c.eList, "Dual rate channel", "Uses its rate 2 while active"); c.drCard = r;
-    c.drCh = choice_field_create(r, "Dual rate channel", DR_CH_OPTS, LINK_NUM_CHANNELS + 1, 0, cb_drch, nullptr); row_right(c.drCh);
-    c.drNote = make_label(c.eList, "", F14, MUTED); lv_obj_set_width(c.drNote, 452); lv_obj_set_style_pad_left(c.drNote, 6, 0);
-    lv_label_set_long_mode(c.drNote, LV_LABEL_LONG_WRAP);
+    static const NumSpec sGvv = { -1024, 1024, 1, 0, "", "GV value" };
+    r = row_card(c.eList, "Global variable", "Model > Global variables"); c.gvCard = r;
+    c.gvF = choice_field_create(r, "Adjust GV variable", GV_OPTS, GVAR_MAX, 0, cb_gv, nullptr); row_right(c.gvF);
+    r = row_card(c.eList, "Mode", "How the value changes"); c.gvmCard = r;
+    c.gvmF = choice_field_create(r, "Adjust GV mode", GVM_OPTS, 3, 0, cb_gvm, nullptr); row_right(c.gvmF);
+    r = row_card(c.eList, "Value", "Raw GV units (a decimal GV: x10)"); c.gvvCard = r;
+    c.gvvF = num_field_create(r, sGvv, 0, cb_gvv, nullptr); row_right(c.gvvF);
+    r = row_card(c.eList, "Source", "Its value goes into the GV"); c.gvsCard = r;
+    c.gvsF = src_field_create(r, "Adjust GV source", SRCK_ANALOG, nullptr, LSO_AXIS, 0, cb_gvs, nullptr); row_right(c.gvsF);
     r = row_card(c.eList, "Override value", "Held while the condition holds"); c.ovPctCard = r;
     c.ovPct = num_field_create(r, sOvP, 0, cb_ovpct, nullptr); row_right(c.ovPct);
     g_sayN = 0; for (int k = 1; k < TS_COUNT; k++) if (TELEM_SENSORS[k].numeric) { g_saySens[g_sayN] = (uint8_t)k; g_sayOpts[g_sayN] = TELEM_SENSORS[k].name; g_sayN++; }
@@ -262,15 +276,16 @@ void sf_refresh() {
     const WireSF& f = c.m->sf[c.sel];
     bool isLs = f.trig_type == SRC_LOGIC;
     bool isCh = f.trig_type == SRC_CHANNEL, isPin = f.trig_type == SRC_PBTN || isLs, isVirt = f.trig_type == SRC_VIRT || isPin, isBtn = f.trig_type == SRC_BUTTON || isVirt, isAx = f.trig_type == SRC_AXIS, vol = f.type == SF_VOLUME;
-    uint32_t sig = (f.type) | (f.trig_type << 8) | (isCh << 12);
+    uint32_t sig = (f.type) | (f.trig_type << 8) | (isCh << 12) | ((uint32_t)(f.type == SF_ADJUST_GV ? f.timer_idx + 1 : 0) << 16);
     if (sig != c.sig) {                                                  // a láthatóság csak szerkezet-változáskor számolódik újra
         c.sig = sig;
         vis(c.trigCard, (!isCh && !isVirt) || (vol && isVirt)); vis(c.chCard, isCh); vis(c.virtCard, isVirt && !isPin); vis(c.pinCard, isPin && !isLs); vis(c.lsCard, isLs);
         vis(c.fbCard, isBtn && !vol); vis(c.flCard, (isAx || isCh) && !vol); vis(c.lvlCard, (isAx || isCh) && !vol);
         vis(c.ovChCard, f.type == SF_OVERRIDE); vis(c.ovPctCard, f.type == SF_OVERRIDE);
-        vis(c.drCard, f.type == SF_DUAL_RATE); vis(c.drNote, f.type == SF_DUAL_RATE);
+        vis(c.gvCard, f.type == SF_ADJUST_GV); vis(c.gvmCard, f.type == SF_ADJUST_GV);
         vis(c.sndCard, f.type == SF_PLAY_SOUND);
         vis(c.sayCard, f.type == SF_SAY_VALUE); vis(c.repCard, f.type == SF_SAY_VALUE);
+        vis(c.gvvCard, f.type == SF_ADJUST_GV && f.timer_idx != 1); vis(c.gvsCard, f.type == SF_ADJUST_GV && f.timer_idx == 1);
         vis(c.tiCard, f.type == SF_TIMER_SET || f.type == SF_TIMER_RUN || f.type == SF_TIMER_START || f.type == SF_TIMER_STOP || f.type == SF_TIMER_RESET);
         vis(c.tmCard, f.type == SF_TIMER_SET); vis(c.tsCard, f.type == SF_TIMER_SET);
         vis(c.vminCard, vol); vis(c.vmaxCard, vol);
@@ -293,19 +308,11 @@ void sf_refresh() {
     if (!choice_field_busy(c.fn)) choice_field_set(c.fn, pick_index(f.type));
     if (!num_field_busy(c.ovCh)) num_field_set(c.ovCh, f.override_ch + 1);
     if (!num_field_busy(c.ovPct)) num_field_set(c.ovPct, f.override_pct);
-    if (f.type == SF_DUAL_RATE) {
-        if (!choice_field_busy(c.drCh)) choice_field_set(c.drCh, dr_idx(f.override_ch));
-        int on = 0, k = 0; char list[48] = "";                            // a célcsatornák közül melyiken van dual rate
-        for (int i = 0; i < LINK_NUM_CHANNELS; i++) {
-            if (f.override_ch < LINK_DR_ALL && i != f.override_ch) continue;
-            if (!c.m->ch[i].dr_on) continue;
-            on++; if (k < (int)sizeof list - 8) k += snprintf(list + k, sizeof list - k, "%sCH%d", k ? ", " : "", i + 1);
-        }
-        char nt[128];
-        if (on && f.override_ch >= LINK_DR_ALL) snprintf(nt, sizeof nt, "While active, these channels use their rate 2: %s.", list);
-        else if (on) snprintf(nt, sizeof nt, "While active, CH%d uses its rate 2 (weight, expo or curve).", f.override_ch + 1);
-        else snprintf(nt, sizeof nt, "Turn on Dual rate in the channel first (Channels > CH%s > Dual rate).", f.override_ch >= LINK_DR_ALL ? "" : DR_CH_OPTS[f.override_ch + 1] + 2);
-        set_text_if_changed(c.drNote, nt); lv_obj_set_style_text_color(c.drNote, col(on ? MUTED : WARN), 0);
+    if (f.type == SF_ADJUST_GV) {
+        if (!choice_field_busy(c.gvF)) choice_field_set(c.gvF, f.override_ch < GVAR_MAX ? f.override_ch : 0);
+        if (!choice_field_busy(c.gvmF)) choice_field_set(c.gvmF, f.timer_idx <= 2 ? f.timer_idx : 0);
+        if (!num_field_busy(c.gvvF)) num_field_set(c.gvvF, (int16_t)f.sound_track);
+        src_field_set(c.gvsF, f.vol_min, f.vol_max);
     }
     if (!sound_field_busy(c.snd)) sound_field_set(c.snd, f.sound_track);
     if (f.type == SF_SAY_VALUE) {

@@ -11,15 +11,18 @@ namespace ui {
 
 namespace {
 // ── operandus-fajták a választókhoz ──
-const uint8_t     AN_KINDS[] = { LSO_AXIS, LSO_CHANNEL, LSO_VAXIS, LSO_PAXIS, LSO_TELEM, LSO_TIMER };
-const char* const AN_NAMES[] = { "Input axis", "Channel output", "Virtual axis", "Panel pot", "Telemetry", "Timer" };
+const uint8_t     AN_KINDS[] = { LSO_INPUT, LSO_AXIS, LSO_CHANNEL, LSO_VAXIS, LSO_PAXIS, LSO_TRIM, LSO_GVAR, LSO_TELEM, LSO_TIMER };
+const char* const AN_NAMES[] = { "Input (I1..)", "Stick / axis", "Channel output", "Virtual axis", "Panel pot", "Trim", "Global variable", "Telemetry", "Timer" };
+const int         N_AN = 9;
 const uint8_t     BO_KINDS[] = { LSO_NONE, LSO_BUTTON, LSO_VIRT, LSO_PBTN, LSO_LOGIC };    // a 0. (None) csak az ÉS-nél
 const char* const BO_NAMES[] = { "None", "Input button", "Virtual button", "Panel button", "Logic switch" };
 const uint8_t     FN_ORDER[] = { LS_NONE, LS_A_GT_X, LS_A_LT_X, LS_ABS_GT_X, LS_ABS_LT_X, LS_A_GT_B, LS_A_LT_B, LS_AND, LS_OR, LS_XOR, LS_STICKY, LS_TIMER };
 const char* const FN_NAMES[] = { "None", "a > x", "a < x", "|a| > x", "|a| < x", "a > b", "a < b", "a AND b", "a OR b", "a XOR b", "Sticky (a on, b off)", "Timer (on / off)" };
 
-char        g_axisN[16][12], g_btnN[32][12], g_chN[16][8], g_tmN[4][10], g_lsN[LS_MAX][48];
+char        g_axisN[16][24], g_btnN[32][24], g_chN[16][20], g_tmN[4][10], g_lsN[LS_MAX][48], g_inN[16][16], g_trN[8][6], g_gvN[GVAR_MAX][16], g_paxN[11][32], g_pbtN[7][32];
 const char* g_axisO[16]; const char* g_btnO[32]; const char* g_chO[16]; const char* g_tmO[4]; const char* g_lsO[LS_MAX];
+const char* g_inO[16]; const char* g_trO[8]; const char* g_gvO[GVAR_MAX]; const char* g_paxO[11]; const char* g_pbtO[7];
+const char* const g_maxO[1] = { "MAX (100%)" };
 uint8_t     g_telS[TS_COUNT]; const char* g_telO[TS_COUNT]; int g_telN = 0;      // számszerű szenzorok
 
 const NumSpec S_PCT   = { -100, 100, 1, 0, "%", "Logic value" };
@@ -45,15 +48,23 @@ struct Ctx {
 
 void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
-// Egy fajta elemei a választóhoz
+// Egy fajta elemei a választóhoz (a nevek frissen: a vezérlők, bemenetek, GV-k neve változhat)
+template <size_t L> void fill_names(uint8_t t, char (*buf)[L], const char** o, int cnt) { for (int i = 0; i < cnt; i++) { logic_op_label(t, (uint8_t)i, buf[i], L); o[i] = buf[i]; } }
 const char* const* items_of(uint8_t t, int* n) {
     *n = ls_op_count(t);
     switch (t) {
-        case LSO_AXIS: return g_axisO;    case LSO_BUTTON: return g_btnO;   case LSO_CHANNEL: return g_chO;
+        case LSO_AXIS:    fill_names(t, g_axisN, g_axisO, 16); return g_axisO;
+        case LSO_BUTTON:  fill_names(t, g_btnN, g_btnO, 32); return g_btnO;
+        case LSO_CHANNEL: fill_names(t, g_chN, g_chO, 16); return g_chO;
         case LSO_VIRT: return home_virt_opts();                           case LSO_VAXIS: return home_vax_opts();
-        case LSO_PAXIS: return pio_opts();                                case LSO_PBTN: *n = 7; return pio_opts();
+        case LSO_PAXIS:   fill_names(t, g_paxN, g_paxO, 11); return g_paxO;
+        case LSO_PBTN:    *n = 7; fill_names(t, g_pbtN, g_pbtO, 7); return g_pbtO;
         case LSO_LOGIC: return logic_ls_opts();                           case LSO_TIMER: return g_tmO;
         case LSO_TELEM: *n = g_telN; return g_telO;
+        case LSO_INPUT:   fill_names(t, g_inN, g_inO, 16); return g_inO;
+        case LSO_TRIM:    fill_names(t, g_trN, g_trO, 8); return g_trO;
+        case LSO_GVAR:    fill_names(t, g_gvN, g_gvO, GVAR_MAX); return g_gvO;
+        case LSO_MAX:     *n = 1; return g_maxO;
         default: *n = 0; return nullptr;
     }
 }
@@ -65,7 +76,8 @@ void x_text(uint8_t at, uint8_t ai, int32_t x, char* b, size_t n) {
     if (at == LSO_TELEM && ai < TS_COUNT) {
         const TelemSensor& s = TELEM_SENSORS[ai]; char v[20]; telem_fmt_num(x, s.dec, v, sizeof v);
         snprintf(b, n, "%s%s%s", v, s.unit[0] ? " " : "", s.unit);
-    } else if (at == LSO_TIMER) snprintf(b, n, "%s%ld:%02ld", x < 0 ? "-" : "", (long)(x < 0 ? -x : x) / 60, (long)(x < 0 ? -x : x) % 60);
+    } else if (at == LSO_GVAR) snprintf(b, n, "%ld", (long)x);
+    else if (at == LSO_TIMER) snprintf(b, n, "%s%ld:%02ld", x < 0 ? "-" : "", (long)(x < 0 ? -x : x) / 60, (long)(x < 0 ? -x : x) % 60);
     else snprintf(b, n, "%ld%%", (long)x);
 }
 
@@ -124,7 +136,7 @@ void op_rows(int which, bool analog, const WireLogic& l) {
     uint8_t t = which == 0 ? l.a_type : which == 1 ? l.b_type : l.and_type, idx = which == 0 ? l.a_idx : which == 1 ? l.b_idx : l.and_idx;
     const uint8_t* kinds = analog ? AN_KINDS : (which == 2 ? BO_KINDS : BO_KINDS + 1);
     const char* const* names = analog ? AN_NAMES : (which == 2 ? BO_NAMES : BO_NAMES + 1);
-    int nk = analog ? 6 : (which == 2 ? 5 : 4);
+    int nk = analog ? N_AN : (which == 2 ? 5 : 4);
     lv_obj_t* r = row_card(c.edit, RT[which], RH[which]);
     lv_obj_t* k = choice_field_create(r, KT[which], names, nk, kind_pos(kinds, nk, t), [](int i, void* u) {
         int w = (int)(intptr_t)u; mut([&](WireLogic& x) {
@@ -189,6 +201,7 @@ void build_edit() {
     if (ls_func_cmp_x(l.func)) {
         bool ab = l.func == LS_ABS_GT_X || l.func == LS_ABS_LT_X;
         if (l.a_type == LSO_TELEM && l.a_idx < TS_COUNT) { const TelemSensor& s = TELEM_SENSORS[l.a_idx]; g_xSpec = NumSpec{ ab ? 0 : s.lo, s.hi, 1, s.dec, s.unit, "Logic value" }; }
+        else if (l.a_type == LSO_GVAR) g_xSpec = NumSpec{ ab ? 0 : -1024, 1024, 1, 0, "", "Logic value" };
         else g_xSpec = l.a_type == LSO_TIMER ? S_TIMER : (ab ? S_APCT : S_PCT);
         r = row_card(c.edit, "x  -  value", l.a_type == LSO_TIMER ? "Timer value, seconds" : l.a_type == LSO_TELEM ? "In the sensor's unit" : "Percent of full travel");
         c.x = num_field_create(r, g_xSpec, l.x, [](int32_t v, void*) { mut([&](WireLogic& x) { x.x = v; }); }, nullptr); row_right(c.x);
@@ -214,10 +227,20 @@ void build_edit() {
 
 // ── szövegek ──
 const char* logic_op_label(uint8_t t, uint8_t i, char* b, size_t n) {
+    // a betanított vezérlő neve (a rádióé), ha van
+    if (c.m && (t == LSO_AXIS || t == LSO_BUTTON || t == LSO_PAXIS || t == LSO_PBTN))
+        for (const auto& k : c.m->ctl) if (k.type == t && k.idx == i && k.name[0]) { char nm[CTL_NAME + 1]; snprintf(b, n, "%s", io_name(k.name, CTL_NAME, nm, sizeof nm)); return b; }
     switch (t) {
         case LSO_AXIS:    snprintf(b, n, "Axis %u", i + 1); break;
         case LSO_BUTTON:  snprintf(b, n, "Button %u", i + 1); break;
-        case LSO_CHANNEL: snprintf(b, n, "CH%u", i + 1); break;
+        case LSO_CHANNEL: { char on[IO_NAME + 1] = ""; if (c.m && i < NUM_OUTPUTS) io_name(c.m->out[i].name, IO_NAME, on, sizeof on);
+                            if (on[0]) snprintf(b, n, "CH%u %s", i + 1, on); else snprintf(b, n, "CH%u", i + 1); break; }
+        case LSO_INPUT:   { char in[IO_NAME + 1] = ""; if (c.m && i < NUM_INPUTS) io_name(c.m->in_name[i].name, IO_NAME, in, sizeof in);
+                            if (in[0]) snprintf(b, n, "I%u %s", i + 1, in); else snprintf(b, n, "I%u", i + 1); break; }
+        case LSO_TRIM:    snprintf(b, n, "T%u", i + 1); break;
+        case LSO_GVAR:    { char gn[CURVE_NAME + 1] = ""; if (c.m && i < GVAR_MAX) io_name(c.m->gv[i].name, CURVE_NAME, gn, sizeof gn);
+                            if (gn[0]) snprintf(b, n, "GV%u %s", i + 1, gn); else snprintf(b, n, "GV%u", i + 1); break; }
+        case LSO_MAX:     snprintf(b, n, "MAX"); break;
         case LSO_VIRT:    virt_label(i, b, n); break;
         case LSO_VAXIS:   vax_label(i, b, n); break;
         case LSO_PAXIS:   pio_src_label(i, true, b, n); break;
@@ -264,9 +287,7 @@ const char* const* logic_ls_opts() {
 
 void logic_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    for (int i = 0; i < 16; i++) { snprintf(g_axisN[i], sizeof g_axisN[i], "Axis %d", i + 1); g_axisO[i] = g_axisN[i];
-                                   snprintf(g_chN[i], sizeof g_chN[i], "CH%d", i + 1); g_chO[i] = g_chN[i]; }
-    for (int i = 0; i < 32; i++) { snprintf(g_btnN[i], sizeof g_btnN[i], "Button %d", i + 1); g_btnO[i] = g_btnN[i]; }
+    { int n; items_of(LSO_AXIS, &n); items_of(LSO_CHANNEL, &n); items_of(LSO_BUTTON, &n); }
     for (int i = 0; i < 4; i++)  { snprintf(g_tmN[i], sizeof g_tmN[i], "Timer %d", i + 1); g_tmO[i] = g_tmN[i]; }
     g_telN = 0; for (int s = 1; s < TS_COUNT; s++) if (TELEM_SENSORS[s].numeric) { g_telS[g_telN] = (uint8_t)s; g_telO[g_telN] = TELEM_SENSORS[s].name; g_telN++; }
     logic_ls_opts();

@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "home_files.h"
 #include "../audio/edgetx_ids.h"
 #include "say.h"
 #include "anytx_link.h"
@@ -9,10 +10,9 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 void Engine::begin(ConfigManager* cfg, CRSFEngine* crsf, InputManager* input,
-                   ProfileStore* profiles, ChannelMixer* mixer, VoiceSink* voice) {
-    _cfg = cfg; _crsf = crsf; _input = input; _prof = profiles; _mixer = mixer; _voice = voice;
+                   Library* lib, ChannelMixer* mixer, VoiceSink* voice) {
+    _cfg = cfg; _crsf = crsf; _input = input; _lib = lib; _mixer = mixer; _voice = voice;
     resetTimers();
-    refreshProfiles();
 }
 
 void Engine::playEvent(SoundEvent se) {
@@ -68,26 +68,26 @@ void Engine::checkSoundTriggers(const InputState& in) {
 
 void Engine::checkTrimEvents() {
     if (!_trim_init) {
-        for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) _last_trim[i] = _cfg->cfg.channels[i].trim;
+        for (uint8_t i = 0; i < TRIM_MAX; i++) _last_trim[i] = _cfg->cfg.md.trims.v[i];
         _trim_init = true;
         return;
     }
     // Sok csatorna egyszerre (profilbetöltés, visszaállítás): az nem trimelés, ne csipogjon minden csatorna.
     uint8_t nchg = 0;
-    for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) if (_cfg->cfg.channels[i].trim != _last_trim[i]) nchg++;
+    for (uint8_t i = 0; i < TRIM_MAX; i++) if (_cfg->cfg.md.trims.v[i] != _last_trim[i]) nchg++;
     bool beeps = _voice && nchg <= 2;
-    for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) {
-        int8_t t = _cfg->cfg.channels[i].trim;
+    for (uint8_t i = 0; i < TRIM_MAX; i++) {
+        int8_t t = _cfg->cfg.md.trims.v[i];
         if (t == _last_trim[i]) continue;
         // Csipogás minden lépésnél (a magasság a trim helyzetét követi), külön jelzés középen és a végeken.
-        if (beeps && !((_cfg->cfg.trim_sound_off >> i) & 1u)) {
+        if (beeps && !((_cfg->cfg.md.trim_sound_off >> i) & 1u)) {
             if (t == 100 || t == -100) _voice->beep(BEEP_TRIM_LIMIT, t > 0 ? 1 : 0);
             else if (t == 0)           _voice->beep(BEEP_TRIM_CENTER, 0);
             else                       _voice->beep(BEEP_TRIM, (uint8_t)(t + 100));
         }
         // Bármelyik csatorna, bárhogyan jutott oda (trim-gomb vagy kézi szerkesztés): a jelzés
         // ugyanaz, mint egy valódi rádión - nem mondja meg, melyik csatorna, csak hogy elérte a határt.
-        if (!((_cfg->cfg.trim_sound_off >> i) & 1u)) {
+        if (!((_cfg->cfg.md.trim_sound_off >> i) & 1u)) {
             if      (t == 100)  playEvent(SE_TRIM_MAX);
             else if (t == -100) playEvent(SE_TRIM_MIN);
             else if (t == 0)    playEvent(SE_TRIM_CENTER);
@@ -167,7 +167,7 @@ bool Engine::sfConditionMet(const SpecialFunction& f, const InputState& in, cons
 // (applyOverrides), a Volume folyamatosan követi a tengelyt.
 void Engine::tickSpecialFunctions(const InputState& in) {
     for (uint8_t i = 0; i < MAX_SPECIAL_FUNCS; i++) {
-        const SpecialFunction& f = _cfg->cfg.sf[i];
+        const SpecialFunction& f = _cfg->cfg.md.sf[i];
 
         if (f.type == SFType::VOLUME) {
             _sf_was[i] = false;
@@ -194,7 +194,7 @@ void Engine::tickSpecialFunctions(const InputState& in) {
             _sf_was[i] = false;
             if (f.timer_idx < MAX_TIMERS) {
                 TimerRT& tr = _timer_rt[f.timer_idx];
-                bool done = _cfg->cfg.timers[f.timer_idx].kind == TimerKind::COUNTDOWN && tr.value_s <= 0;
+                bool done = _cfg->cfg.md.timers[f.timer_idx].kind == TimerKind::COUNTDOWN && tr.value_s <= 0;
                 tr.running = sfConditionMet(f, in) && !done;
             }
             continue;
@@ -207,7 +207,13 @@ void Engine::tickSpecialFunctions(const InputState& in) {
             _sf_was[i] = met;
             continue;
         }
-        if (f.type == SFType::NONE || f.type == SFType::OVERRIDE_CHANNEL || f.type == SFType::DUAL_RATE) { _sf_was[i] = false; continue; }   // szintalapúak: lásd lent
+        if (f.type == SFType::ADJUST_GV) {
+            bool met = sfConditionMet(f, in);
+            bool edge = met && !_sf_was[i]; _sf_was[i] = met;
+            if (met && (f.timer_idx != 2 || edge)) adjustGv(f, in, edge);
+            continue;
+        }
+        if (f.type == SFType::NONE || f.type == SFType::OVERRIDE_CHANNEL) { _sf_was[i] = false; continue; }   // szintalapúak: lásd lent
 
         bool met  = sfConditionMet(f, in);
         bool edge = met && !_sf_was[i];
@@ -232,7 +238,7 @@ void Engine::tickSpecialFunctions(const InputState& in) {
                 break;
             case SFType::TIMER_RESET:
                 if (f.timer_idx < MAX_TIMERS) {
-                    const TimerDef& td = _cfg->cfg.timers[f.timer_idx];
+                    const TimerDef& td = _cfg->cfg.md.timers[f.timer_idx];
                     TimerRT&        tr = _timer_rt[f.timer_idx];
                     tr.value_s = (td.kind == TimerKind::COUNTDOWN) ? td.start_s : 0;
                     tr.accum_ms = 0; tr.last_min = 0;
@@ -245,26 +251,11 @@ void Engine::tickSpecialFunctions(const InputState& in) {
     }
 }
 
-// Dual rate: a második rate-készletet használó csatornák (bit i = CH i+1). Szintalapú: amíg a feltétel áll.
-// Csak azok a csatornák, amelyeken a dual rate be van kapcsolva (ChannelRate2::on).
-uint16_t Engine::dualRateMask(const InputState& in, const uint16_t* chv) const {
-    uint16_t want = 0;
-    for (uint8_t i = 0; i < MAX_SPECIAL_FUNCS; i++) {
-        const SpecialFunction& f = _cfg->cfg.sf[i];
-        if (f.type != SFType::DUAL_RATE || f.override_ch > SF_DR_ALL) continue;
-        if (!sfConditionMet(f, in, chv)) continue;
-        want |= f.override_ch == SF_DR_ALL ? 0xFFFFu : (uint16_t)(1u << f.override_ch);
-    }
-    uint16_t on = 0;
-    for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) if (_cfg->cfg.rate2[i].on) on |= (uint16_t)(1u << i);
-    return want & on;
-}
-
 uint16_t Engine::overriddenChannelMask() const {
     if (_mixer && _mixer->inFailsafe()) return 0;   // failsafe-ben az override sem érvényes
     uint16_t mask = 0;
     for (uint8_t i = 0; i < MAX_SPECIAL_FUNCS; i++) {
-        const SpecialFunction& f = _cfg->cfg.sf[i];
+        const SpecialFunction& f = _cfg->cfg.md.sf[i];
         if (f.type != SFType::OVERRIDE_CHANNEL) continue;
         if (f.override_ch >= CRSF_NUM_CHANNELS) continue;
         if (sfConditionMet(f, _in)) mask |= (uint16_t)(1u << f.override_ch);
@@ -278,7 +269,7 @@ void Engine::applyOverrides(uint16_t ch[CRSF_NUM_CHANNELS], const InputState& in
     if (_mixer && _mixer->inFailsafe()) return;
 
     for (uint8_t i = 0; i < MAX_SPECIAL_FUNCS; i++) {
-        const SpecialFunction& f = _cfg->cfg.sf[i];
+        const SpecialFunction& f = _cfg->cfg.md.sf[i];
         if (f.type != SFType::OVERRIDE_CHANNEL) continue;
         if (f.override_ch >= CRSF_NUM_CHANNELS) continue;
         if (!sfConditionMet(f, in, ch)) continue;
@@ -295,11 +286,11 @@ void Engine::tickTimers(uint32_t now) {
     if (dt > 500) dt = 500;   // első hívás vagy hosszú megakadás: ne ugorjon előre
 
     for (uint8_t i = 0; i < MAX_TIMERS; i++) {
-        const TimerDef& td = _cfg->cfg.timers[i];
+        const TimerDef& td = _cfg->cfg.md.timers[i];
         if (!td.enabled) continue;
         TimerRT& tr = _timer_rt[i];
         if (!tr.running) continue;
-        bool minute_call = _cfg->cfg.timer_minute_call[i];
+        bool minute_call = _cfg->cfg.md.timer_minute_call[i];
 
         tr.accum_ms += dt;
         while (tr.accum_ms >= 1000) {
@@ -341,7 +332,7 @@ void Engine::tickTimers(uint32_t now) {
 void Engine::resetTimer(uint8_t i) {
     if (i >= MAX_TIMERS) return;
     _timer_rt[i] = TimerRT{};
-    const TimerDef& td = _cfg->cfg.timers[i];
+    const TimerDef& td = _cfg->cfg.md.timers[i];
     if (td.enabled && td.kind == TimerKind::COUNTDOWN) _timer_rt[i].value_s = td.start_s;
 }
 
@@ -351,7 +342,7 @@ void Engine::resetTimers() {
 
 void Engine::timerConfigChanged(uint8_t i, bool full_reset) {
     if (i >= MAX_TIMERS) return;
-    const TimerDef& td = _cfg->cfg.timers[i];
+    const TimerDef& td = _cfg->cfg.md.timers[i];
     if (!td.enabled) { _timer_rt[i] = TimerRT{}; return; }
     if (full_reset)  { resetTimer(i); return; }
     TimerRT& tr = _timer_rt[i];
@@ -363,8 +354,8 @@ void Engine::captureFailsafe(uint8_t first, uint8_t count) {
     if (!_live) return;
     for (uint8_t i = first; i < CRSF_NUM_CHANNELS && i < (uint16_t)first + count; i++) {
         int32_t pct = map((int32_t)_live[i], CRSF_CHANNEL_MIN, CRSF_CHANNEL_MAX, -100, 100);
-        _cfg->cfg.channels[i].fs_value = (int8_t)constrain(pct, -100, 100);
-        _cfg->cfg.channels[i].fs_mode  = FailsafeMode::VALUE;
+        _cfg->cfg.md.out[i].fs_value = (int8_t)constrain(pct, -100, 100);
+        _cfg->cfg.md.out[i].fs_mode  = 1;
     }
     _cfg->markDirty();
 }
@@ -379,7 +370,7 @@ void Engine::update(const uint16_t ch_out[CRSF_NUM_CHANNELS], const InputState& 
     // modul 0-s Model ID-val tér vissza, amíg nem kap újat (ugyanaz az ok, mint az EdgeTX-nél).
     {
         bool found = _crsf->deviceFound();
-        if (found && !_link_was_found) _crsf->sendModelId(_cfg->cfg.model_id);
+        if (found && !_link_was_found) _crsf->sendModelId(_cfg->cfg.md.model_id);
         _link_was_found = found;
     }
 
@@ -432,17 +423,41 @@ void Engine::sayTelem(uint8_t sensor) {
     for (int k = 0; k < n; k++) _voice->play(seq[k]);
 }
 
+void Engine::fillLs(LsInputs& x, const InputState& in, const uint16_t* chv, WireTelem& t, int32_t* tv, uint32_t now) const {
+    x.in = &in; x.chv = chv;
+    if (_crsf) { t = _crsf->telemetry(now); x.tm = &t; }
+    for (uint8_t i = 0; i < MAX_TIMERS; i++) tv[i] = _timer_rt[i].value_s;
+    x.timer = tv;
+    x.inp = _mixer ? _mixer->inputValues() : nullptr;
+    x.trims = _cfg->cfg.md.trims.v; x.gv = _cfg->cfg.md.gv;
+}
+
 void Engine::updateLogic(InputState& in, const uint16_t* prev, uint32_t now) {
-    LsInputs x; x.in = &in; x.chv = prev;
-    WireTelem t{}; if (_crsf) { t = _crsf->telemetry(now); x.tm = &t; }
-    int32_t tv[MAX_TIMERS]; for (uint8_t i = 0; i < MAX_TIMERS; i++) tv[i] = _timer_rt[i].value_s; x.timer = tv;
-    in.logic = _lsev.update(_cfg->cfg.ls, x, now);
+    LsInputs x; WireTelem t{}; int32_t tv[MAX_TIMERS];
+    fillLs(x, in, prev, t, tv, now);
+    in.logic = _lsev.update(_cfg->cfg.md.ls, x, now);
+}
+
+// Adjust GV (EdgeTX): érték és forrás szintalapú (amíg a feltétel áll), a léptetés az élre
+void Engine::adjustGv(const SpecialFunction& f, const InputState& in, bool edge) {
+    if (f.override_ch >= GVAR_MAX) return;
+    WireGVar& g = _cfg->cfg.md.gv[f.override_ch];
+    int32_t v = g.value, k = (int16_t)f.sound_track;
+    if (f.timer_idx == 0) v = k;
+    else if (f.timer_idx == 1) {
+        LsInputs x; WireTelem t{}; int32_t tv[MAX_TIMERS]; fillLs(x, in, _live, t, tv, _now);
+        int32_t s; if (!LogicEval::analog(f.vol_min, f.vol_max, x, &s)) return;
+        v = g.prec ? s * 10 : s;
+    } else if (edge) v += k;
+    else return;
+    v = constrain(v, (int32_t)g.min, (int32_t)g.max);
+    if (v != g.value) { g.value = (int16_t)v; _gv_changed |= (uint16_t)(1u << f.override_ch); _cfg->markDirty(); }
 }
 
 void Engine::checkTelemAlarms(uint32_t now) {
     WireTelem t = _crsf->telemetry(now);
     for (uint8_t i = 0; i < TELEM_MAX_ALARMS; i++) {
-        const WireTAlarm& a = _cfg->cfg.talarm[i];
+        const WireTAlarm& a = _cfg->cfg.md.talarm[i];
         int32_t v; bool on = false;
         if (a.sensor && telem_get(t, a.sensor, &v)) on = a.above ? v > a.value : v < a.value;
         TAlarmRT& r = _ta[i];
@@ -456,71 +471,150 @@ void Engine::checkTelemAlarms(uint32_t now) {
 }
 
 // ── Profilok ─────────────────────────────────────────────────────────────────
-void Engine::refreshProfiles() {
-    _pcount = _prof ? _prof->list(_plist, MAX_PROFILES) : 0;
+void Engine::setActive(uint16_t r, const char* rname, uint16_t m, const char* mname) {
+    _radio = r; _model = r ? m : 0;
+    snprintf(_radio_name, sizeof _radio_name, "%s", r && rname ? rname : "");
+    snprintf(_model_name, sizeof _model_name, "%s", _model && mname ? mname : "");
+    if (_cfg && (_cfg->cfg.last_radio != _radio || _cfg->cfg.last_model != _model)) {   // újraindítás után is ezt töltjük be
+        _cfg->cfg.last_radio = _radio; _cfg->cfg.last_model = _model; _cfg->markDirty();
+    }
+    if (_lib && _radio && _model) _lib->setLastModel(_radio, _model);
 }
 
-void Engine::setModelName(const char* n) {
-    if (n && *n) { strncpy(_model_name, n, sizeof(_model_name) - 1); _model_name[sizeof(_model_name) - 1] = 0; }
-    else           _model_name[0] = 0;
+bool Engine::loadRadio(uint16_t r, bool send_model_id, bool persist) {
+    if (!_lib) return false;
+    RadioData* rd = new RadioData(); char nm[LIB_NAME] = {}; uint16_t last = 0;
+    bool ok = _lib->loadRadio(r, *rd, nm, nullptr, nullptr, &last);
+    if (ok) {
+        _cfg->cfg.rd = *rd;
+        setActive(r, nm, 0, nullptr);
+        // a legutóbbi modell, különben az első, különben alapértékek (mentetlen)
+        if (!(last && loadModel(last, send_model_id, persist))) {
+            LibItem first; int tot = 0;
+            if (!(_lib->listModels(r, &first, 1, 0, &tot) == 1 && loadModel(first.id, send_model_id, persist))) {
+                defaultModel(_cfg->cfg.md, _cfg->cfg.rd.panel_io_on); _lsev.reset(); resetTimers();
+                if (send_model_id) _crsf->sendModelId(_cfg->cfg.md.model_id);
+            }
+        }
+        if (persist) _cfg->markDirty();
+    }
+    delete rd; return ok;
 }
 
-void Engine::setActiveProfile(uint16_t vid, uint16_t pid, const char* name) {
-    _active_valid = (name && *name);
-    _active_vid = vid; _active_pid = pid;
-    setModelName(name);
-    // Újraindítás után is ezt töltjük be (lustán kerül flash-be, mint minden más módosítás).
-    if (_cfg && (_cfg->cfg.last_profile_valid != _active_valid ||
-                 (_active_valid && (_cfg->cfg.last_profile_vid != vid || _cfg->cfg.last_profile_pid != pid)))) {
-        _cfg->cfg.last_profile_valid = _active_valid;
-        _cfg->cfg.last_profile_vid   = _active_valid ? vid : 0;
-        _cfg->cfg.last_profile_pid   = _active_valid ? pid : 0;
+bool Engine::loadModel(uint16_t m, bool send_model_id, bool persist) {
+    if (!_lib || !_radio) return false;
+    ModelData* md = new ModelData(); char nm[LIB_NAME] = {};
+    bool ok = _lib->loadModel(_radio, m, *md, nm);
+    if (ok) {
+        _cfg->cfg.md = *md;
+        _lsev.reset();                                    // a logikai kapcsolók állapota (késleltetés, sticky) a modellé
+        resetTimers();
+        if (persist) _cfg->markDirty();
+        if (send_model_id) _crsf->sendModelId(_cfg->cfg.md.model_id);   // azonnal, nem csak a következő újracsatlakozáskor
+        setActive(_radio, _radio_name, m, nm);
+    }
+    delete md; return ok;
+}
+
+SaveResult Engine::saveActive() {
+    if (!storeAvailable()) return SaveResult::FAILED;
+    if (!_radio) {                                        // még nincs rádió: a csatlakoztatott eszközhöz kötött újat
+        char nm[LIB_NAME]; snprintf(nm, sizeof nm, _vid ? "USB %04X:%04X" : "Radio", _vid, _pid);
+        uint16_t r = _lib->newRadio(_vid ? _vid : MANUAL_VID, _vid ? _pid : 0, nm, _cfg->cfg.rd);
+        if (!r) return SaveResult::FAILED;
+        setActive(r, nm, 0, nullptr);
+    } else {                                              // a kötést (VID/PID) megtartja
+        RadioData* tmp = new RadioData(); uint16_t v = MANUAL_VID, p = 0;
+        bool had = _lib->loadRadio(_radio, *tmp, nullptr, &v, &p); delete tmp;
+        if (!had || !_lib->saveRadio(_radio, v, p, _radio_name, _model, _cfg->cfg.rd)) return SaveResult::FAILED;
+    }
+    if (!_model) {
+        char nm[24]; snprintf(nm, sizeof nm, "MODEL %d", _lib->modelCount(_radio) + 1);
+        uint16_t m = _lib->newModel(_radio, nm, _cfg->cfg.md);
+        if (!m) return SaveResult::FAILED;
+        setActive(_radio, _radio_name, m, nm);
+        return SaveResult::OK;
+    }
+    return _lib->saveModel(_radio, _model, _model_name, _cfg->cfg.md) ? SaveResult::OK : SaveResult::FAILED;
+}
+
+uint16_t Engine::newRadio(const char* name, uint8_t kind) {
+    if (!storeAvailable()) return 0;
+    if (kind == RADIO_USB && !_vid) return 0;                           // nincs csatlakoztatott eszköz
+    char nm[LIB_NAME];
+    if (!sanitizeName(name, nm, sizeof nm)) snprintf(nm, sizeof nm, kind == RADIO_BUILTIN ? "BUILT-IN" : kind == RADIO_USB ? "USB %04X:%04X" : "RADIO", _vid, _pid);
+    RadioData* rd = new RadioData();
+    if (kind == RADIO_MANUAL) *rd = _cfg->cfg.rd;
+    if (kind == RADIO_BUILTIN) rd->panel_io_on = true;                    // a saját gombok / potok
+    uint16_t r = _lib->newRadio(kind == RADIO_USB ? _vid : MANUAL_VID, kind == RADIO_USB ? _pid : 0, nm, *rd);
+    if (r) {
+        _cfg->cfg.rd = *rd; setActive(r, nm, 0, nullptr);
+        ModelData* md = new ModelData(); defaultModel(*md, kind == RADIO_BUILTIN);
+        char mn[LIB_NAME] = "MODEL 1"; uint16_t m = _lib->newModel(r, mn, *md);
+        _cfg->cfg.md = *md; delete md; _lsev.reset(); resetTimers();
+        if (m) setActive(r, nm, m, mn);
         _cfg->markDirty();
     }
+    delete rd; return r;
 }
 
-void Engine::adoptProfile(uint16_t vid, uint16_t pid) {
-    for (uint8_t i = 0; i < _pcount; i++)
-        if (_plist[i].vid == vid && _plist[i].pid == pid) { setActiveProfile(vid, pid, _plist[i].name); return; }
+uint16_t Engine::newModel(const char* name, bool copyCurrent) {
+    if (!storeAvailable()) return 0;
+    if (!_radio && saveActive() != SaveResult::OK) return 0;       // előbb legyen rádió (és benne a mostani modell)
+    char nm[24]; if (!sanitizeName(name, nm, LIB_NAME)) snprintf(nm, sizeof nm, "MODEL %d", _lib->modelCount(_radio) + 1);
+    ModelData* md = new ModelData();
+    if (copyCurrent) *md = _cfg->cfg.md; else defaultModel(*md, _cfg->cfg.rd.panel_io_on);
+    uint16_t m = _lib->newModel(_radio, nm, *md);
+    if (m) { _cfg->cfg.md = *md; _lsev.reset(); resetTimers(); _cfg->markDirty(); setActive(_radio, _radio_name, m, nm); }
+    delete md; return m;
 }
 
-bool Engine::loadProfile(uint16_t vid, uint16_t pid, bool send_model_id, bool persist) {
-    if (!_prof) return false;
-    char nm[PROFILE_NAME_LEN] = {};
-    _lsev.reset();                                    // a logikai kapcsolók állapota (késleltetés, sticky) a profilé
-    if (!_prof->load(vid, pid, _cfg->cfg.channels, _cfg->cfg.cal, &_cfg->cfg.model_id, nm, sizeof(nm),
-                     _cfg->cfg.sf, _cfg->cfg.timers, _cfg->cfg.timer_minute_call, &_cfg->cfg.trim_sound_off, &_cfg->cfg.panel_io_on, &_cfg->cfg.profile_out, _cfg->cfg.rate2, _cfg->cfg.chout, _cfg->cfg.talarm, _cfg->cfg.ls, _cfg->cfg.mixl))
-        return false;
-    resetTimers();
-    if (persist) _cfg->markDirty();
-    if (send_model_id) _crsf->sendModelId(_cfg->cfg.model_id);   // azonnal, nem csak a következő újracsatlakozáskor
-    refreshProfiles();
-    setActiveProfile(vid, pid, nm);
+bool Engine::deleteRadio(uint16_t r) {
+    if (!_lib) return false;
+    {   LibItem it[16]; int tot = 0;                      // a modellek saját kezdőképernyői is
+        for (int off = 0; ; off += 16) { int n = _lib->listModels(r, it, 16, off, &tot); for (int k = 0; k < n; k++) HomeFiles::remove(r, it[k].id); if (n < 16) break; } }
+    if (!_lib->deleteRadio(r)) return false;
+    if (r == _radio) setActive(0, nullptr, 0, nullptr);
+    return true;
+}
+bool Engine::renameRadio(uint16_t r, const char* name) {
+    char nm[LIB_NAME];
+    if (!_lib || !sanitizeName(name, nm, sizeof nm) || !_lib->renameRadio(r, nm)) return false;
+    if (r == _radio) snprintf(_radio_name, sizeof _radio_name, "%s", nm);
+    return true;
+}
+bool Engine::bindRadio(uint16_t r) { return _lib && _vid && _lib->bindRadio(r, _vid, _pid); }
+bool Engine::deleteModel(uint16_t m) {
+    if (!_lib || !_radio || !_lib->deleteModel(_radio, m)) return false;
+    HomeFiles::remove(_radio, m);
+    if (m == _model) setActive(_radio, _radio_name, 0, nullptr);
+    return true;
+}
+bool Engine::renameModel(uint16_t m, const char* name) {
+    char nm[LIB_NAME];
+    if (!_lib || !_radio || !sanitizeName(name, nm, sizeof nm) || !_lib->renameModel(_radio, m, nm)) return false;
+    if (m == _model) snprintf(_model_name, sizeof _model_name, "%s", nm);
     return true;
 }
 
-SaveResult Engine::saveActiveProfile() {
-    if (!storeAvailable()) return SaveResult::FAILED;
-    refreshProfiles();
-    // Az aktív profilba, ha van. Különben a csatlakoztatott vezérlő profiljába (mint az eredeti
-    // "Save changes"), az esetleg átnevezett nevet megtartva.
-    uint16_t vid, pid; const char* keep = nullptr;
-    if (_active_valid) { vid = _active_vid; pid = _active_pid; keep = _model_name; }
-    else if (_vid)     { vid = _vid; pid = _pid;
-                         for (uint8_t i = 0; i < _pcount; i++) if (_plist[i].vid == vid && _plist[i].pid == pid) keep = _plist[i].name; }
-    else return SaveResult::NO_TARGET;
-    if (!_prof->exists(vid, pid) && _pcount >= MAX_PROFILES) return SaveResult::FULL;
-    bool ok = _prof->save(vid, pid, keep, _cfg->cfg.channels, _cfg->cfg.cal, _cfg->cfg.model_id,
-                          _cfg->cfg.sf, _cfg->cfg.timers, _cfg->cfg.timer_minute_call, _cfg->cfg.trim_sound_off, _cfg->cfg.panel_io_on, _cfg->cfg.profile_out, _cfg->cfg.rate2, _cfg->cfg.chout, _cfg->cfg.talarm, _cfg->cfg.ls, _cfg->cfg.mixl);
-    if (!ok) return SaveResult::FAILED;
-    refreshProfiles();
-    adoptProfile(vid, pid);
-    return SaveResult::OK;
+void Engine::ensureBuiltinRadio() {
+    if (!storeAvailable()) return;
+    LibItem it; int tot = 0; _lib->listRadios(&it, 1, 0, &tot);
+    if (tot) return;
+    RadioData* rd = new RadioData(); rd->panel_io_on = true;
+    uint16_t r = _lib->newRadio(MANUAL_VID, 0, "BUILT-IN", *rd);
+    if (r) { ModelData* md = new ModelData(); defaultModel(*md, true); _lib->newModel(r, "MODEL 1", *md); delete md; }
+    delete rd;
+}
+
+void Engine::onDeviceConnected(uint16_t vid, uint16_t pid) {
+    uint16_t r = _lib ? _lib->findRadio(vid, pid) : 0;
+    if (r && r != _radio) loadRadio(r, true, false);                    // nincs hozzá kötött rádió: marad a mostani (pl. a beépített)
 }
 
 bool Engine::sanitizeName(const char* in, char* out, size_t out_sz) {
     if (!out || out_sz == 0) return false;
-    size_t n = 0, max = out_sz - 1 < (size_t)(PROFILE_NAME_LEN - 1) ? out_sz - 1 : (size_t)(PROFILE_NAME_LEN - 1);
+    size_t n = 0, max = out_sz - 1 < (size_t)(LIB_NAME - 1) ? out_sz - 1 : (size_t)(LIB_NAME - 1);
     for (; in && *in && n < max; in++) {
         char c = *in;
         if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
@@ -532,69 +626,23 @@ bool Engine::sanitizeName(const char* in, char* out, size_t out_sz) {
     return n > 0;
 }
 
-SaveResult Engine::saveNewProfile(const char* name) {
-    if (!storeAvailable()) return SaveResult::FAILED;
-    refreshProfiles();
-    if (_pcount >= MAX_PROFILES) return SaveResult::FULL;
-
-    bool used[16] = {};
-    for (uint8_t i = 0; i < _pcount; i++)
-        if (_plist[i].vid == SLOT_PROFILE_VID && _plist[i].pid < 16) used[_plist[i].pid] = true;
-    uint8_t slot = 0;
-    while (slot < 16 && used[slot]) slot++;
-    if (slot >= 16) return SaveResult::FULL;
-
-    char nm[PROFILE_NAME_LEN];
-    if (!sanitizeName(name, nm, sizeof nm)) snprintf(nm, sizeof nm, "Slot %d", slot + 1);
-    if (!_prof->save(SLOT_PROFILE_VID, slot, nm, _cfg->cfg.channels, _cfg->cfg.cal, _cfg->cfg.model_id,
-                     _cfg->cfg.sf, _cfg->cfg.timers, _cfg->cfg.timer_minute_call, _cfg->cfg.trim_sound_off, _cfg->cfg.panel_io_on, _cfg->cfg.profile_out, _cfg->cfg.rate2, _cfg->cfg.chout, _cfg->cfg.talarm, _cfg->cfg.ls, _cfg->cfg.mixl))
-        return SaveResult::FAILED;
-    refreshProfiles();
-    setActiveProfile(SLOT_PROFILE_VID, slot, nm);   // innentől ezen a slotton vagyunk
-    return SaveResult::OK;
-}
-
-bool Engine::deleteProfile(uint16_t vid, uint16_t pid) {
-    if (!_prof || !_prof->exists(vid, pid)) return false;
-    if (_active_valid && vid == _active_vid && pid == _active_pid) setActiveProfile(0, 0, nullptr);
-    bool ok = _prof->remove(vid, pid);
-    refreshProfiles();
-    return ok;
-}
-
-bool Engine::renameProfile(uint16_t vid, uint16_t pid, const char* name) {
-    char nm[PROFILE_NAME_LEN];
-    if (!_prof || !sanitizeName(name, nm, sizeof nm)) return false;
-    if (!_prof->rename(vid, pid, nm)) return false;
-    if (_active_valid && vid == _active_vid && pid == _active_pid) setModelName(nm);
-    refreshProfiles();
-    return true;
-}
+void Engine::defaultModel(ModelData& md, bool builtin) const { modelDefaults(md, _cfg->cfg, builtin); }
 
 void Engine::applyNoProfileDefaults() {
-    ConfigManager::setChannelDefaults(_cfg->cfg.channels, _cfg->cfg.mode);
-    for (uint8_t i = 0; i < MAX_INPUT_AXES; i++) _cfg->cfg.cal[i] = AxisCal{};
-    // A Special Function-ök és a timerek is a profil részei: profil nélküli eszköznél üres sorok.
-    for (uint8_t i = 0; i < MAX_SPECIAL_FUNCS; i++) _cfg->cfg.sf[i] = SpecialFunction{};
-    for (uint8_t i = 0; i < MAX_TIMERS; i++) { _cfg->cfg.timers[i] = TimerDef{}; _cfg->cfg.timer_minute_call[i] = true; }
-    _cfg->cfg.trim_sound_off = 0;
-    _cfg->cfg.panel_io_on = false;                 // a panel I/O használata is profilonként van
+    _cfg->cfg.rd = RadioData();
+    defaultModel(_cfg->cfg.md, false);
+    _lsev.reset();
     resetTimers();
-    setActiveProfile(0, 0, nullptr);
+    setActive(0, nullptr, 0, nullptr);
 }
 
-// Az aktív profil fájljába csak a kimenetet írja (újraindítás előtt, hogy induláskor ugyanaz legyen)
+// Az aktív modell fájljába csak a kimenetet írja (újraindítás előtt, hogy induláskor ugyanaz legyen)
 void Engine::persistActiveOutput() {
-    if (_prof && _active_valid) _prof->setOutSel(_active_vid, _active_pid, _cfg->cfg.profile_out);
+    if (_lib && _radio && _model) _lib->setModelOut(_radio, _model, _cfg->cfg.md.profile_out);
 }
 
-void Engine::companionProfilesChanged() {
-    refreshProfiles();
-    if (!_active_valid) return;
-    for (uint8_t i = 0; i < _pcount; i++)
-        if (_plist[i].vid == _active_vid && _plist[i].pid == _active_pid) {
-            setActiveProfile(_active_vid, _active_pid, _plist[i].name);
-            return;
-        }
-    setActiveProfile(0, 0, nullptr);   // az aktívat törölték
+void Engine::companionLibraryChanged() {
+    if (!_lib) return;
+    if (_radio && !_lib->radioExists(_radio)) { setActive(0, nullptr, 0, nullptr); return; }
+    if (_radio && _model && !_lib->modelExists(_radio, _model)) setActive(_radio, _radio_name, 0, nullptr);
 }

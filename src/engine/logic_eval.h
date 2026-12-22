@@ -13,6 +13,9 @@ struct LsInputs {
     const uint16_t*   chv   = nullptr;   // a csatornák (előző ciklus kimenete, CRSF egység); nullptr: nincs
     const WireTelem*  tm    = nullptr;   // telemetria (friss-bitekkel); nullptr: nincs
     const int32_t*    timer = nullptr;   // a 4 időzítő értéke, másodperc
+    const int16_t*    inp   = nullptr;   // a bemenetek (előző ciklus, -1024..1024)
+    const int8_t*     trims = nullptr;   // T1..T8 (%)
+    const WireGVar*   gv    = nullptr;   // GV1..GV9
 };
 
 class LogicEval {
@@ -31,6 +34,9 @@ public:
                               *v = ((int32_t)x.chv[i] - CRSF_CHANNEL_MID) * 200 / (CRSF_CHANNEL_MAX - CRSF_CHANNEL_MIN); return true;
             case LSO_TELEM:   return x.tm && telem_get(*x.tm, i, v);
             case LSO_TIMER:   if (!x.timer || i >= 4) return false; *v = x.timer[i]; return true;
+            case LSO_INPUT:   if (!x.inp || i >= 16) return false; *v = (int32_t)x.inp[i] * 100 / 1024; return true;
+            case LSO_TRIM:    if (!x.trims || i >= 8) return false; *v = x.trims[i]; return true;
+            case LSO_GVAR:    if (!x.gv || i >= GVAR_MAX) return false; *v = x.gv[i].value; return true;
             default: return false;
         }
     }

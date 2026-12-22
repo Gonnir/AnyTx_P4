@@ -3,7 +3,7 @@
 //  A kezdőképernyő-elrendezés tárolása profilonként (modellenként).
 //
 //    <gyökér>/home.bin                 alapelrendezés: ezt kapja minden profil, amelynek nincs sajátja
-//    <gyökér>/home/VVVVPPPP.bin        a profil (USB-eszköz vagy elnevezett slot) saját elrendezése
+//    <gyökér>/home/RRRRMMMM.bin        a modell (RRRR rádió, MMMM modell azonosító) saját elrendezése
 //
 //  - A szerkesztőben tett változtatás (oldalak, widgetek, gombok, tengelyek beállítása) a betöltött profil
 //    saját fájljába kerül: az első változtatáskor jön létre (addig az alapot használja).

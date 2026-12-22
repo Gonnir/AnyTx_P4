@@ -16,8 +16,11 @@ struct TeachResult { uint8_t type = SRC_NONE; uint8_t index = 0; int16_t seen_mi
 
 class TeachDetector {
 public:
-    void begin(const WireFast& in, TeachKind kind = TEACH_ANY) {
-        _kind = kind; _done = false; _result = TeachResult{};
+    // panel = true: a panel potjai (SRC_PAXIS) és gombjai (SRC_PBTN) is számítanak (a pio_val / pio_btn mezőkből)
+    void begin(const WireFast& in, TeachKind kind = TEACH_ANY, bool panel = false) {
+        _kind = kind; _done = false; _result = TeachResult{}; _panel = panel;
+        for (uint8_t i = 0; i < LINK_PANEL_SLOTS; i++) _pmn[i] = _pmx[i] = in.pio_val[i];
+        _pbase = in.pio_btn; _pbest = 0; _pspan = 0;
         for (uint8_t i = 0; i < LINK_MAX_AXES; i++) _mn[i] = _mx[i] = (i < in.num_axes) ? in.axes[i] : 0;
         _base_btns = in.buttons; _btn_cand = 0; _btn_time = 0; _btn_armed = false; _best_idx = 0; _best_span = 0;
     }
@@ -43,6 +46,22 @@ public:
                 _btn_armed = false; _btn_cand = 0;              // pattogás volt, nem valódi nyomás
             }
         }
+        if (_panel) {
+            if (_kind != TEACH_AXIS_ONLY) {
+                uint16_t pressed = (uint16_t)(in.pio_btn & ~_pbase) & ((1u << LINK_PANEL_PINS) - 1);
+                if (pressed) { uint8_t id = 0; while (!((pressed >> id) & 1u)) id++; _result.type = SRC_PBTN; _result.index = id; _done = true; return true; }
+            }
+            if (_kind != TEACH_BUTTON_ONLY) {
+                for (uint8_t i = 0; i < LINK_PANEL_SLOTS; i++) {
+                    int16_t v = in.pio_val[i]; if (v < _pmn[i]) _pmn[i] = v; if (v > _pmx[i]) _pmx[i] = v;
+                    int32_t span = (int32_t)_pmx[i] - _pmn[i]; if (span > _pspan) { _pspan = span; _pbest = i; }
+                }
+                if (_pspan >= TEACH_AXIS_THRESHOLD * 2 && _pspan > _best_span) {
+                    _result.type = SRC_PAXIS; _result.index = _pbest; _result.seen_min = _pmn[_pbest]; _result.seen_max = _pmx[_pbest];
+                    _done = true; return true;
+                }
+            }
+        }
         if (_kind != TEACH_BUTTON_ONLY && _best_span >= TEACH_AXIS_THRESHOLD && in.buttons == _base_btns) {
             _result.type = SRC_AXIS; _result.index = _best_idx;
             _result.seen_min = _mn[_best_idx]; _result.seen_max = _mx[_best_idx];
@@ -58,6 +77,7 @@ public:
 private:
     TeachKind _kind = TEACH_ANY; bool _done = false; TeachResult _result;
     int16_t _mn[LINK_MAX_AXES] = {}, _mx[LINK_MAX_AXES] = {};
+    bool    _panel = false; int16_t _pmn[LINK_PANEL_SLOTS] = {}, _pmx[LINK_PANEL_SLOTS] = {}; uint16_t _pbase = 0; uint8_t _pbest = 0; int32_t _pspan = 0;
     int32_t _best_span = 0; uint8_t _best_idx = 0;
     uint32_t _base_btns = 0, _btn_cand = 0, _btn_time = 0; bool _btn_armed = false;
 };

@@ -9,67 +9,6 @@ namespace {
 inline bool is_bool01(uint8_t v) { return v <= 1; }
 inline bool in_range(int v, int lo, int hi) { return v >= lo && v <= hi; }
 
-WireChannel toWire(const ChannelConfig& c, const ChannelRate2& r, const ChannelOut& o) {
-    WireChannel w = {};
-    w.lim_min = o.min; w.lim_max = o.max; w.subtrim = o.subtrim; w.slow_up = o.slow_up; w.slow_dn = o.slow_dn;
-    w.dr_on = r.on; w.dr_weight = r.weight; w.dr_expo = r.expo; w.dr_curve_on = r.curve_on;
-    for (uint8_t i = 0; i < 5; i++) w.dr_curve[i] = r.curve[i];
-    w.base = (uint8_t)c.base;
-    for (uint8_t i = 0; i < LINK_MAX_MIX_SRC; i++) {
-        w.src[i].type = (uint8_t)c.src[i].type;   w.src[i].index = c.src[i].index;
-        w.src[i].weight = c.src[i].weight;        w.src[i].target = (uint8_t)c.src[i].target;
-        w.src[i].btn_mode = (uint8_t)c.src[i].btn_mode;
-    }
-    w.expo = c.expo; w.curve_on = c.curve_on;
-    for (uint8_t i = 0; i < 5; i++) w.curve[i] = c.curve[i];
-    w.weight = c.weight; w.trim = c.trim;
-    w.fs_mode = (uint8_t)c.fs_mode; w.fs_value = c.fs_value;
-    w.trim_up = c.trim_up; w.trim_dn = c.trim_dn; w.trim_step = c.trim_step;
-    return w;
-}
-
-void fromWire(ChannelConfig& c, ChannelRate2& r, ChannelOut& o, const WireChannel& w) {
-    o.min = w.lim_min; o.max = w.lim_max; o.subtrim = w.subtrim; o.slow_up = w.slow_up; o.slow_dn = w.slow_dn;
-    r.on = w.dr_on != 0; r.weight = w.dr_weight; r.expo = w.dr_expo; r.curve_on = w.dr_curve_on != 0;
-    for (uint8_t i = 0; i < 5; i++) r.curve[i] = w.dr_curve[i];
-    c.base = (MixTarget)w.base;
-    for (uint8_t i = 0; i < LINK_MAX_MIX_SRC; i++) {
-        c.src[i].type = (SourceType)w.src[i].type;   c.src[i].index = w.src[i].index;
-        c.src[i].weight = w.src[i].weight;           c.src[i].target = (MixTarget)w.src[i].target;
-        c.src[i].btn_mode = (ButtonMode)w.src[i].btn_mode;
-    }
-    c.expo = w.expo; c.curve_on = w.curve_on != 0;
-    for (uint8_t i = 0; i < 5; i++) c.curve[i] = w.curve[i];
-    c.weight = w.weight; c.trim = w.trim;
-    c.fs_mode = (FailsafeMode)w.fs_mode; c.fs_value = w.fs_value;
-    c.trim_up = w.trim_up; c.trim_dn = w.trim_dn; c.trim_step = w.trim_step;
-}
-
-bool validChannel(const WireChannel& w) {
-    if (w.base > (uint8_t)MixTarget::HI) return false;
-    for (uint8_t i = 0; i < LINK_MAX_MIX_SRC; i++) {
-        const WireMix& m = w.src[i];
-        if (!mixSourceValid(m.type, m.index)) return false;   // a CHANNEL csak SF-trigger lehet
-        if (m.type == (uint8_t)SourceType::VAXIS && m.index >= MAX_VIRT_AXES) return false;
-        if (m.type == (uint8_t)SourceType::VIRT && m.index >= MAX_VIRT_BUTTONS) return false;
-        if (!in_range(m.weight, -100, 100)) return false;
-        if (m.target > (uint8_t)MixTarget::HI || m.btn_mode > (uint8_t)ButtonMode::STICKY) return false;
-        if (m.type == (uint8_t)SourceType::AXIS   && m.index >= MAX_INPUT_AXES)    return false;
-        if (m.type == (uint8_t)SourceType::BUTTON && m.index >= MAX_INPUT_BUTTONS) return false;
-    }
-    if (!in_range(w.expo, -100, 100) || !is_bool01(w.curve_on)) return false;
-    for (uint8_t i = 0; i < 5; i++) if (!in_range(w.curve[i], -100, 100)) return false;
-    if (!in_range(w.weight, -125, 125) || !in_range(w.trim, -100, 100)) return false;
-    if (w.fs_mode > (uint8_t)FailsafeMode::VALUE || !in_range(w.fs_value, -100, 100)) return false;
-    if (!trimCodeValid(w.trim_up) || !trimCodeValid(w.trim_dn)) return false;
-    if (!in_range(w.trim_step, 1, 25)) return false;
-    if (!is_bool01(w.dr_on) || !is_bool01(w.dr_curve_on) || !in_range(w.dr_weight, -125, 125) || !in_range(w.dr_expo, -100, 100)) return false;
-    for (uint8_t i = 0; i < 5; i++) if (!in_range(w.dr_curve[i], -100, 100)) return false;
-    if (!in_range(w.lim_min, -100, 0) || !in_range(w.lim_max, 0, 100) || !in_range(w.subtrim, -500, 500)) return false;
-    if (w.slow_up > 100 || w.slow_dn > 100) return false;
-    return true;
-}
-
 WireSF toWire(const SpecialFunction& f) {
     WireSF w = {};
     w.type = (uint8_t)f.type; w.trig_type = (uint8_t)f.trig_type; w.trig_index = f.trig_index;
@@ -98,9 +37,10 @@ bool validSf(const WireSF& w) {
                                                         !in_range(w.trig_threshold, -100, 100))) return false;
     if (!in_range(w.override_pct, -100, 100)) return false;
     if (w.type == (uint8_t)SFType::OVERRIDE_CHANNEL && w.override_ch >= CRSF_NUM_CHANNELS) return false;
-    if (w.type == (uint8_t)SFType::DUAL_RATE && w.override_ch > SF_DR_ALL) return false;
     if (w.type == (uint8_t)SFType::SAY_VALUE && (w.override_ch >= TS_COUNT || !TELEM_SENSORS[w.override_ch].numeric || w.override_ch == TS_NONE || w.timer_set_s > 600)) return false;
-    if (w.type >= (uint8_t)SFType::TIMER_SET && w.type != (uint8_t)SFType::VOLUME && w.type != (uint8_t)SFType::DUAL_RATE && w.type != (uint8_t)SFType::SAY_VALUE && w.timer_idx >= MAX_TIMERS) return false;
+    if (w.type == (uint8_t)SFType::ADJUST_GV && (w.override_ch >= GVAR_MAX || w.timer_idx > 2 || (int16_t)w.sound_track < -1024 || (int16_t)w.sound_track > 1024 ||
+                                                 (w.timer_idx == 1 && !ls_op_valid(w.vol_min, w.vol_max, true)))) return false;
+    if (w.type >= (uint8_t)SFType::TIMER_SET && w.type != (uint8_t)SFType::VOLUME && w.type != (uint8_t)SFType::SAY_VALUE && w.type != (uint8_t)SFType::ADJUST_GV && w.timer_idx >= MAX_TIMERS) return false;
     if (w.type == (uint8_t)SFType::TIMER_SET && w.timer_set_s > 5999) return false;
     if (w.type == (uint8_t)SFType::VOLUME && (w.vol_min > 30 || w.vol_max > 30)) return false;
     return true;
@@ -260,7 +200,9 @@ void LinkServer::service(const uint16_t ch[CRSF_NUM_CHANNELS], const InputState&
     // A motor által módosított csatornák (trim-gombok) a panel gyorsítótárába: kéretlen CFG_DATA, legfeljebb 50 Hz-en
     if (_post_ch && _alive && now - _post_ch_ms >= 20) {
         _post_ch_ms = now;
-        for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) if (_post_ch & (1u << i)) { _post_ch &= (uint16_t)~(1u << i); sendCfg(CS_CHANNEL, i, 0); }
+        if (_post_ch & 1u)   sendCfg(CS_TRIMS, 0, 0);                 // bit 0: a trimek
+        for (uint8_t i = 0; i < GVAR_MAX; i++) if (_post_ch & (2u << i)) sendCfg(CS_GVAR, i, 0);   // bit 1..9: a globális változók
+        _post_ch = 0;
     }
     if (!_alive) _post_ch = 0;
     if (_alive && (now - _last_rx) > 3000) {
@@ -321,8 +263,8 @@ void LinkServer::sendFast() {
         f.pio_val[i] = _in.pval[i];
     }
     f.pio_btn = _in.pbtn_live; f.pio_on = _in.panel_on; f.ads_addr = _in.ads_addr;
-    f.dr_active = _mixer ? _mixer->rate2Active() : 0;
     f.ls_state = _in.logic;
+    if (_mixer) for (uint8_t i = 0; i < NUM_INPUTS; i++) { f.inp[i] = _mixer->inputValues()[i]; f.iline[i] = _mixer->activeLines()[i]; }
     put(MSG_FAST, _seq_out++, &f, sizeof f, true);
 }
 
@@ -343,11 +285,9 @@ void LinkServer::sendSlow(bool force) {
     s.out_state = 0;                                // (a régi Bluetooth-kimenet állapota volt)
     s.flags = fl; s.mode = (uint8_t)_cfg->cfg.mode; s.source = (uint8_t)_in.source; s.out_mode = (uint8_t)_run_out;   // a ténylegesen futó kimenet
     s.override_mask = _eng->overriddenChannelMask();
-    uint16_t vid, pid;
-    if (_eng->activeProfile(vid, pid)) {
-        s.prof_vid = vid; s.prof_pid = pid;
-        strncpy(s.prof_name, _eng->modelName(), LINK_PROFILE_NAME - 1);
-    }
+    s.radio = _eng->curRadio(); s.model = _eng->curModel();
+    strncpy(s.radio_name, _eng->radioName(), LINK_PROFILE_NAME - 1);
+    strncpy(s.prof_name, _eng->modelName(), LINK_PROFILE_NAME - 1);
     s.link.lq = ls.lq; s.link.rssi1 = ls.rssi1; s.link.rssi2 = ls.rssi2; s.link.snr = ls.snr;
     s.link.antenna = ls.antenna; s.link.rf_mode = ls.rf_mode; s.link.tx_pwr_idx = ls.tx_pwr_idx;
     s.link.dl_lq = ls.dl_lq; s.link.dl_rssi = ls.dl_rssi; s.link.dl_snr = ls.dl_snr;
@@ -356,7 +296,7 @@ void LinkServer::sendSlow(bool force) {
         int32_t v = t.value_s; if (v > 32767) v = 32767; if (v < -32768) v = -32768;
         s.timers[i].value_s = (int16_t)v; s.timers[i].running = t.running;
     }
-    s.model_id = _cfg->cfg.model_id;
+    s.model_id = _cfg->cfg.md.model_id;
     s.elrs_count = _crsf->discoveryDone(); s.elrs_total = _crsf->discoveryTotal();
 
     bool changed = !_slow_have || memcmp(&s, &_slow_last, sizeof s) != 0;
@@ -453,8 +393,9 @@ void LinkServer::tunnelWrite(const uint8_t* d, size_t n) {
 void LinkServer::flushPost() {
     if (_post_toast)      { event(EV_TOAST, _post_toast); _post_toast = 0; }
     if (_post_profile_ev) { event(EV_PROFILE, 0); _post_profile_ev = false; }
-    if (_post_proflist)   { _post_proflist = false; profList(); }
+    if (_post_proflist)   { _post_proflist = false; event(EV_PROFILE, 1); }   // a könyvtár változott: a panel újraolvassa a listáit
     if (_post_global)     { _post_global = false; sendCfg(CS_GLOBAL, 0, 0); }
+    if (_lib_pending)     { _lib_pending = false; sendLibPage(); }
 }
 
 uint8_t LinkServer::handle(const LinkFrame& f) {
@@ -462,7 +403,7 @@ uint8_t LinkServer::handle(const LinkFrame& f) {
         case MSG_CFG_GET:    return cfgGet(f);
         case MSG_CFG_SET:    return cfgSet(f);
         case MSG_CFG_COMMIT: return cfgCommit(f);
-        case MSG_PROF_LIST:  return profList();
+        case MSG_PROF_LIST:  return profList(f);
         case MSG_PROF_CMD:   return profCmd(f);
         case MSG_CMD:        return command(f);
         case MSG_ELRS_REQ:   return elrsReq(f);
@@ -482,15 +423,22 @@ void LinkServer::sendCfg(uint8_t sec, uint8_t idx, uint8_t seq) {
     const AppConfig& c = _cfg->cfg;
     switch (sec) {
         case CS_GLOBAL:  { WireGlobal w = toWire(c); n = sizeof w; memcpy(buf + 2, &w, n); break; }
-        case CS_CHANNEL: { WireChannel w = toWire(c.channels[idx], c.rate2[idx], c.chout[idx]); n = sizeof w; memcpy(buf + 2, &w, n); break; }
-        case CS_CAL:     { WireCal w = { c.cal[idx].min, c.cal[idx].center, c.cal[idx].max, c.cal[idx].deadband }; n = sizeof w; memcpy(buf + 2, &w, n); break; }
-        case CS_SF:      { WireSF w = toWire(c.sf[idx]); n = sizeof w; memcpy(buf + 2, &w, n); break; }
-        case CS_TALARM:  { if (idx >= TELEM_MAX_ALARMS) return; n = sizeof(WireTAlarm); memcpy(buf + 2, &c.talarm[idx], n); break; }
-        case CS_LOGIC:   { if (idx >= LS_MAX) return; n = sizeof(WireLogic); memcpy(buf + 2, &c.ls[idx], n); break; }
-        case CS_MIXL:    { if (idx >= MIXL_MAX) return; n = sizeof(WireMixLine); memcpy(buf + 2, &c.mixl[idx], n); break; }
-        case CS_TIMER:   { WireTimer w = { c.timers[idx].enabled, (uint8_t)c.timers[idx].kind, c.timers[idx].start_s, c.timer_minute_call[idx] }; n = sizeof w; memcpy(buf + 2, &w, n); break; }
+        case CS_EXPO:    { if (idx >= EXPO_MAX) return; n = sizeof(WireExpo); memcpy(buf + 2, &c.md.expo[idx], n); break; }
+        case CS_INNAME:  { if (idx >= NUM_INPUTS) return; n = sizeof(WireName); memcpy(buf + 2, &c.md.in_name[idx], n); break; }
+        case CS_CURVE:   { if (idx >= CURVE_MAX) return; n = sizeof(WireCurve); memcpy(buf + 2, &c.md.curve[idx], n); break; }
+        case CS_TRIMS:   { n = sizeof(WireTrims); memcpy(buf + 2, &c.md.trims, n); break; }
+        case CS_TRIMBTN: { n = sizeof(WireTrimBtns); memcpy(buf + 2, &c.rd.tbtn, n); break; }
+        case CS_GVAR:    { if (idx >= GVAR_MAX) return; n = sizeof(WireGVar); memcpy(buf + 2, &c.md.gv[idx], n); break; }
+        case CS_OUTPUT:  { if (idx >= NUM_OUTPUTS) return; n = sizeof(WireOutput); memcpy(buf + 2, &c.md.out[idx], n); break; }
+        case CS_CONTROL: { if (idx >= CTL_MAX) return; n = sizeof(WireControl); memcpy(buf + 2, &c.rd.ctl[idx], n); break; }
+        case CS_CAL:     { const AxisCal& a = c.rd.cal[idx]; WireCal w = { a.min, a.center, a.max, a.deadband }; n = sizeof w; memcpy(buf + 2, &w, n); break; }
+        case CS_SF:      { WireSF w = toWire(c.md.sf[idx]); n = sizeof w; memcpy(buf + 2, &w, n); break; }
+        case CS_TALARM:  { if (idx >= TELEM_MAX_ALARMS) return; n = sizeof(WireTAlarm); memcpy(buf + 2, &c.md.talarm[idx], n); break; }
+        case CS_LOGIC:   { if (idx >= LS_MAX) return; n = sizeof(WireLogic); memcpy(buf + 2, &c.md.ls[idx], n); break; }
+        case CS_MIXL:    { if (idx >= MIXL_MAX) return; n = sizeof(WireMixLine); memcpy(buf + 2, &c.md.mixl[idx], n); break; }
+        case CS_TIMER:   { WireTimer w = { c.md.timers[idx].enabled, (uint8_t)c.md.timers[idx].kind, c.md.timers[idx].start_s, c.md.timer_minute_call[idx] }; n = sizeof w; memcpy(buf + 2, &w, n); break; }
         case CS_SOUND:   { WireSound w = toWireSound(c); n = sizeof w; memcpy(buf + 2, &w, n); break; }
-        case CS_PROFILE: { WireProfileMeta w = { c.model_id, c.trim_sound_off, (uint8_t)c.panel_io_on, c.profile_out }; n = sizeof w; memcpy(buf + 2, &w, n); break; }
+        case CS_PROFILE: { WireProfileMeta w = { c.md.model_id, c.md.trim_sound_off, (uint8_t)c.rd.panel_io_on, c.md.profile_out }; n = sizeof w; memcpy(buf + 2, &w, n); break; }
         case CS_PANELIO: { const PanelPinCfg& p = panelSlotCfg(c, idx); WirePanelPin w = { (uint8_t)p.func, (uint8_t)p.invert, p.min, p.center, p.max, p.deadband };
                            n = sizeof w; memcpy(buf + 2, &w, n); break; }
         default: return;
@@ -503,8 +451,13 @@ uint8_t LinkServer::cfgGet(const LinkFrame& f) {
     uint8_t sec = f.payload[0], idx = f.payload[1];
     uint8_t max_idx;
     switch (sec) {
-        case CS_GLOBAL: case CS_SOUND: case CS_PROFILE: max_idx = 1; break;
-        case CS_CHANNEL: max_idx = LINK_NUM_CHANNELS; break;
+        case CS_GLOBAL: case CS_SOUND: case CS_PROFILE: case CS_TRIMS: case CS_TRIMBTN: max_idx = 1; break;
+        case CS_EXPO:    max_idx = EXPO_MAX; break;
+        case CS_INNAME:  max_idx = NUM_INPUTS; break;
+        case CS_CURVE:   max_idx = CURVE_MAX; break;
+        case CS_GVAR:    max_idx = GVAR_MAX; break;
+        case CS_OUTPUT:  max_idx = NUM_OUTPUTS; break;
+        case CS_CONTROL: max_idx = CTL_MAX; break;
         case CS_CAL:     max_idx = LINK_MAX_AXES; break;
         case CS_PANELIO: max_idx = PANEL_SLOTS; break;
         case CS_SF:      max_idx = LINK_MAX_SF; break;
@@ -528,15 +481,30 @@ uint8_t LinkServer::cfgSet(const LinkFrame& f) {
     const uint8_t* d = f.payload + 2; uint8_t n = f.len - 2;
     switch (sec) {
         case CS_GLOBAL:  { if (n != sizeof(WireGlobal))      return ERR_SIZE; WireGlobal w;      memcpy(&w, d, sizeof w); return setGlobal(w); }
-        case CS_CHANNEL: { if (n != sizeof(WireChannel))     return ERR_SIZE; if (idx >= LINK_NUM_CHANNELS) return ERR_RANGE; WireChannel w; memcpy(&w, d, sizeof w); return setChannel(idx, w); }
+        case CS_EXPO:    { if (n != sizeof(WireExpo))        return ERR_SIZE; if (idx >= EXPO_MAX)          return ERR_RANGE; WireExpo w;    memcpy(&w, d, sizeof w);
+                           if (!expo_valid(w)) return ERR_RANGE; if (w.src_type == LSO_NONE) w = WireExpo{}; _cfg->cfg.md.expo[idx] = w; _cfg->markDirty(); return ERR_NONE; }
+        case CS_INNAME:  { if (n != sizeof(WireName))        return ERR_SIZE; if (idx >= NUM_INPUTS)        return ERR_RANGE; WireName w;    memcpy(&w, d, sizeof w);
+                           if (!name_ok(w.name, IO_NAME)) return ERR_RANGE; _cfg->cfg.md.in_name[idx] = w; _cfg->markDirty(); return ERR_NONE; }
+        case CS_CURVE:   { if (n != sizeof(WireCurve))       return ERR_SIZE; if (idx >= CURVE_MAX)         return ERR_RANGE; WireCurve w;   memcpy(&w, d, sizeof w);
+                           if (!curve_valid(w)) return ERR_RANGE; _cfg->cfg.md.curve[idx] = w; _cfg->markDirty(); return ERR_NONE; }
+        case CS_TRIMS:   { if (n != sizeof(WireTrims))       return ERR_SIZE; WireTrims w; memcpy(&w, d, sizeof w);
+                           if (!trims_valid(w)) return ERR_RANGE; _cfg->cfg.md.trims = w; _cfg->markDirty(); return ERR_NONE; }
+        case CS_TRIMBTN: { if (n != sizeof(WireTrimBtns))    return ERR_SIZE; WireTrimBtns w; memcpy(&w, d, sizeof w);
+                           if (!trimbtns_valid(w)) return ERR_RANGE; _cfg->cfg.rd.tbtn = w; _cfg->markDirty(); return ERR_NONE; }
+        case CS_GVAR:    { if (n != sizeof(WireGVar))        return ERR_SIZE; if (idx >= GVAR_MAX)          return ERR_RANGE; WireGVar w;    memcpy(&w, d, sizeof w);
+                           if (!gvar_valid(w)) return ERR_RANGE; _cfg->cfg.md.gv[idx] = w; _cfg->markDirty(); return ERR_NONE; }
+        case CS_OUTPUT:  { if (n != sizeof(WireOutput))      return ERR_SIZE; if (idx >= NUM_OUTPUTS)       return ERR_RANGE; WireOutput w;  memcpy(&w, d, sizeof w);
+                           if (!output_valid(w)) return ERR_RANGE; _cfg->cfg.md.out[idx] = w; _cfg->markDirty(); return ERR_NONE; }
+        case CS_CONTROL: { if (n != sizeof(WireControl))     return ERR_SIZE; if (idx >= CTL_MAX)           return ERR_RANGE; WireControl w; memcpy(&w, d, sizeof w);
+                           if (!control_valid(w)) return ERR_RANGE; if (w.type == LSO_NONE) w = WireControl{}; _cfg->cfg.rd.ctl[idx] = w; _cfg->markDirty(); return ERR_NONE; }
         case CS_CAL:     { if (n != sizeof(WireCal))         return ERR_SIZE; if (idx >= LINK_MAX_AXES)     return ERR_RANGE; WireCal w;     memcpy(&w, d, sizeof w); return setCal(idx, w); }
         case CS_SF:      { if (n != sizeof(WireSF))          return ERR_SIZE; if (idx >= LINK_MAX_SF)       return ERR_RANGE; WireSF w;      memcpy(&w, d, sizeof w); return setSf(idx, w); }
         case CS_TALARM:  { if (n != sizeof(WireTAlarm))      return ERR_SIZE; if (idx >= TELEM_MAX_ALARMS)  return ERR_RANGE; WireTAlarm w;  memcpy(&w, d, sizeof w);
-                           if (!talarm_valid(w)) return ERR_RANGE; _cfg->cfg.talarm[idx] = w; _cfg->markDirty(); return ERR_NONE; }
+                           if (!talarm_valid(w)) return ERR_RANGE; _cfg->cfg.md.talarm[idx] = w; _cfg->markDirty(); return ERR_NONE; }
         case CS_LOGIC:   { if (n != sizeof(WireLogic))       return ERR_SIZE; if (idx >= LS_MAX)            return ERR_RANGE; WireLogic w;   memcpy(&w, d, sizeof w);
-                           if (!ls_valid(w)) return ERR_RANGE; _cfg->cfg.ls[idx] = w; _cfg->markDirty(); return ERR_NONE; }
+                           if (!ls_valid(w)) return ERR_RANGE; _cfg->cfg.md.ls[idx] = w; _cfg->markDirty(); return ERR_NONE; }
         case CS_MIXL:    { if (n != sizeof(WireMixLine))     return ERR_SIZE; if (idx >= MIXL_MAX)          return ERR_RANGE; WireMixLine w; memcpy(&w, d, sizeof w);
-                           if (!mixl_valid(w)) return ERR_RANGE; if (w.src_type == LSO_NONE) w = WireMixLine{}; _cfg->cfg.mixl[idx] = w; _cfg->markDirty(); return ERR_NONE; }
+                           if (!mixl_valid(w)) return ERR_RANGE; if (w.src_type == LSO_NONE) w = WireMixLine{}; _cfg->cfg.md.mixl[idx] = w; _cfg->markDirty(); return ERR_NONE; }
         case CS_TIMER:   { if (n != sizeof(WireTimer))       return ERR_SIZE; if (idx >= LINK_MAX_TIMERS)   return ERR_RANGE; WireTimer w;   memcpy(&w, d, sizeof w); return setTimer(idx, w); }
         case CS_SOUND:   { if (n != sizeof(WireSound))       return ERR_SIZE; WireSound w;       memcpy(&w, d, sizeof w); return setSound(w); }
         case CS_PROFILE: { if (n != sizeof(WireProfileMeta)) return ERR_SIZE; WireProfileMeta w; memcpy(&w, d, sizeof w); return setProfileMeta(w); }
@@ -593,16 +561,9 @@ uint8_t LinkServer::setGlobal(const WireGlobal& w) {
     return ERR_NONE;
 }
 
-uint8_t LinkServer::setChannel(uint8_t idx, const WireChannel& w) {
-    if (!validChannel(w)) return ERR_RANGE;
-    fromWire(_cfg->cfg.channels[idx], _cfg->cfg.rate2[idx], _cfg->cfg.chout[idx], w);
-    _cfg->markDirty();
-    return ERR_NONE;
-}
-
 uint8_t LinkServer::setCal(uint8_t idx, const WireCal& w) {
     if (w.deadband > 25) return ERR_RANGE;
-    AxisCal& a = _cfg->cfg.cal[idx];
+    AxisCal& a = _cfg->cfg.rd.cal[idx];
     a.min = w.min; a.center = w.center; a.max = w.max; a.deadband = w.deadband;
     _cfg->markDirty();
     return ERR_NONE;
@@ -610,7 +571,7 @@ uint8_t LinkServer::setCal(uint8_t idx, const WireCal& w) {
 
 uint8_t LinkServer::setSf(uint8_t idx, const WireSF& w) {
     if (!validSf(w)) return ERR_RANGE;
-    fromWire(_cfg->cfg.sf[idx], w);
+    fromWire(_cfg->cfg.md.sf[idx], w);
     _cfg->markDirty();
     return ERR_NONE;
 }
@@ -618,11 +579,11 @@ uint8_t LinkServer::setSf(uint8_t idx, const WireSF& w) {
 uint8_t LinkServer::setTimer(uint8_t idx, const WireTimer& w) {
     if (!is_bool01(w.enabled) || w.kind > (uint8_t)TimerKind::COUNTUP || w.start_s > 5999 || !is_bool01(w.minute_call)) return ERR_RANGE;
     AppConfig& c = _cfg->cfg;
-    TimerDef& t = c.timers[idx];
+    TimerDef& t = c.md.timers[idx];
     // Új, törölt vagy más típusú timer újraindul; az induló érték szerkesztése a nem futó visszaszámlálót követi.
     bool full = (w.enabled != 0) != t.enabled || (TimerKind)w.kind != t.kind;
     t.enabled = w.enabled; t.kind = (TimerKind)w.kind; t.start_s = w.start_s;
-    c.timer_minute_call[idx] = w.minute_call;
+    c.md.timer_minute_call[idx] = w.minute_call;
     _eng->timerConfigChanged(idx, full);
     _cfg->markDirty();
     return ERR_NONE;
@@ -654,10 +615,10 @@ uint8_t LinkServer::setSound(const WireSound& w) {
 
 uint8_t LinkServer::setProfileMeta(const WireProfileMeta& w) {
     AppConfig& c = _cfg->cfg;
-    bool id_chg = w.model_id != c.model_id;
+    bool id_chg = w.model_id != c.md.model_id;
     if (w.panel_io > 1 || w.out_sel > 3) return ERR_RANGE;
-    c.model_id = w.model_id; c.trim_sound_off = w.trim_sound_off; c.panel_io_on = w.panel_io; c.profile_out = w.out_sel;   // más kimenet: service() indítja újra
-    if (id_chg) _crsf->sendModelId(c.model_id);   // azonnal a modulnak, mint az eredetiben
+    c.md.model_id = w.model_id; c.md.trim_sound_off = w.trim_sound_off; c.rd.panel_io_on = w.panel_io; c.md.profile_out = w.out_sel;   // más kimenet: service() indítja újra
+    if (id_chg) _crsf->sendModelId(c.md.model_id);   // azonnal a modulnak, mint az eredetiben
     _cfg->markDirty();
     return ERR_NONE;
 }
@@ -678,10 +639,10 @@ uint8_t LinkServer::setPanelPin(uint8_t idx, const WirePanelPin& w) {
 // ═══════════════════════════════════════════════════════════════════════════════
 uint8_t LinkServer::cfgCommit(const LinkFrame& f) {
     bool to_profile = f.len >= 1 && (f.payload[0] & 1);
-    { uint16_t pv, pp; if (_eng->activeProfile(pv, pp)) to_profile = true; }   // aktív profilnál a Save a profilba is ír, különben újraindításkor / újracsatlakozáskor a régi profil felülírná
+    if (_eng->curRadio()) to_profile = true;      // mentett rádiónál a Save a könyvtárba is ír, különben újraindításkor a régi töltődne vissza
     if (!_cfg->save()) { _post_toast = TOAST_FLASH_ERROR; return ERR_FLASH; }
     if (!to_profile) { _post_toast = TOAST_SAVED; return ERR_NONE; }
-    switch (_eng->saveActiveProfile()) {
+    switch (_eng->saveActive()) {
         case SaveResult::OK:        _post_toast = TOAST_PROFILE_SAVED; _post_proflist = true; return ERR_NONE;
         case SaveResult::NO_TARGET: _post_toast = TOAST_NO_PROFILE;    return ERR_STATE;
         case SaveResult::FULL:      _post_toast = TOAST_FLASH_ERROR;   return ERR_BUSY;
@@ -692,25 +653,35 @@ uint8_t LinkServer::cfgCommit(const LinkFrame& f) {
 // ═══════════════════════════════════════════════════════════════════════════════
 //  Profilok
 // ═══════════════════════════════════════════════════════════════════════════════
-uint8_t LinkServer::profList() {
-    _eng->refreshProfiles();
-    uint8_t n = _eng->profileCount();
-    uint16_t av = 0, ap = 0; bool has_active = _eng->activeProfile(av, ap);
-    if (n == 0) {                                 // az üres lista jelzése: egy 0 összegű elem
-        WireProfItem it = {}; it.index = 0; it.total = 0;
-        put(MSG_PROF_ITEM, _seq_out++, &it, sizeof it, false);
-        return ERR_NONE;
-    }
-    for (uint8_t i = 0; i < n; i++) {
-        const ProfileInfo& p = _eng->profileAt(i);
-        WireProfItem it = {};
-        it.index = i; it.total = n; it.vid = p.vid; it.pid = p.pid;
-        memcpy(it.name, p.name, LINK_PROFILE_NAME); it.name[LINK_PROFILE_NAME - 1] = 0;
-        it.active = has_active && p.vid == av && p.pid == ap;
-        it.out_sel = p.out_sel;
-        put(MSG_PROF_ITEM, _seq_out++, &it, sizeof it, false);
-    }
+uint8_t LinkServer::profList(const LinkFrame& f) {
+    if (f.len != sizeof(WireLibReq)) return ERR_SIZE;
+    WireLibReq q; memcpy(&q, f.payload, sizeof q);
+    if (q.kind > LIB_MODELS) return ERR_RANGE;
+    _lib_req = q; _lib_pending = true;            // az ACK után (flushPost)
     return ERR_NONE;
+}
+
+void LinkServer::sendLibPage() {
+    Library* lib = _eng->library();
+    LibItem items[LINK_LIB_PAGE]; int total = 0, n = 0;
+    if (lib && lib->available())
+        n = _lib_req.kind == LIB_RADIOS ? lib->listRadios(items, LINK_LIB_PAGE, _lib_req.offset, &total)
+                                        : lib->listModels(_lib_req.radio, items, LINK_LIB_PAGE, _lib_req.offset, &total);
+    if (n <= 0) {                                 // üres oldal: egy 0 azonosítójú elem viszi az összeget
+        WireLibItem it = {}; it.kind = _lib_req.kind; it.radio = _lib_req.radio; it.total = (uint16_t)total; it.index = _lib_req.offset;
+        put(MSG_PROF_ITEM, _seq_out++, &it, sizeof it, false);
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        WireLibItem it = {};
+        it.kind = _lib_req.kind; it.radio = _lib_req.kind == LIB_RADIOS ? items[i].id : _lib_req.radio;
+        it.total = (uint16_t)total; it.index = (uint16_t)(_lib_req.offset + i); it.id = items[i].id;
+        it.vid = items[i].vid; it.pid = items[i].pid; it.out_sel = items[i].out_sel;
+        memcpy(it.name, items[i].name, LINK_PROFILE_NAME); it.name[LINK_PROFILE_NAME - 1] = 0;
+        it.active = _lib_req.kind == LIB_RADIOS ? items[i].id == _eng->curRadio()
+                                                : (_lib_req.radio == _eng->curRadio() && items[i].id == _eng->curModel());
+        put(MSG_PROF_ITEM, _seq_out++, &it, sizeof it, false);
+    }
 }
 
 uint8_t LinkServer::profCmd(const LinkFrame& f) {
@@ -718,30 +689,43 @@ uint8_t LinkServer::profCmd(const LinkFrame& f) {
     WireProfCmd c; memcpy(&c, f.payload, sizeof c);
     c.name[LINK_PROFILE_NAME - 1] = 0;
     if (!_eng->storeAvailable()) { _post_toast = TOAST_FLASH_ERROR; return ERR_FLASH; }
+    auto loaded = [&]() { _post_toast = TOAST_PROFILE_LOADED; _post_profile_ev = true; _post_proflist = true; return (uint8_t)ERR_NONE; };
+    auto listed = [&]() { _post_proflist = true; return (uint8_t)ERR_NONE; };
 
     switch (c.op) {
-        case PROF_LOAD:
-            if (!_eng->loadProfile(c.vid, c.pid, true)) return ERR_NOT_FOUND;
-            _post_toast = TOAST_PROFILE_LOADED; _post_profile_ev = true; _post_proflist = true;
-            return ERR_NONE;
-        case PROF_DELETE:
-            if (!_eng->deleteProfile(c.vid, c.pid)) return ERR_NOT_FOUND;
-            _post_toast = TOAST_PROFILE_DELETED; _post_proflist = true;
-            return ERR_NONE;
-        case PROF_RENAME:
-            if (!_eng->renameProfile(c.vid, c.pid, c.name)) return ERR_NOT_FOUND;
-            _post_proflist = true;
-            return ERR_NONE;
-        case PROF_SAVE_ACTIVE:
-        case PROF_SAVE_NEW: {
-            SaveResult r = c.op == PROF_SAVE_NEW ? _eng->saveNewProfile(c.name) : _eng->saveActiveProfile();
-            switch (r) {
-                case SaveResult::OK:        _post_toast = TOAST_PROFILE_SAVED; _post_proflist = true; return ERR_NONE;
-                case SaveResult::NO_TARGET: _post_toast = TOAST_NO_PROFILE;    return ERR_STATE;
-                case SaveResult::FULL:      _post_toast = TOAST_FLASH_ERROR;   return ERR_BUSY;
-                default:                    _post_toast = TOAST_FLASH_ERROR;   return ERR_FLASH;
+        case LIB_LOAD_RADIO: return _eng->loadRadio(c.radio, true) ? loaded() : (uint8_t)ERR_NOT_FOUND;
+        case LIB_LOAD_MODEL:
+            if (c.radio != _eng->curRadio() && !_eng->loadRadio(c.radio, false)) return ERR_NOT_FOUND;
+            return _eng->loadModel(c.model, true) ? loaded() : (uint8_t)ERR_NOT_FOUND;
+        case LIB_SAVE:
+            switch (_eng->saveActive()) {
+                case SaveResult::OK: _post_toast = TOAST_PROFILE_SAVED; _post_proflist = true; return ERR_NONE;
+                default:             _post_toast = TOAST_FLASH_ERROR;   return ERR_FLASH;
             }
-        }
+        case LIB_NEW_RADIO:
+            if (c.arg > Engine::RADIO_MANUAL) return ERR_RANGE;
+            if (c.arg == Engine::RADIO_USB && !_eng->deviceVid()) return ERR_STATE;
+            if (!_eng->newRadio(c.name, c.arg)) { _post_toast = TOAST_FLASH_ERROR; return ERR_FLASH; }
+            _post_toast = TOAST_PROFILE_SAVED; return loaded();
+        case LIB_NEW_MODEL:
+            if (c.arg > 1) return ERR_RANGE;
+            if (!_eng->newModel(c.name, c.arg == 1)) { _post_toast = TOAST_FLASH_ERROR; return ERR_FLASH; }
+            _post_toast = TOAST_PROFILE_SAVED; _post_profile_ev = true; _post_proflist = true; return ERR_NONE;
+        case LIB_DEL_RADIO:
+            if (!_eng->deleteRadio(c.radio)) return ERR_NOT_FOUND;
+            _post_toast = TOAST_PROFILE_DELETED; return listed();
+        case LIB_DEL_MODEL:
+            if (c.radio != _eng->curRadio()) { Library* l = _eng->library(); if (!l || !l->deleteModel(c.radio, c.model)) return ERR_NOT_FOUND; }
+            else if (!_eng->deleteModel(c.model)) return ERR_NOT_FOUND;
+            _post_toast = TOAST_PROFILE_DELETED; return listed();
+        case LIB_REN_RADIO: return _eng->renameRadio(c.radio, c.name) ? listed() : (uint8_t)ERR_NOT_FOUND;
+        case LIB_REN_MODEL:
+            if (c.radio != _eng->curRadio()) { char nm[LIB_NAME]; Library* l = _eng->library();
+                if (!l || !Engine::sanitizeName(c.name, nm, sizeof nm) || !l->renameModel(c.radio, c.model, nm)) return ERR_NOT_FOUND; return listed(); }
+            return _eng->renameModel(c.model, c.name) ? listed() : (uint8_t)ERR_NOT_FOUND;
+        case LIB_BIND_RADIO:
+            if (!_eng->deviceVid()) return ERR_STATE;
+            return _eng->bindRadio(c.radio) ? listed() : (uint8_t)ERR_NOT_FOUND;
     }
     return ERR_UNKNOWN;
 }
@@ -776,10 +760,10 @@ uint8_t LinkServer::command(const LinkFrame& f) {
             return ERR_NONE;
         case CMD_FACTORY_RESET: {
             if (c.arg != 0xA5) return ERR_RANGE;
-            _eng->refreshProfiles();
-            for (int i = (int)_eng->profileCount() - 1; i >= 0; i--) {
-                ProfileInfo p = _eng->profileAt((uint8_t)i);
-                _eng->deleteProfile(p.vid, p.pid);
+            if (Library* l = _eng->library()) for (int guard = 0; guard < 64; guard++) {   // a teljes könyvtár
+                LibItem it[8]; int tot = 0, n = l->listRadios(it, 8, 0, &tot);
+                if (n <= 0) break;
+                for (int k = 0; k < n; k++) _eng->deleteRadio(it[k].id);
             }
             _cfg->setDefaults(DeviceMode::USB_INPUT);
             if (!_cfg->save()) return ERR_FLASH;

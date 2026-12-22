@@ -27,9 +27,9 @@ bool learn_active() { return L.active; }
 void learn_cancel() { finish(false, TeachResult{}); }
 lv_obj_t* dbg_learn_cancel() { return L.cancel; }
 
-void learn_start(const char* title, TeachKind kind, LearnCb cb, void* user) {
+void learn_start(const char* title, TeachKind kind, LearnCb cb, void* user, bool panel) {
     if (L.active || !L.m) return;
-    L.active = true; L.kind = kind; L.cb = cb; L.user = user; L.det.begin(L.m->fast, kind);
+    L.active = true; L.kind = kind; L.cb = cb; L.user = user; L.det.begin(L.m->fast, kind, panel);
     lv_obj_t* bd = lv_obj_create(lv_layer_top()); lv_obj_remove_style_all(bd);
     lv_obj_set_size(bd, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_opa(bd, LV_OPA_80, 0); lv_obj_set_style_bg_color(bd, col(0x02040A), 0);

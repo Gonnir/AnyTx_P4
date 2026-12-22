@@ -609,8 +609,7 @@ static int trimBit(uint8_t code, uint8_t num_buttons) {
     return -1;
 }
 
-bool ChannelMixer::applyTrimButtons(ChannelConfig cfg[CRSF_NUM_CHANNELS],
-                                     const InputState& in) {
+uint8_t ChannelMixer::applyTrimButtons(WireTrims& tr, const WireTrimBtns& btn, const InputState& in) {
     // Device buttons count only with a live input (a button still held when the
     // controller comes back must not read as a fresh press). The virtual buttons
     // on the screen work regardless.
@@ -639,16 +638,15 @@ bool ChannelMixer::applyTrimButtons(ChannelConfig cfg[CRSF_NUM_CHANNELS],
         }
     }
     if (!in.connected) fire &= ~(uint64_t)0xFFFFFFFFu;   // device buttons only act with a live input (virtual / panel ones always)
-    if (!fire) return false;
+    if (!fire) return 0;
 
-    bool changed = false;
+    uint8_t changed = 0;
     uint64_t pause = 0;                                 // buttons that just hit the centre
-    for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) {
-        ChannelConfig& c = cfg[i];
-        int16_t step = (c.trim_step ? c.trim_step : 1);
-        int16_t t    = c.trim;
-        int     bu   = trimBit(c.trim_up, in.num_buttons);
-        int     bd   = trimBit(c.trim_dn, in.num_buttons);
+    int16_t step = (tr.step ? tr.step : 1);
+    for (uint8_t i = 0; i < TRIM_MAX; i++) {
+        int16_t t    = tr.v[i];
+        int     bu   = trimBit(btn.up[i], in.num_buttons);
+        int     bd   = trimBit(btn.dn[i], in.num_buttons);
         bool    fu   = bu >= 0 && (fire & ((uint64_t)1 << bu));
         bool    fd   = bd >= 0 && (fire & ((uint64_t)1 << bd));
 
@@ -664,59 +662,15 @@ bool ChannelMixer::applyTrimButtons(ChannelConfig cfg[CRSF_NUM_CHANNELS],
         }
 
         t = constrain(t, -100, 100);
-        if (t != c.trim) { c.trim = (int8_t)t; changed = true; }
+        if (t != tr.v[i]) { tr.v[i] = (int8_t)t; changed |= (uint8_t)(1u << i); }
     }
     for (uint8_t b = 0; b < TRIM_BITS; b++)
         if (pause & ((uint64_t)1 << b)) { _trim_next[b] = now + TRIM_CENTER_PAUSE_MS; _trim_reps[b] = 0; }
     return changed;
 }
 
-// ─── EXPO CURVE ──────────────────────────────────────────────────────────────
-// Positive expo softens the response around centre (fine control near the
-// middle, full travel still reachable at the ends). Negative expo does the
-// opposite, making the centre more sensitive.
-static int32_t applyExpo(int32_t v, int8_t expo) {
-    if (expo == 0) return v;
-
-    float x = (float)v / 32768.0f;
-    if (x >  1.0f) x =  1.0f;
-    if (x < -1.0f) x = -1.0f;
-
-    float e = (float)expo / 100.0f;
-    float y;
-    if (e > 0.0f) {
-        // blend linear with a cubic
-        y = x * (1.0f - e) + (x * x * x) * e;
-    } else {
-        // blend linear with a square-root curve
-        float a = -e;
-        float s = (x < 0.0f) ? -1.0f : 1.0f;
-        y = x * (1.0f - a) + s * sqrtf(fabsf(x)) * a;
-    }
-    return (int32_t)(y * 32768.0f);
-}
-
-// ─── 5-POINT CURVE ───────────────────────────────────────────────────────────
-// Points are spaced evenly across the input range; interpolate between the two
-// that bracket the current value.
-static int32_t applyCurve(int32_t v, const int8_t* pts) {
-    float x = (float)v / 32768.0f;                 // -1 .. +1
-    if (x >  1.0f) x =  1.0f;
-    if (x < -1.0f) x = -1.0f;
-
-    float pos = (x + 1.0f) * 2.0f;                 // 0 .. 4
-    int   i   = (int)pos;
-    if (i > 3) i = 3;
-    float f   = pos - (float)i;
-
-    float y0 = (float)pts[i]     / 100.0f;
-    float y1 = (float)pts[i + 1] / 100.0f;
-    float y  = y0 + (y1 - y0) * f;
-
-    return (int32_t)(y * 32768.0f);
-}
-
-// Keverősor-forrás: kapcsoló (gomb, virtuális gomb, panelgomb, logikai kapcsoló) és analóg érték (-32768..32767)
+// ─── MIXER (EdgeTX) ──────────────────────────────────────────────────────────
+static inline int32_t toResx(int32_t v) { return v >> 5; }               // -32768..32767 -> -1024..1023
 static bool mixSwitch(uint8_t t, uint8_t i, const InputState& in) {
     switch (t) {
         case LSO_BUTTON: return i < in.num_buttons && ((in.buttons >> i) & 1u);
@@ -726,23 +680,8 @@ static bool mixSwitch(uint8_t t, uint8_t i, const InputState& in) {
         default:         return false;
     }
 }
-static int32_t mixAnalog(uint8_t t, uint8_t i, const InputState& in) {
-    switch (t) {
-        case LSO_AXIS:  return i < in.num_axes ? in.axes[i] : 0;
-        case LSO_VAXIS: return i < MAX_VIRT_AXES ? in.vaxes[i] : 0;
-        case LSO_PAXIS: return (in.panel_on && i < PANEL_SLOTS) ? in.pax[i] : 0;
-        default:        return 0;
-    }
-}
 
-// ─── MIXER ───────────────────────────────────────────────────────────────────
-// Order: base + mix slots -> curve or expo -> weight -> trim -> CRSF units.
-void ChannelMixer::mix(const ChannelConfig cfg[CRSF_NUM_CHANNELS],
-                        const InputState&  in,
-                        uint16_t           out[CRSF_NUM_CHANNELS],
-                        const ChannelRate2* rate2, uint16_t rate2_mask,
-                        const ChannelOut* chout, const WireMixLine* mixl) {
-    uint16_t r2act = 0;
+void ChannelMixer::mix(const ModelData& md, const InputState& in, uint16_t out[CRSF_NUM_CHANNELS]) {
     const uint32_t now = millis();
     uint32_t dt = _slow_have ? now - _slow_ms : 0; if (dt > 100) dt = 100;   // a long stall must not jump
     _slow_ms = now;
@@ -753,134 +692,119 @@ void ChannelMixer::mix(const ChannelConfig cfg[CRSF_NUM_CHANNELS],
     if (in.connected) _seen_link = true;
     _fs = _seen_link && ((!in.connected) || in.failsafe);
 
-    int32_t pre[CRSF_NUM_CHANNELS] = {}; uint16_t live = 0;     // a csatornák értéke a szervó-réteg előtt
-    for (int i = 0; i < CRSF_NUM_CHANNELS; i++) {
-        const ChannelConfig& c = cfg[i];
-
-        // ── Failsafe ────────────────────────────────────────────────────────
-        if (_fs) {
-            if (c.fs_mode == FailsafeMode::VALUE) {
-                int32_t v = map((int32_t)c.fs_value, -100, 100,
-                                CRSF_CHANNEL_MIN, CRSF_CHANNEL_MAX);
+    if (_fs) {
+        for (int i = 0; i < CRSF_NUM_CHANNELS; i++) {
+            const WireOutput& o = md.out[i];
+            if (o.fs_mode == 1) {
+                int32_t v = map((int32_t)o.fs_value, -100, 100, CRSF_CHANNEL_MIN, CRSF_CHANNEL_MAX);
                 out[i] = (uint16_t)constrain(v, CRSF_CHANNEL_MIN, CRSF_CHANNEL_MAX);
-            } else {
-                out[i] = _have ? _last[i] : CRSF_CHANNEL_MID;
-            }
-            continue;
+            } else out[i] = _have ? _last[i] : CRSF_CHANNEL_MID;
         }
-
-        // ── Mix ─────────────────────────────────────────────────────────────
-        int32_t base = mixTargetValue(c.base);
-        int32_t v    = base;
-
-        for (uint8_t k = 0; k < MAX_MIX_SOURCES; k++) {
-            const MixSource& m = c.src[k];
-            if (m.type == SourceType::NONE || m.weight == 0) continue;
-
-            if (m.type == SourceType::AXIS) {
-                if (m.index >= in.num_axes) continue;
-                v += ((int32_t)in.axes[m.index] * m.weight) / 100;
-            } else if (m.type == SourceType::PAXIS) {
-                if (!in.panel_on || m.index >= PANEL_SLOTS) continue;
-                v += ((int32_t)in.pax[m.index] * m.weight) / 100;
-            } else if (m.type == SourceType::PBTN) {
-                if (!in.panel_on || m.index >= PANEL_IO_PINS) continue;
-                bool on = (m.btn_mode == ButtonMode::STICKY) ? in.ptoggles[m.index] : (bool)((in.pbtn >> m.index) & 1u);
-                if (!on) continue;
-                v += ((mixTargetValue(m.target) - base) * m.weight) / 100;
-            } else if (m.type == SourceType::VAXIS) {
-                if (m.index >= MAX_VIRT_AXES) continue;
-                v += ((int32_t)in.vaxes[m.index] * m.weight) / 100;
-            } else if (m.type == SourceType::LOGIC) {
-                if (m.index >= LS_MAX || !((in.logic >> m.index) & 1u)) continue;   // be: a cél-érték, mint egy gomb
-                v += ((mixTargetValue(m.target) - base) * m.weight) / 100;
-            } else if (m.type == SourceType::VIRT) {
-                if (m.index >= MAX_VIRT_BUTTONS) continue;
-                bool on = (m.btn_mode == ButtonMode::STICKY)
-                            ? in.vtoggles[m.index]
-                            : (bool)((in.virt >> m.index) & 1u);
-                if (!on) continue;
-                v += ((mixTargetValue(m.target) - base) * m.weight) / 100;
-            } else {
-                if (m.type != SourceType::BUTTON || m.index >= in.num_buttons) continue;
-                bool on = (m.btn_mode == ButtonMode::STICKY)
-                            ? in.toggles[m.index]
-                            : (bool)((in.buttons >> m.index) & 1u);
-                if (!on) continue;
-                v += ((mixTargetValue(m.target) - base) * m.weight) / 100;
-            }
-        }
-
-        v = constrain(v, -32768, 32767);
-        // dual rate: the second travel / expo / curve while a Dual rate function selects this channel
-        const ChannelRate2* r2 = (rate2 && (rate2_mask & (1u << i)) && rate2[i].on) ? &rate2[i] : nullptr;
-        if (r2) {
-            r2act |= (uint16_t)(1u << i);
-            v = r2->curve_on ? applyCurve(v, r2->curve) : applyExpo(v, r2->expo);
-            v = (v * r2->weight) / 100;
-        } else {
-            v = c.curve_on ? applyCurve(v, c.curve) : applyExpo(v, c.expo);
-            v = (v * c.weight) / 100;          // channel travel, sign reverses
-        }
-        v += ((int32_t)c.trim * 32768) / 100;  // centre offset, not scaled by weight
-        pre[i] = constrain(v, -32768, 32767);
-        live |= (uint16_t)(1u << i);
+        return;
     }
 
-    // ── Szabad keverősorok: a csatornák saját értéke után, sorrendben; a csatorna-forrás a keverés előtti érték ──
-    if (mixl) {
-        int32_t base[CRSF_NUM_CHANNELS]; memcpy(base, pre, sizeof base);
-        for (uint8_t k = 0; k < MIXL_MAX; k++) {
-            const WireMixLine& m = mixl[k];
-            if (m.src_type == LSO_NONE || m.dest >= CRSF_NUM_CHANNELS || !((live >> m.dest) & 1u)) continue;
-            if (m.sw_type != LSO_NONE && mixSwitch(m.sw_type, m.sw_idx, in) == ((m.flags & MIXL_SW_INV) != 0)) continue;
-            int32_t sv;
-            if (m.src_type == MIXL_SRC_MAX) sv = 32767;
-            else if (m.src_type == LSO_CHANNEL) sv = m.src_idx < CRSF_NUM_CHANNELS ? base[m.src_idx] : 0;
-            else if (ls_op_bool(m.src_type)) sv = mixSwitch(m.src_type, m.src_idx, in) ? 32767 : -32768;   // kapcsoló: -100 / +100 %
-            else sv = mixAnalog(m.src_type, m.src_idx, in);
-            int32_t add = (sv * m.weight) / 100 + ((int32_t)m.offset * 32768) / 100;
-            int32_t& d = pre[m.dest];
-            d = (m.flags & MIXL_REPLACE) ? add : d + add;
-            d = constrain(d, -32768, 32767);
+    auto gvPct = [&](uint8_t g) -> int32_t { const WireGVar& v = md.gv[g]; return v.prec ? v.value / 10 : v.value; };
+    // Egy forrás értéke -1024..1024-ben (a bemenet a trimmel vagy nélküle)
+    auto source = [&](uint8_t t, uint8_t i, bool trim) -> int32_t {
+        switch (t) {
+            case LSO_AXIS:    return i < in.num_axes ? toResx(in.axes[i]) : 0;
+            case LSO_VAXIS:   return i < MAX_VIRT_AXES ? toResx(in.vaxes[i]) : 0;
+            case LSO_PAXIS:   return (in.panel_on && i < PANEL_SLOTS) ? toResx(in.pax[i]) : 0;
+            case LSO_MAX:     return CRV_RESX;
+            case LSO_INPUT:   return i < NUM_INPUTS ? (trim ? _inv[i] : _inv_nt[i]) : 0;
+            case LSO_TRIM:    return i < TRIM_MAX ? (int32_t)md.trims.v[i] * CRV_RESX / 100 : 0;
+            case LSO_GVAR:    return i < GVAR_MAX ? gvPct(i) * CRV_RESX / 100 : 0;
+            case LSO_CHANNEL: return i < CRSF_NUM_CHANNELS ? _chv[i] : 0;
+            default:          return ls_op_bool(t) ? (mixSwitch(t, i, in) ? CRV_RESX : -CRV_RESX) : 0;
         }
+    };
+    auto pctR = [](int32_t p) { return p * CRV_RESX / 100; };
+
+    // ── 1. Bemenetek: bemenetenként az első sor, amelynek a kapcsolója áll (EdgeTX Inputs) ──
+    uint16_t done = 0;
+    for (uint8_t i = 0; i < NUM_INPUTS; i++) { _inv[i] = _inv_nt[i] = 0; _iline[i] = 0xFF; }
+    for (uint8_t k = 0; k < EXPO_MAX; k++) {
+        const WireExpo& e = md.expo[k];
+        if (e.src_type == LSO_NONE || e.chn >= NUM_INPUTS || ((done >> e.chn) & 1u)) continue;
+        if (e.sw_type != LSO_NONE && mixSwitch(e.sw_type, e.sw_idx, in) == ((e.flags & EXPO_SW_INV) != 0)) continue;
+        done |= (uint16_t)(1u << e.chn);
+        int32_t v = source(e.src_type, e.src_idx, true);
+        v = crv_apply(v, e.curve, md.curve);
+        v = v * gv_resolve(e.weight, md.gv) / 100;
+        v += pctR(gv_resolve(e.offset, md.gv));
+        v = constrain(v, -CRV_RESX, CRV_RESX);
+        int32_t t = (e.trim && e.trim <= TRIM_MAX) ? pctR(md.trims.v[e.trim - 1]) : 0;
+        _inv_nt[e.chn] = (int16_t)v;
+        _inv[e.chn] = (int16_t)constrain(v + t, -CRV_RESX, CRV_RESX);
+        _iline[e.chn] = k;
     }
 
-    for (int i = 0; i < CRSF_NUM_CHANNELS; i++) {
-        if (!((live >> i) & 1u)) continue;                 // failsafe: már beírva
-        int32_t v = pre[i];
-        if (chout) {
-            // Servo layer: subtrim, then the travel limits, then slow. Subtrim is a fixed centre shift in
-            // tenths of a percent; min/max clip whatever the mix does; slow limits the speed of the output
-            // (time for the full -100..+100 travel), separately up and down.
-            const ChannelOut& so = chout[i];
-            v += ((int32_t)so.subtrim * 32768) / 1000;
-            int32_t lo = ((int32_t)so.min * 32768) / 100, hi = ((int32_t)so.max * 32767) / 100;
-            v = constrain(v, lo, hi);
-            int32_t tq = v * 256;
-            if (!_slow_have || _fs || (!so.slow_up && !so.slow_dn)) _slow_q8[i] = tq;
+    // ── 2. Keverősorok sorrendben (EdgeTX Mixes); a CHANNEL forrás az előző ciklus csatornája ──
+    int32_t ch[CRSF_NUM_CHANNELS] = {};
+    for (uint8_t k = 0; k < MIXL_MAX; k++) {
+        const WireMixLine& m = md.mixl[k]; MixRT& r = _mrt[k];
+        if (m.src_type == LSO_NONE || m.dest >= CRSF_NUM_CHANNELS) { r = MixRT{}; continue; }
+        // kapcsoló, késleltetéssel (be: delay_up, ki: delay_dn)
+        bool raw = m.sw_type == LSO_NONE || (mixSwitch(m.sw_type, m.sw_idx, in) != ((m.flags & MIXL_SW_INV) != 0));
+        if (!r.have) { r.act = r.raw = raw; r.have = true; }
+        if (raw != r.raw) { r.raw = raw; r.t0 = now; }
+        if (r.act != r.raw) {
+            uint32_t d = (uint32_t)(r.raw ? m.delay_up : m.delay_dn) * 100;
+            if (now - r.t0 >= d) r.act = r.raw;
+        }
+        int32_t v = source(m.src_type, m.src_idx, !(m.flags & MIXL_NO_TRIM));
+        if (ls_op_bool(m.src_type) && (m.flags & MIXL_STICKY)) {        // váltó: minden lenyomásra be / ki
+            bool on = v > 0;
+            if (on && !r.prev) r.tgl = !r.tgl;
+            r.prev = on; v = r.tgl ? CRV_RESX : -CRV_RESX;
+        }
+        v = crv_apply(v, m.curve, md.curve);
+        v = v * gv_resolve(m.weight, md.gv) / 100 + pctR(gv_resolve(m.offset, md.gv));
+        int32_t target = r.act ? v : 0;
+        // lassítás: a teljes út (2048) slow_up / slow_dn tized mp alatt
+        int32_t tq = target * 256;
+        if (dt == 0 || (!m.slow_up && !m.slow_dn)) r.q8 = tq;
+        else if (tq != r.q8) {
+            uint8_t s10 = tq > r.q8 ? m.slow_up : m.slow_dn;
+            if (!s10) r.q8 = tq;
             else {
-                int32_t& pq = _slow_q8[i];
-                uint8_t s10 = tq > pq ? so.slow_up : so.slow_dn;
-                if (!s10) pq = tq;
-                else if (tq != pq) {
-                    int64_t stepq = ((int64_t)65536 * 256) * dt / ((int64_t)s10 * 100);   // full travel (65536) in s10 * 100 ms
-                    int64_t np = tq > pq ? (int64_t)pq + stepq : (int64_t)pq - stepq;
-                    if ((tq > pq && np > tq) || (tq < pq && np < tq)) np = tq;
-                    pq = (int32_t)np;
-                }
-                v = pq / 256;
+                int64_t stepq = (int64_t)2048 * 256 * dt / ((int64_t)s10 * 100);
+                int64_t np = tq > r.q8 ? (int64_t)r.q8 + stepq : (int64_t)r.q8 - stepq;
+                if ((tq > r.q8 && np > tq) || (tq < r.q8 && np < tq)) np = tq;
+                r.q8 = (int32_t)np;
             }
         }
+        int32_t q = r.q8 / 256;
+        if (!r.act && q == 0) continue;                  // a kikapcsolt sor (a lassítás végén) nem hat
+        int32_t& d = ch[m.dest];
+        switch (m.mltpx) {
+            case MLTPX_MUL:  d = (int32_t)((int64_t)d * q / CRV_RESX); break;
+            case MLTPX_REPL: d = q; break;
+            default:         d += q; break;
+        }
+        d = constrain(d, -4 * CRV_RESX, 4 * CRV_RESX);
+    }
+    memcpy(_chv, ch, sizeof _chv);
 
-        int32_t o = map(v, -32768, 32767, CRSF_CHANNEL_MIN, CRSF_CHANNEL_MAX);
-        out[i] = (uint16_t)constrain(o, CRSF_CHANNEL_MIN, CRSF_CHANNEL_MAX);
+    // ── 3. Kimenetek (EdgeTX applyLimits): görbe, subtrim, min / max skálázás, irány ──
+    for (int i = 0; i < CRSF_NUM_CHANNELS; i++) {
+        const WireOutput& o = md.out[i];
+        int32_t v = ch[i];
+        if (o.curve) { WireCurveRef cr{ CURVE_CUSTOM, o.curve }; v = crv_apply(v, cr, md.curve); }
+        int32_t lim_p = o.max * CRV_RESX / 100, lim_n = o.min * CRV_RESX / 100;
+        int32_t ofs = (int32_t)o.subtrim * CRV_RESX / 1000;
+        ofs = constrain(ofs, lim_n, lim_p);
+        if (v) {
+            int32_t tmp = v > 0 ? lim_p - ofs : -lim_n + ofs;
+            v = (int32_t)((int64_t)v * tmp / CRV_RESX);
+        }
+        ofs = constrain(ofs + v, lim_n, lim_p);
+        if (o.flags & OUT_REVERSE) ofs = -ofs;
+        int32_t c = map(ofs, -CRV_RESX, CRV_RESX, CRSF_CHANNEL_MIN, CRSF_CHANNEL_MAX);
+        out[i] = (uint16_t)constrain(c, CRSF_CHANNEL_MIN, CRSF_CHANNEL_MAX);
     }
 
-    _slow_have = chout != nullptr;
-    _r2_active = _fs ? 0 : r2act;
-    if (!_fs) {
-        memcpy(_last, out, sizeof(_last));
-        _have = true;
-    }
+    _slow_have = true;
+    memcpy(_last, out, sizeof(_last));
+    _have = true;
 }
