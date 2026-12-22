@@ -2,8 +2,40 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 //  Guition JC4880P443C-I-W (ESP32-P4 + ESP32-C6, 4,3" 480x800 IPS, GT911) – lábkiosztás
 //  Forrás: a gyártói kapcsolási rajz (JC4880P443_V1.0) és a gyártói Arduino-példák.
-//  A motor (CRSF, AUX, PPM) lábai az engine/config.h-ban vannak.
+//  USB host / joystick: a P4 nagysebességű OTG-je = a "High speed USB" C-csatlakozó. A másik ("Full speed")
+//  C-csatlakozó a USB-Serial/JTAG: feltöltés, napló és tápellátás.
 // ═══════════════════════════════════════════════════════════════════════════════
+
+// ─── LÁBAK (Guition JC4880P443, ESP32-P4) ─────────────────────────────────────
+// Minden külső jel a 2x13-as JP1 tüskesoron van (a gyártói kapcsolási rajz szerint). A lábkiosztás
+// egy helyen, itt van; build flaggel (-DPIN_CRSF_TX=...) felülírható.
+//
+//   JP1 bal oszlop: 3V3 3V3 GND IO52 IO51 IO50 IO49 IO35 IO34 IO32 IO28 SDA SCL
+//   JP1 jobb oszlop: 5V  5V  GND IO33 IO31 IO30 IO29 GND  3V3  C6...(foglalt)
+//   (IO35 BOOT-strapping láb, kerülendő; az SDA/SCL az érintés és a hangkodek I2C-buszán van.)
+//
+// A régi RP2040-es panel-UART (GP8/GP9) megszűnt: a kezelőfelület ugyanazon a chipen fut,
+// a motor és a UI memórián belüli csövön beszél (hw/loopback_link.h).
+#ifndef PIN_CRSF_TX
+#define PIN_CRSF_TX     32    // UART1 TX → ELRS modul (félduplex/egy vezetékes módban ez a közös láb)
+#endif
+#ifndef PIN_CRSF_RX
+#define PIN_CRSF_RX     33    // UART1 RX ← ELRS modul (kétvezetékes bekötésnél)
+#endif
+#ifndef PIN_AUX_RX
+#define PIN_AUX_RX      31    // UART2 RX: SBUS (fordított) / CRSF aux / második RP2040 Pot-Btn csomagja
+#endif
+#ifndef PIN_PPM_IN
+#define PIN_PPM_IN      30    // PPM bemenet, felfutó él
+#endif
+#ifndef PIN_LED
+#define PIN_LED         -1    // opcionális WS2812 státusz-LED (pl. 28); -1 = nincs
+#endif
+
+// A panel I/O 7 helye (AppConfig.pio[]): az első három digitális, a 4..7. analóg is (ADC). -1 = ezen a lapon nincs ilyen láb.
+#define BOARD_PANEL_GPIO  { 28, 29, 34, 49, 50, 51, 52 }
+#define BOARD_USB_SERIAL  "ANYTX-P4"        // a USB-joystick sorozatszáma
+#define BOARD_USB_PORT    "the high-speed USB-C port"
 
 // Kijelző: ST7701 MIPI-DSI, 2 adatsáv. A DSI PHY 2,5 V-ját a belső LDO 3-as csatornája adja.
 #define PIN_LCD_RST        5
@@ -36,7 +68,7 @@
 
 // ── Opcionális fizikai vezérlők: UP / DOWN / OK / BACK gombok és forgó enkóder (lásd ui/nav.h) ──
 // Szabad lábak a JP1 tüskesoron: IO49, IO50, IO51, IO52, IO34, IO28 (az IO35 strapping láb, kerüld;
-// az IO29..33 a motoré, lásd engine/config.h). Alapból mind KI (-1); build flaggel állítható,
+// az IO29..33 a motoré, lásd fent). Alapból mind KI (-1); build flaggel állítható,
 // pl. -DPIN_ENC_A=49 -DPIN_ENC_B=50 -DPIN_ENC_SW=51. A gombok GND-re húznak (belső felhúzó be).
 #ifndef PIN_BTN_UP
 #define PIN_BTN_UP    -1

@@ -17,11 +17,11 @@
 #include "esp_heap_caps.h"
 #include "st7701/esp_lcd_st7701.h"
 #include "board_pins.h"
-#include "display.h"
+#include "../display.h"
 #include "esp_cache.h"
 #include <string.h>
-#include "i2c_bus.h"
-#include "../app/panel_prefs.h"
+#include "../i2c_bus.h"
+#include "../../app/panel_prefs.h"
 
 static esp_lcd_panel_handle_t g_panel = nullptr;
 static lv_display_t*          g_disp  = nullptr;

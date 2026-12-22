@@ -18,7 +18,7 @@ slot() { while [ "$(jobs -rp | wc -l)" -ge "$jobs_max" ]; do sleep 0.05; done; }
 unit() {
   local t=$1 n; n=$(basename "$t" .cpp); local log=$run/$n.log
   if ! g++ -std=c++17 -O1 -fsanitize=address,undefined -include sim/host/host_compat.h -DANYTX_HOST_SIM \
-       -Isrc -Isrc/engine -Ishared -Isim/host "$t" -o "$run/$n.exe" > "$log" 2>&1; then
+       -Isrc -Isrc/hw/p4 -Isrc/engine -Ishared -Isim/host "$t" -o "$run/$n.exe" > "$log" 2>&1; then
     echo "BUILD FAIL $n"; grep -m3 error "$log"; echo "$n" >> "$fails"; return; fi
   local a=(); [ "$n" = test_telem ] && a=(--web "$root/web/AnyTxCompanion.html")
   (cd "$run" && timeout 120 "./$n.exe" "${a[@]}") > "$log" 2>&1; local r=$?
@@ -29,7 +29,7 @@ unit() {
 sim_theme() {
   local p=$1 th=$2 d=$run/$1_t$2; rm -rf "$d"; mkdir -p "$d"
   (cd "$d" && timeout 600 "$root/sim/build/$p/ui_sim" "$th") > "$d/log.txt" 2>&1; local r=$?
-  if [ $r -ne 0 ]; then echo "FAIL ui_sim $p theme $th (exit $r): $(tail -1 "$d/log.txt")"; echo "ui_sim_$p_$th" >> "$fails"
+  if [ $r -ne 0 ]; then echo "FAIL ui_sim $p theme $th (exit $r): $(tail -1 "$d/log.txt")"; echo "ui_sim_${p}_$th" >> "$fails"
   else echo "ok   ui_sim $p theme $th: $(tail -1 "$d/log.txt")"; fi
   "$PY" sim/raw2png.py "$d/shots" > /dev/null || { echo "FAIL raw2png $p $th"; echo raw2png >> "$fails"; }
 }

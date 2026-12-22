@@ -9,39 +9,14 @@
 //  AnyTx – global configuration
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// ─── LÁBAK (Guition JC4880P443, ESP32-P4) ─────────────────────────────────────
-// Minden külső jel a 2x13-as JP1 tüskesoron van (a gyártói kapcsolási rajz szerint). A lábkiosztás
-// egy helyen, itt van; build flaggel (-DPIN_CRSF_TX=...) felülírható.
-//
-//   JP1 bal oszlop: 3V3 3V3 GND IO52 IO51 IO50 IO49 IO35 IO34 IO32 IO28 SDA SCL
-//   JP1 jobb oszlop: 5V  5V  GND IO33 IO31 IO30 IO29 GND  3V3  C6...(foglalt)
-//   (IO35 BOOT-strapping láb, kerülendő; az SDA/SCL az érintés és a hangkodek I2C-buszán van.)
-//
-// A régi RP2040-es panel-UART (GP8/GP9) megszűnt: a kezelőfelület ugyanazon a chipen fut,
-// a motor és a UI memórián belüli csövön beszél (hw/loopback_link.h).
-#ifndef PIN_CRSF_TX
-#define PIN_CRSF_TX     32    // UART1 TX → ELRS modul (félduplex/egy vezetékes módban ez a közös láb)
-#endif
-#ifndef PIN_CRSF_RX
-#define PIN_CRSF_RX     33    // UART1 RX ← ELRS modul (kétvezetékes bekötésnél)
-#endif
-#ifndef PIN_AUX_RX
-#define PIN_AUX_RX      31    // UART2 RX: SBUS (fordított) / CRSF aux / második RP2040 Pot-Btn csomagja
-#endif
-#ifndef PIN_PPM_IN
-#define PIN_PPM_IN      30    // PPM bemenet, felfutó él
-#endif
-#ifndef PIN_LED
-#define PIN_LED         -1    // opcionális WS2812 státusz-LED (pl. 28); -1 = nincs
-#endif
+// A lábak (PIN_CRSF_*, PIN_AUX_RX, PIN_PPM_IN, PIN_LED, a panel I/O lábai) laponként: src/hw/<lap>/board_pins.h
+#include "board_pins.h"
 #define LED_BRIGHT      30
 
 // A panelen szóló hangok sávszáma: a kimondott szám N sávja SPOKEN_NUMBER_BASE + N
 // (perc-bemondás). Ugyanaz a szabály, mint a régi DFPlayer SD-kártyán.
 #define SPOKEN_NUMBER_BASE 1
 
-// USB host: az ESP32-P4 nagysebességű USB OTG-je = a lap "High speed USB" C-csatlakozója.
-// A másik ("Full speed") C-csatlakozó a USB-Serial/JTAG: feltöltés, napló és tápellátás.
 
 // ─── GENERIC INPUT MODEL ─────────────────────────────────────────────────────
 // Every input source (gamepad, EdgeTX radio, SBUS, PPM, CRSF) is normalised
@@ -187,7 +162,7 @@ enum class SourceType : uint8_t { NONE = 0, AXIS, BUTTON, CHANNEL, VIRT, VAXIS, 
 // Sorrend = a forrás indexe (ne rendezd át: a mentett profilok erre hivatkoznak). Az első három csak
 // digitális, az IO49-52 analóg is (ADC2, 12 bit). Gomb: GND-re húz (belső felhúzó); "invert" = 3V3-ra húz.
 #define PANEL_IO_PINS 7
-static const int8_t PANEL_IO_GPIO[PANEL_IO_PINS] = { 28, 29, 34, 49, 50, 51, 52 };
+static const int8_t PANEL_IO_GPIO[PANEL_IO_PINS] = BOARD_PANEL_GPIO;
 // A 7 láb után az I2C-re (JP1 SDA/SCL) kötött ADS1115 négy bemenete jön (A0..A3), csak potméterként:
 // a "hely" (slot) 0..6 = JP1-láb, 7..10 = ADS A0..A3. A PAXIS forrás indexe a hely, a PBTN-é csak 0..6.
 #define PANEL_ADS_CH  4

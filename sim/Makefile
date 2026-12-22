@@ -16,7 +16,7 @@ BOARD = -DANYTX_BOARD_P4
 else
 $(error PROFILE must be p4 or s3)
 endif
-INC = -Ihost -I../src -I../shared -I$(LVGL)
+INC = -Ihost -I../src/hw/$(PROFILE) -I../src -I../shared -I$(LVGL)
 DEF = -include host/host_compat.h -DLV_CONF_INCLUDE_SIMPLE -DANYTX_HOST_SIM
 LVSRC = $(shell find $(LVGL)/src -name '*.c')
 LVOBJ = $(patsubst $(LVGL)/%.c,$(OUT)/lv/%.o,$(LVSRC))

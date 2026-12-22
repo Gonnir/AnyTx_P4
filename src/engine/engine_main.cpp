@@ -12,6 +12,7 @@
 //  Az engine_setup()/engine_loop() hoston is fut (sim/), ott a HAL szimulált.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <Arduino.h>
+#include "../app/psram.h"
 #include "engine_main.h"
 #include "hal.h"
 #include "config.h"
@@ -48,8 +49,8 @@ PPMOut            g_ppm_out;
 PPMOut*           PPMOut::_self = nullptr;
 Library           g_library;
 UsbDiag           g_diag;
-Companion         g_companion;       // AnyTxCompanion, kizárólagos: USB-soros adapter a CRSF-UART-on
-Companion         g_companion_wifi;  // AnyTxCompanion a Wi-Fi-n át (MSG_TUNNEL), nem kizárólagos: az RC közben is megy
+Companion&        g_companion = *psram_new<Companion>();        // AnyTxCompanion, kizárólagos: USB-soros adapter a CRSF-UART-on
+Companion&        g_companion_wifi = *psram_new<Companion>();   // AnyTxCompanion a Wi-Fi-n át (MSG_TUNNEL), nem kizárólagos: az RC közben is megy
 static SerialCompIO* g_comp_serial_io = nullptr;
 static TunnelCompIO  g_comp_tunnel_io(&g_link);
 static void companionChanged() { g_link.notifyProfileChanged(); }   // mentés/profilváltás után a UI újraolvas mindent

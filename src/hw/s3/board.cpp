@@ -1,0 +1,23 @@
+// A Guition JC3248W535 (ESP32-S3) saját része: lásd hw/board.h
+#include <Arduino.h>
+#include <SPI.h>
+#include <SD.h>
+#include "../board.h"
+#include "board_pins.h"
+
+const char* board_name() { return "ESP32-S3, JC3248W535"; }
+void board_early_init() {}
+void board_early_log() {}
+
+// ── SD: SPI3 (a kijelző az SPI2-n van) ──
+static SPIClass g_sdSpi(HSPI);
+bool board_sd_mount() {
+    g_sdSpi.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
+    return SD.begin(PIN_SD_CS, g_sdSpi, 20000000, "/sdcard");
+}
+uint64_t board_sd_bytes() { return SD.cardSize(); }
+fs::FS&  board_sd_fs() { return SD; }
+
+// ── Hang: az erősítő az I2S-t közvetlenül kapja, nincs mit beállítani ──
+void board_amp_mute() {}
+bool board_codec_begin() { return true; }

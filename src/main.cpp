@@ -18,6 +18,7 @@
 #include "anytx_link.h"
 #include "app/model.h"
 #include "app/link_client.h"
+#include "app/psram.h"
 #include "audio/sound_index.h"
 #include "ui/gpslog.h"
 #include "ui/ui.h"
@@ -26,7 +27,8 @@
 #include "ui/soundpick.h"
 #include "ui/home.h"
 #include <stdio.h>
-#include "hw/board_pins.h"
+#include "hw/board.h"
+#include "board_pins.h"
 #include "app/panel_prefs_cmd.h"
 #include <sys/stat.h>
 #include "hw/display.h"
@@ -44,20 +46,24 @@
 static uint32_t ms_now() { return millis(); }
 static void     yield_1ms() { vTaskDelay(1); }
 
-static LoopbackLink  g_pipe(ms_now, yield_1ms);
-static Model         model;
-static LinkClient    anytx(g_pipe.ui, model);
-static WifiManager   wifi;                    // Wi-Fi (az ESP32-C6-on, esp-hosted) + webszerver a companion oldalhoz; alapból KI
-static SoundIndex&   catalog = *new SoundIndex;   // ~32 KB: a kupacon (PSRAM), nem a belső RAM .bss-ében
+// A nagy, nem időkritikus objektumok (~125 KB) a PSRAM-ban: a setup() hozza létre, a taszkok indulása előtt.
+struct App {
+    LoopbackLink pipe{ms_now, yield_1ms};
+    Model        model;
+    LinkClient   anytx{pipe.ui, model};
+    WifiManager  wifi;                        // Wi-Fi + webszerver a companion oldalhoz; alapból KI
+    SoundIndex   catalog;                     // ~32 KB
+};
+static App* app = nullptr;
 
 static void on_beep(uint16_t arg);            // a beállítások szerint szűrve (lent, a prefs után)
 // Motor -> UI események: a hangot itt játsszuk, a többit a UI kapja.
 struct Sink : LinkEventSink {
     void onEvent(uint8_t ev, uint16_t arg) override {
         switch (ev) {
-            case EV_PLAY_TRACK: if (model.sound.enabled) audio_enqueue(arg); break;
-            case EV_SET_VOLUME: audio_set_volume((uint8_t)arg); model.sound.volume = (uint8_t)(arg > 30 ? 30 : arg); model.rev++; break;
-            case EV_BEEP:       if (model.sound.enabled) on_beep(arg); break;
+            case EV_PLAY_TRACK: if (app->model.sound.enabled) audio_enqueue(arg); break;
+            case EV_SET_VOLUME: audio_set_volume((uint8_t)arg); app->model.sound.volume = (uint8_t)(arg > 30 ? 30 : arg); app->model.rev++; break;
+            case EV_BEEP:       if (app->model.sound.enabled) on_beep(arg); break;
             default: ui::onEvent(ev, arg); break;
         }
     }
@@ -111,7 +117,7 @@ static HomeStore homeStore;
 static TaskHandle_t engineTask = nullptr;
 static void engine_tick(void*) { if (engineTask) xTaskNotifyGive(engineTask); }
 static void engine_task(void*) {
-    engine_setup(&g_pipe.eng, true);
+    engine_setup(&app->pipe.eng, true);
     esp_timer_handle_t t = nullptr;
     esp_timer_create_args_t a = {}; a.callback = engine_tick; a.name = "engine";
     esp_timer_create(&a, &t); esp_timer_start_periodic(t, 500);
@@ -139,16 +145,16 @@ static void ui_task(void*) {
     prefs_load();
 
     char dir[48] = "/";
-    if (sd_present()) { sd_scan(catalog, dir, sizeof dir); Serial.printf("SD: %d sound files in %s\n", catalog.count(), dir); }
-    ui::sound_set_catalog(&catalog);
-    audio_begin(&catalog, dir);
+    if (sd_present()) { sd_scan(app->catalog, dir, sizeof dir); Serial.printf("SD: %d sound files in %s\n", app->catalog.count(), dir); }
+    ui::sound_set_catalog(&app->catalog);
+    audio_begin(&app->catalog, dir);
     ui::sound_set_preview([](uint16_t t) { audio_play(t); });
     ui::sound_set_beep_preview([](uint8_t k, uint8_t p) { if (prefs.beep_on) audio_beep(k, p); });
 
-    anytx.setEventSink(&sink);
-    wifi.begin(&anytx, &model);               // a kulcsot és a mentett hálózatot betölti; a Wi-Fi-t nem indítja el
-    ui::set_wifi(&wifi);
-    wifi.setLocalCmd(panel_local_cmd, nullptr);
+    app->anytx.setEventSink(&sink);
+    app->wifi.begin(&app->anytx, &app->model);               // a kulcsot és a mentett hálózatot betölti; a Wi-Fi-t nem indítja el
+    ui::set_wifi(&app->wifi);
+    app->wifi.setLocalCmd(panel_local_cmd, nullptr);
     ui::theme_apply(prefs.theme);
     ui::set_restart([] { prefs_save(); ui::gpslog_flush(); delay(150); ESP.restart(); });
     ui::set_prefs(&prefs, prefs_changed);
@@ -157,7 +163,7 @@ static void ui_task(void*) {
     { char d[160]; snprintf(d, sizeof d, "%s/images", hal_fs_root()); mkdir(d, 0775); ui::home_set_image_dir(d); }   // modellképek (SD: /anytx/images)
     ui::gpslog_begin(hal_fs_root(), &prefs);                                       // utolsó GPS-pozíció + repülési napló (SD: /anytx/logs)
     ui::set_storage_info(sd_present() ? "SD card  -  /anytx  (settings and models)" : "Internal flash  -  no SD card inserted");
-    ui::init(&model, &anytx);
+    ui::init(&app->model, &app->anytx);
     battery_begin();
     hwinput_begin();
     lv_refr_now(nullptr);
@@ -167,8 +173,8 @@ static void ui_task(void*) {
     uint32_t lastUi = 0, lastVol = 0xFFFFFFFF;
     for (;;) {
         uint32_t now = millis();
-        anytx.poll();
-        wifi.loop();
+        app->anytx.poll();
+        app->wifi.loop();
         hwinput_poll();
         if (battery_present()) {
             static uint32_t lastBat = 0; static BatMonitor bm;
@@ -180,8 +186,17 @@ static void ui_task(void*) {
             }
         }
         if (now - lastUi >= 33) { lastUi = now; ui::update(); }
+        {   // memória-kapu: a szabad és az eddigi legkisebb szabad belső RAM / PSRAM, 2 mp-enként
+            static uint32_t lastMem = 0;
+            if (now - lastMem >= 2000) {
+                lastMem = now;
+                Serial.printf("mem: internal %u (min %u), PSRAM %u (min %u)\n",
+                              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
+            }
+        }
         { static uint8_t hl = 0; if (hl < 3 && now > 5000u + hl * 10000u) { hl++; heap_log("running"); } }   // 5, 15, 25 s
-        if (model.sound.volume != lastVol) { lastVol = model.sound.volume; audio_set_volume(model.sound.volume); }
+        if (app->model.sound.volume != lastVol) { lastVol = app->model.sound.volume; audio_set_volume(app->model.sound.volume); }
         audio_set_beep(prefs.beep_on ? prefs.beep_level : 0, prefs.beep_on && prefs.beep_fallback);
         {
             static int lastBl = -1; int bl = backlight_percent(prefs, lv_display_get_inactive_time(nullptr));
@@ -198,12 +213,12 @@ void setup() {
     // és a többi apró foglalás így elfogyasztotta a Wi-Fi / SD-DMA számára kellő belső memóriát.
     // 512 bájt fölött inkább a PSRAM-ot használjuk (a DMA-t igénylő meghajtók úgyis kifejezetten belső RAM-ot kérnek).
     heap_caps_malloc_extmem_enable(512);
-    extern int hosted_mem_setup(); int hp = hosted_mem_setup();    // az ESP-Hosted DMA-pufferei a PSRAM-ba (hw/hosted_mem_esp.cpp)
-    extern int hosted_bounce_setup(); int hb = hosted_bounce_setup();   // az SDIO-átjáró belső pufferei, amíg van DMA-RAM
+    board_early_init();
+    app = psram_new<App>();
     Serial.begin(115200);
     delay(200);
-    Serial.printf("hosted: %d allocator entry patched to PSRAM, %d/3 bounce buffers (Wi-Fi + SD)\n", hp, hb);
-    Serial.println("AnyTx (ESP32-P4, JC4880P443) starting");
+    board_early_log();
+    Serial.printf("AnyTx (%s) starting\n", board_name());
     Serial.printf("reset reason %d, chip rev %d, free internal %u, free PSRAM %u\n", (int)esp_reset_reason(), ESP.getChipRevision(),
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 

@@ -4,13 +4,20 @@ Az AnyTx RC-adó (USB-vezérlő / SBUS / PPM / CRSF → ExpressLRS) **egyetlen l
 A motor (az RP2040-es `AnyTx.ino` logikája) és a kezelőfelület ugyanazon az ESP32-P4-en fut, a menü
 teljesen újra van tervezve a 480×800-as álló kijelzőre.
 
+> **Két lap, egy projekt (folyamatban).** Az S3-as lap (Guition JC3248W535, ESP32-S3, 480×320 fekvő) ugyanebből a
+> kódból épül. Most a **0. fázis** van kész: a két lap közös kódból fordul, a szimulátor mindkét képernyőméretre fut.
+> Az S3-as firmware még **nem használatra való**: a menü nincs a 320 px-es magassághoz igazítva, és a USB-port sem
+> váltható. Ez a leírás addig a P4-es lapra vonatkozik.
+
 ## Felépítés
 
 ```
 src/engine/   a motor: az RP2040-es kód portja (keverő, CRSF, Engine, LinkServer, Companion, HID-elemző…)
               hal.h – a hardverfüggő részek felülete; engine_main.cpp – az AnyTx.ino megfelelője
-src/hw/       a lap: kijelző (ST7701 MIPI-DSI + GT911), hang (ES8311), SD (SDMMC), USB host,
-              a motor HAL-ja (hal_esp32.cpp), memórián belüli link (loopback_link.h)
+src/hw/       közös hardverréteg: a motor HAL-ja (hal_esp32.cpp), USB host és joystick, hang, SD-lista, memórián belüli link
+src/hw/p4/    a P4-es lap: board_pins.h (minden láb), kijelző (ST7701 MIPI-DSI + GT911), SD (SDMMC), kodek (ES8311)
+src/hw/s3/    az S3-as lap: board_pins.h, kijelző (AXS15231B QSPI + érintés), SD (SPI); hw/board.h: amit egy lap megvalósít
+src/ui/form_*.h  lapprofilok: képernyőméret, sávok, a kezdőképernyő egységei (p4, s3)
 src/ui/       a kezelőfelület (LVGL 9.2), 480×800-ra átalakítva
 src/app, src/audio, src/net   a panel-firmware változatlan részei (LinkClient, WAV/MP3, Wi-Fi companion)
 shared/       a link-protokoll (anytx_link.h)
@@ -176,8 +183,9 @@ generálva: `tools/gen_edgetx_sounds.py` a csomag `voices/en-US.csv` leírásáb
 PlatformIO (pioarduino 55.03.39 = Arduino core 3.3.9, ESP-IDF 5.5):
 
 ```
-pio run -e jc4880p443 -t upload        # ESP32-P4 rev 1.x (a 2025-ös lapok)  <- alapértelmezett
-pio run -e jc4880p443_r3 -t upload     # ESP32-P4 rev 3.x (újabb gyártás)
+pio run -e jc4880p443_r3 -t upload     # ESP32-P4 rev 3.x (újabb gyártás)  <- alapértelmezett
+pio run -e jc4880p443 -t upload        # ESP32-P4 rev 1.x (a 2025-ös lapok)
+pio run -e jc3248w535 -t upload        # ESP32-S3, JC3248W535 (készül, lásd fent)
 pio device monitor
 ```
 
@@ -585,7 +593,7 @@ Ha a választott fájl hiányzik, a widget kiírja a nevét, és 5 másodpercenk
   átsöpört sáv frissül (a szimulátorban mérve a képernyő ~10%-a képkockánként; átlátszósági réteg nincs).
 - **Alapból kikapcsolva**; bekapcsolás: **System › Display › Menu animations** (kikapcsolva azonnali a váltás). Kód: `src/ui/fx.cpp`.
 - Bemutató a szimulátorból: `docs/screens/menu_fx.gif` (valós sebesség) és `menu_fx_slow.gif` (4× lassítva);
-  újragenerálás: `cd sim && ANYTX_FX_FRAMES=1 ./ui_sim 1 && python3 fx_gif.py`.
+  újragenerálás: egy üres mappában `ANYTX_FX_FRAMES=1 <repo>/sim/build/p4/ui_sim 1 && python3 <repo>/sim/fx_gif.py`.
 
 ## Ami változott az RP2040 + panel változathoz képest
 
@@ -604,7 +612,9 @@ Ha a választott fájl hiányzik, a widget kiírja a nevét, és 5 másodpercenk
 ## Tesztek (hoston)
 
 ```
-sim/run_tests.sh
+sim/run_tests.sh              # minden: egységtesztek + szimuláció, mindkét lapprofil
+sim/run_tests.sh unit         # csak az egységtesztek
+sim/run_tests.sh sim p4       # csak a szimuláció, a P4 profiljával
 ```
 - Egységtesztek ASan/UBSan alatt: akku, enkóder, link-protokoll, panel-beállítások, hang, logikai kapcsolók, telemetria,
   **`test_model`** (az EdgeTX-görbék, az érvényesség, a GV-hivatkozás és a háromrétegű keverő: első aktív bemenet-sor,
@@ -619,14 +629,14 @@ sim/run_tests.sh
   (4 virtuális gomb, átnevezés, reteszelő mód, második oldal 6 widgettel, átrendezés), Virt 1 → CH5 forrásként
   (lenyomva +100%, elengedve vissza), Virt 3 mint trim-fel gomb (2 koppintás = +2), reteszelő gomb a motorig,
   lapozás húzással, modellenkénti kezdőképernyő (új modell örököl, alap mentése / visszaállítása, modellváltás), nagy virtuális gombok, 6 állású kapcsoló (CH6 pontosan a hat állásban) és csúszka (CH7, húzás nem lapoz), Panel I/O (potméter kalibrálása, gomb pergéssel, trim panel-gombbal, bemeneti eszközönkénti ki/be), valamint a webes szerkesztő parancsai a Wi-Fi-csatornán át (pin.N, pio, panel-források, élő LP-sor), és az ADS1115 (hiányzó chip, megtalálás 0x49-en, kalibrálás, CH11 forrásként, kihúzás menet közben). A webes oldal JS-ét jsdom alatt is teszteltem (`test/web/*.js`: könyvtár, mentés / visszaállítás, a három réteg, görbék, GV-k, logikai kapcsolók, telemetria). ASan/UBSan alatt is hibátlan. A `test_home` az elrendezés-fájl tisztítását ellenőrzi.
-  Képernyőképeket ment mindhárom témával (`sim/shots/`).
+  Képernyőképeket ment mindhárom témával (`sim/run/<profil>_t<téma>/shots/`).
 
 ## Amit NEM tudtam ellenőrizni (nem futott valódi lapon)
 
 A firmware mindkét környezettel hibátlanul lefordul és linkel, de vason nem futott. Ha valami nem megy,
 ezek a gyanús pontok (mindegyik egy fájlban javítható):
 
-1. **Kijelző** (`src/hw/display.cpp`): a gyártói ST7701-inicializálás és DPI-időzítés (`src/hw/st7701/`), DMA2D-s
+1. **Kijelző** (`src/hw/p4/display.cpp`): a gyártói ST7701-inicializálás és DPI-időzítés (`src/hw/p4/st7701/`), DMA2D-s
    frissítés egy képkocka-pufferrel. Ha a kép elcsúszik vagy villog: a DPI-időzítés az `esp_lcd_st7701.h`-ban.
 2. **Érintés**: GT911 közvetlen regiszterolvasással, tükrözés nélkül (a közösségi konfigok szerint). Ha az érintés
   tükrözött, a `touch_read()` koordinátáit kell megfordítani.

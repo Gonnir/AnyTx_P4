@@ -1,6 +1,6 @@
 #include <Arduino.h>
-#include <SD_MMC.h>
-#include "i2c_bus.h"
+#include <FS.h>
+#include "board.h"
 #include <driver/i2s_std.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -49,7 +49,7 @@ void task(void*) {
             return false;
         }
         char path[64]; snprintf(path, sizeof path, "%s%s%s", g_dir, g_dir[1] ? "/" : "", name);
-        src.f = SD_MMC.open(path, FILE_READ);
+        src.f = board_sd_fs().open(path, FILE_READ);
         dec = SoundIndex::isMp3(name) ? static_cast<AudioStream*>(&mp3) : static_cast<AudioStream*>(&wav);
         if (!src.f || !dec->open(&src)) {
             Serial.printf("audio: cannot play %s\n", path); src.f.close();
@@ -85,39 +85,8 @@ void task(void*) {
 }
 } // namespace
 
-// ── ES8311 kodek (I2C 0x18), szolga mód: az MCLK/BCLK/LRCK a P4-ről jön ──────────────
-// A regiszterértékek az Espressif es8311 driveréből (esp-bsp / esp_codec_dev) valók, 256*fs MCLK-hoz.
-static i2c_master_dev_handle_t g_es = nullptr;
-static bool es_w(uint8_t r, uint8_t v) { uint8_t b[2] = { r, v }; return i2c_write(g_es, b, 2); }
-static bool es8311_init() {
-    if (!i2c_probe(ES8311_ADDR)) { Serial.println("audio: ES8311 not found"); return false; }
-    g_es = i2c_dev(ES8311_ADDR, 100000);
-    bool ok = es_w(0x00, 0x1F); delay(20);           // reset
-    ok &= es_w(0x00, 0x00);
-    ok &= es_w(0x45, 0x00);
-    ok &= es_w(0x01, 0x3F);                          // MCLK a lábról, minden órajel be
-    ok &= es_w(0x02, 0x00);                          // pre-div 1, pre-mult 1 (MCLK = 256*fs)
-    ok &= es_w(0x03, 0x10); ok &= es_w(0x04, 0x10);  // ADC / DAC túlmintavételezés
-    ok &= es_w(0x05, 0x00);                          // ADC/DAC órajelosztó 1
-    ok &= es_w(0x06, 0x03); ok &= es_w(0x07, 0x00); ok &= es_w(0x08, 0xFF);
-    ok &= es_w(0x09, 0x0C); ok &= es_w(0x0A, 0x0C);  // SDP be/ki: I2S, 16 bit
-    ok &= es_w(0x0B, 0x00); ok &= es_w(0x0C, 0x00);
-    ok &= es_w(0x10, 0x1F); ok &= es_w(0x11, 0x7F);
-    ok &= es_w(0x00, 0x80);                          // bekapcsolás, szolga mód
-    ok &= es_w(0x0D, 0x01);                          // analóg rész be
-    ok &= es_w(0x0E, 0x02);
-    ok &= es_w(0x12, 0x00);                          // DAC be
-    ok &= es_w(0x13, 0x10);                          // kimeneti meghajtó be
-    ok &= es_w(0x1C, 0x6A);
-    ok &= es_w(0x37, 0x08);                          // DAC EQ kikerülése
-    ok &= es_w(0x32, 0xBF);                          // DAC hangerő 0 dB (a hangerőt a szoftver állítja)
-    ok &= es_w(0x31, 0x00);                          // némítás ki
-    Serial.printf("audio: ES8311 %s\n", ok ? "ready" : "init FAILED");
-    return ok;
-}
-
 void audio_begin(const SoundIndex* idx, const char* dir) {
-    pinMode(PIN_PA_EN, OUTPUT); digitalWrite(PIN_PA_EN, LOW);   // az erősítő csak a kodek után kapcsol be (nincs pattanás)
+    board_amp_mute();                                // az erősítő csak a kodek után kapcsol be (nincs pattanás)
 
     g_idx = idx; snprintf(g_dir, sizeof g_dir, "%s", dir);
     g_q = xQueueCreate(16, sizeof(Cmd));   // egy felolvasott érték akár 6-7 sáv
@@ -133,7 +102,7 @@ void audio_begin(const SoundIndex* idx, const char* dir) {
     sc.gpio_cfg.dout = (gpio_num_t)PIN_I2S_DOUT; sc.gpio_cfg.din = I2S_GPIO_UNUSED;
     if (i2s_channel_init_std_mode(g_tx, &sc) != ESP_OK || i2s_channel_enable(g_tx) != ESP_OK) { Serial.println("audio: i2s init failed"); return; }
     delay(5);                                        // az MCLK már fut: a kodek most inicializálható
-    if (es8311_init()) digitalWrite(PIN_PA_EN, HIGH);
+    board_codec_begin();
     // a verem a PSRAM-ban (16 KB belső RAM-ot spórol a Wi-Fi-nek): ez a taszk csak az SD-ről olvas és I2S-re ír,
     // a belső flash-t (amíg az írás alatt a gyorsítótár tiltva van) nem használja
     if (xTaskCreatePinnedToCoreWithCaps(task, "audio", 16384, nullptr, 3, nullptr, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)

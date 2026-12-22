@@ -17,6 +17,7 @@
 #include "usb/usb_host.h"
 #include "../engine/usb_host_if.h"
 #include "../engine/usb_diag.h"
+#include "board_pins.h"
 
 namespace {
 
@@ -364,7 +365,7 @@ bool usbh_begin() {
     if (usb_host_install(&hc) != ESP_OK) { Serial.println("usb: host install failed"); return false; }
     xTaskCreatePinnedToCore(lib_task, "usb_lib", 4096, nullptr, 7, nullptr, 1);
     xTaskCreatePinnedToCore(client_task, "usb_cli", 6144, nullptr, 6, nullptr, 1);
-    Serial.println("usb: host started on the high-speed USB-C port");
+    Serial.println("usb: host started on " BOARD_USB_PORT);
     return true;
 }
 

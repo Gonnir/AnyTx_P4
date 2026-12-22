@@ -1,8 +1,8 @@
-// SD-kártya: SDMMC, 4 bit, a P4 natív slot-0 lábain; a kártya tápja a belső LDO 4-es csatornája.
+// SD-kártya: a csatolás a lapé (hw/<lap>/board.cpp), a hangfájlok keresése közös.
 // Csatolási pont: /sdcard (a motor beállításai /sdcard/anytx alatt, a hangok /sdcard/SOUNDS/en (EdgeTX) vagy /sdcard/sounds alatt).
 #include <Arduino.h>
-#include <SD_MMC.h>
-#include "board_pins.h"
+#include <FS.h>
+#include "board.h"
 #include "sdcard.h"
 #include "../audio/sound_catalog.h"
 #include <dirent.h>
@@ -13,11 +13,8 @@
 static bool g_ok = false;
 
 bool sd_begin() {
-    SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0, PIN_SD_D1, PIN_SD_D2, PIN_SD_D3);
-    SD_MMC.setPowerChannel(SD_LDO_CHAN);
-    g_ok = SD_MMC.begin("/sdcard", false, false, 40000);   // 4 bit, nem formáz, 40 MHz
-    if (!g_ok) g_ok = SD_MMC.begin("/sdcard", false, false, 20000);
-    if (g_ok) Serial.printf("SD: %llu MB card\n", (unsigned long long)(SD_MMC.cardSize() / (1024 * 1024)));
+    g_ok = board_sd_mount();
+    if (g_ok) Serial.printf("SD: %llu MB card\n", (unsigned long long)(board_sd_bytes() / (1024 * 1024)));
     return g_ok;
 }
 bool sd_present() { return g_ok; }
@@ -66,9 +63,9 @@ void sd_scan(SoundIndex& idx, char* dirOut, size_t dirLen) {
         if (strcmp(lang, "/SOUNDS/en")) Serial.println("SD: note - only the English pack's file names are mapped; other languages work where the file names match");
         return;
     }
-    const char* dir = SD_MMC.exists("/sounds") ? "/sounds" : "/";
+    const char* dir = board_sd_fs().exists("/sounds") ? "/sounds" : "/";
     snprintf(dirOut, dirLen, "%s", dir);
-    File root = SD_MMC.open(dir);
+    File root = board_sd_fs().open(dir);
     if (!root || !root.isDirectory()) return;
     for (File f = root.openNextFile(); f; f = root.openNextFile()) {
         if (!f.isDirectory()) idx.add(f.name());   // f.name() csak a fájlnév, útvonal nélkül

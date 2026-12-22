@@ -1,3 +1,4 @@
+#include "../app/psram.h"
 #include "home.h"
 #include "gpslog.h"
 #include "findmodel.h"
@@ -58,7 +59,8 @@ struct HomeCtx {
     uint16_t vMoment = 0, vLatch = 0, vUsed = 0; int32_t vShown = -1;
     int16_t vaxShown[HOME_VAX_MAX] = { 999, 999, 999, 999, 999, 999, 999, 999 };
     bool dirty = true;
-} h;
+};
+HomeCtx& h = *psram_new<HomeCtx>();              // ~31 KB
 
 static void vis(lv_obj_t* o, bool show) { if (!o) return; if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 static void fmt_pct(char* b, size_t n, int v) { snprintf(b, n, "%+d", v); }

@@ -11,8 +11,8 @@
 #include "esp_ldo_regulator.h"
 #include "esp_heap_caps.h"
 #include "esp_chip_info.h"
-#include "hw/st7701/esp_lcd_st7701.h"
-#include "hw/board_pins.h"
+#include "hw/p4/st7701/esp_lcd_st7701.h"
+#include "board_pins.h"
 #include "hw/i2c_bus.h"
 
 // A napló MINDKÉT soros kimenetre megy: UART0 (a lap "USB UART" / CH340-es portja) és a P4 saját USB-Serial/JTAG-ja.

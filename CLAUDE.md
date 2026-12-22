@@ -8,22 +8,31 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
 
 ## Hol tartunk (2026-12-22)
 
-- A P4-es változat kész és működik a szimulátorban: a `main` ág zöld, mindkét P4-firmware fordul.
-  Utolsó nagyobb lépések: háromrétegű modell, bemeneti eszközök és modellek könyvtára az SD-n, modellkép,
-  élő csatorna-sáv és görbe-előnézet a keverőben, konfigurálható Gimbals és új „Stick + channels” widget.
-- Ellenőrzések legutóbb: ui_sim 721 / 0 hiba (téma 1), 186 / 0 (téma 0 és 2); egységtesztek ASan alatt zöldek; 4 webes teszt zöld.
-- Következő feladat: az S3-as lap felvétele ebbe a tárolóba, a lenti terv **0. fázisa**.
+- A P4-es változat kész és működik a szimulátorban.
+- **0. fázis (s3 ág): kész.** Lapfüggő kód: `src/hw/p4/`, `src/hw/s3/` (`board_pins.h`, `board.cpp`, `display.cpp`; a felület:
+  `src/hw/board.h`), minden más közös. Lapprofil: `src/ui/form.h` → `form_p4.h` / `form_s3.h`. A `board_pins.h`-t a
+  `-Isrc/hw/<lap>` útvonal választja, a logikában nincs lapfüggő `#ifdef`. A panel I/O 7 helye mindkét lapon megvan
+  (`BOARD_PANEL_GPIO`, -1 = nincs ilyen láb), így a fájlformátum azonos.
+- Mindhárom firmware fordul. Az S3-on a statikus adatok 12,8 KB-tal túllógtak a belső RAM-on, ezért a nagy, nem időkritikus
+  objektumok (memóriagyűrű, Model, LinkClient, WifiManager, hanglista, HomeCtx, a két Companion) a PSRAM-ban jönnek létre
+  (`src/app/psram.h`). Statikus belső RAM: S3 150 KB / 320 KB, P4 rev3 152 KB (volt 290 KB). A napló 2 mp-enként írja a
+  szabad és a legkisebb szabad memóriát (`mem: ...`); a System › Device oldalra még nincs kirakva. Vason még semmi sincs mérve.
+- Ellenőrzések: ui_sim p4: 721 / 0 hiba (téma 1), 186 / 0 (téma 0 és 2); egységtesztek ASan alatt zöldek; 4 webes teszt zöld.
+- Az S3-profil szimulációja fordul és fut, de még hibás: a menük a 800 px-es magasságra vannak szabva (2. fázis), és az 1. téma
+  tesztsora a [33] pontnál elszáll, mert a teszt nem talál meg egy képernyőn kívüli elemet.
+- Következő: **1. fázis** (váltható USB-port, RP2040 I/O-bővítő, AUX / PPM közös láb az S3-on, a hiányzó panel-lábak elrejtése
+  a menüben és a webes szerkesztőben). Az S3-as firmware addig csak fordítási próba, ne kerüljön kiadásba.
 
 ## Gyakorlati parancsok
 
 - Webes oldal újragenerálása fordítás előtt: `python3 tools/gen_companion_page.py`
-- Fordítás: `pio run -e jc4880p443_r3 -e jc4880p443` (P4 rev3 és rev1). A felhős környezetben a `lib_deps`-et
-  git-URL-re kellett cserélni (lvgl v9.2.2, AsyncTCP v3.4.9, ESPAsyncWebServer v3.9.3), utána az eredeti
-  `platformio.ini` visszaállítandó. Helyi gépen, ha a PlatformIO-registry elérhető, erre nincs szükség.
+- Fordítás: `pio run -e jc4880p443_r3 -e jc4880p443 -e jc3248w535`. Windowson PowerShellből indítsd, ne Git Bashből: az Espressif
+  telepítője MSys alatt nem hajlandó futni, és üres fordítóláncot hagy maga után. Felhős környezetben a `lib_deps`-et
+  git-URL-re kell cserélni (lvgl v9.2.2, AsyncTCP v3.4.9, ESPAsyncWebServer v3.9.3), utána az eredeti `platformio.ini` visszaállítandó.
 - Égetés és soros napló (helyi gépen, a lap USB-n): `pio run -e <env> -t upload`, `pio device monitor -b 115200`.
   Ha a feltöltés nem indul, BOOT-gombbal kell bekapcsolni.
-- Egységtesztek: `sim/run_tests.sh` (g++ -std=c++17 -fsanitize=address,undefined -DANYTX_HOST_SIM).
-- Rendszerszimuláció: `cd sim && make -j2 && ./ui_sim 1 && ./ui_sim 0 && ./ui_sim 2`, képek: `python3 raw2png.py`.
+- Tesztek: `sim/run_tests.sh [all|unit|sim] [p4 s3]` – párhuzamos, kb. 1 perc; képek: `sim/run/<profil>_t<téma>/shots/`.
+  Az LVGL forrása `LVGL=...`-lel adható meg. Windowson llvm-mingw + Git Bash (`sim/host/host_compat.h`).
 - Webes tesztek: `node test/web/*.js` (jsdom kell: `npm i jsdom`).
 - Csomag: a `firmware.factory.bin` / `firmware.bin` másolata a `bin/anytx_jc4880p443_rev{3,1}_{factory,update}.bin` nevekre.
 - A `.gitignore`-t ne töröld.

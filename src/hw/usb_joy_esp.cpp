@@ -15,6 +15,7 @@
 #include <USBHID.h>
 #include "tusb.h"
 #include "../engine/hal.h"
+#include "board_pins.h"
 
 namespace {
 
@@ -79,10 +80,10 @@ bool hal_joy_begin() {
     USB.VID(0x1209); USB.PID(0x0007);                    // pid.codes teszt-azonosító (saját, nem terjesztett eszközhöz)
     USB.manufacturerName("AnyTx");
     USB.productName("AnyTx Joystick");
-    USB.serialNumber("ANYTX-P4");
+    USB.serialNumber(BOARD_USB_SERIAL);
     bool ok = USB.begin();
     xTaskCreatePinnedToCore(joy_task, "usbjoy", 3072, nullptr, 5, &g_task, 0);
-    Serial.printf("usb: joystick mode on the high-speed USB-C port (%s)\n", ok ? "started" : "start FAILED");
+    Serial.printf("usb: joystick mode on " BOARD_USB_PORT " (%s)\n", ok ? "started" : "start FAILED");
     return ok;
 }
 

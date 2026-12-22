@@ -145,7 +145,8 @@ enum LinkSrc : uint8_t { SRC_NONE = 0, SRC_AXIS = 1, SRC_BUTTON = 2, SRC_CHANNEL
 #define LINK_TRIM_VIRT0 0x40   // trim_up/trim_dn: 0x40..0x4F = Virt1..Virt16
 #define LINK_TRIM_PANEL0 0x50  // trim_up/trim_dn: 0x50..0x56 = a panelre kötött gombok
 #define LINK_PANEL_PINS 7      // a JP1 szabad lábai: IO28, IO29, IO34 (digitális), IO49..52 (analóg is)
-static const uint8_t LINK_PANEL_GPIO[LINK_PANEL_PINS] = { 28, 29, 34, 49, 50, 51, 52 };
+#include "board_pins.h"        // BOARD_PANEL_GPIO: a lap lábai a 7 helyen (src/hw/<lap>/board_pins.h)
+static const int8_t LINK_PANEL_GPIO[LINK_PANEL_PINS] = BOARD_PANEL_GPIO;   // -1: ezen a lapon nincs
 #define LINK_PANEL_ADS   4      // az I2C-re kötött ADS1115 négy bemenete (A0..A3), csak potméter
 #define LINK_PANEL_SLOTS (LINK_PANEL_PINS + LINK_PANEL_ADS)   // 0..6 JP1-lábak, 7..10 ADS A0..A3 (= a SRC_PAXIS indexe)
 static inline bool linkSlotIsAds(uint8_t s) { return s >= LINK_PANEL_PINS && s < LINK_PANEL_SLOTS; }
