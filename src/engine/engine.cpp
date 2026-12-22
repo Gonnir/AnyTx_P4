@@ -472,9 +472,10 @@ void Engine::checkTelemAlarms(uint32_t now) {
 
 // ── Profilok ─────────────────────────────────────────────────────────────────
 void Engine::setActive(uint16_t r, const char* rname, uint16_t m, const char* mname) {
+    char rn[sizeof _radio_name], mn[sizeof _model_name];               // a hívó gyakran a saját tárunkat adja: előbb másolat
+    snprintf(rn, sizeof rn, "%s", r && rname ? rname : ""); snprintf(mn, sizeof mn, "%s", r && m && mname ? mname : "");
     _radio = r; _model = r ? m : 0;
-    snprintf(_radio_name, sizeof _radio_name, "%s", r && rname ? rname : "");
-    snprintf(_model_name, sizeof _model_name, "%s", _model && mname ? mname : "");
+    memcpy(_radio_name, rn, sizeof rn); memcpy(_model_name, mn, sizeof mn);
     if (_cfg && (_cfg->cfg.last_radio != _radio || _cfg->cfg.last_model != _model)) {   // újraindítás után is ezt töltjük be
         _cfg->cfg.last_radio = _radio; _cfg->cfg.last_model = _model; _cfg->markDirty();
     }

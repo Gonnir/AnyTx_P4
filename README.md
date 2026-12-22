@@ -199,13 +199,14 @@ Alul négy fül:
   kimenet-szerkesztő: *Mixes* (a csatorna keverősorai), név, irány, alsó / felső határ, subtrim, kimeneti görbe,
   failsafe (és a pillanatnyi érték rögzítése), *Reset*.
 - **Model** – ami a modellel együtt mentődik:
-  - *Active model*: **Models** (bemeneti eszközök és modellek az SD-kártyán), Setup wizard, Model settings (kimenet, Model ID);
+  - *Active model*: **Models** (a betöltött bemeneti eszköz modelljei: mentés, új, betöltés, átnevezés, törlés), Setup wizard,
+    Model settings (kimenet, Model ID);
   - *Mixing*: **Inputs**, **Mixes**, **Curves**, **Global variables**, **Trims**;
   - *Switches and functions*: Logic switches, Special functions, Timers;
   - *Telemetry and screen*: Telemetry, Find model, Home screen.
 - **System** – ami a készüléké, illetve a bemeneti eszközé:
   - *Radio link*: ELRS Setup (élő paraméterfa a modulból), Output setup, Wireless;
-  - *Input device*: **Controls** (betanító varázsló), Calibration, a panelgombok / potok be-ki kapcsolója,
+  - *Input device*: **Input devices** (választás / betöltés, új, átnevezés, USB-kötés, törlés), **Controls** (betanító varázsló), Calibration, a panelgombok / potok be-ki kapcsolója,
     Panel I/O, Input type, USB options;
   - *Sound and alerts*: **Sound setup** (hang, hangerő, Events, Triggers, Beeps), Safety;
   - *Display and power*: Display, Battery;
@@ -287,7 +288,7 @@ A szerkesztőben a pontok húzhatók; pontszám-váltáskor a görbe újramintav
 vagy a Trims oldalon), így a bemeneti eszköz minden modellje ugyanazokat a gombokat használja. A kezdőképernyő
 trim-kijelzője a T1–T4-et mindig, a T5–T8-at csak akkor mutatja, ha gombjuk van, a vezérlő nevével.
 
-### Bemeneti eszközök és modellek (Model › Models)
+### Bemeneti eszközök (System › Input device › Input devices) és modellek (Model › Models)
 
 A könyvtár az SD-kártyán van (`/r/RRRR/radio.bin` és `/r/RRRR/MMMM.bin`), gyakorlatilag korlátlan számú bejegyzéssel.
 - **Bemeneti eszköz (Input device)**: a betanított vezérlők (név, fajta, trim), a kalibráció, a trimgombok és a panelgombok
@@ -295,6 +296,10 @@ A könyvtár az SD-kártyán van (`/r/RRRR/radio.bin` és `/r/RRRR/MMMM.bin`), g
   külső bemenet nélkül), vagy **kézi** (a futó bemeneti eszköz másolata).
 - **Modell**: minden egyéb (inputs, mixes, outputs, curves, GV-k, trimek, logikai kapcsolók, funkciók, időzítők,
   telemetria-riasztások, Model ID, kimenet), és a saját kezdőképernyője.
+- A két képernyő külön van: a **System › Input device › Input devices** a bemeneti eszközöket kezeli (melyik legyen
+  betöltve, új, átnevezés, USB-kötés, törlés), a **Model › Models** pedig mindig a betöltött bemeneti eszköz modelljeit
+  (mentés, új üres vagy másolt modell, betöltés, átnevezés, törlés). Ha közben másik eszköz töltődik be (például
+  USB-bedugásra), a Models képernyő azonnal annak a modelljeit mutatja.
 - Üres könyvtárnál induláskor létrejön a **BUILT-IN** bemeneti eszköz egy *MODEL 1*-gyel.
 - Egy kötött USB-vezérlő bedugásakor betöltődik a bemeneti eszköze, a legutóbb használt modelljével. Ha a vezérlőhöz nincs
   kötött bemeneti eszköz, a futó marad.

@@ -61,8 +61,8 @@ struct Sub { lv_obj_t *page = nullptr, *list = nullptr, *title = nullptr, *back 
 struct Sett {
     lv_obj_t *themeSel, *fx, *wifiRow, *wifiBtn, *wifiHint, *dispOpen, *dispHint, *batOpen, *batHint, *batNow, *batCells, *batWarn, *batCrit, *batCal, *bright, *dimMin, *dimLvl, *dimLvlRow, *logOpen, *logHint, *logMode, *logLs, *logLsRow, *logPer, *logNow, *findBtn, *findHint;
     lv_obj_t *modelOpen, *modelSetHint, *sndHint, *inBtn, *cvBtn, *gvBtn, *ctlBtn, *trimRow, *trimHint, *trimStep, *trimVal[TRIM_MAX], *trimLbl[TRIM_MAX], *trimSnd;
-    lv_obj_t *safetyRow, *usbRow, *safetyHint, *safetyOpen, *usbOpen, *deviceOpen, *thrChRow, *inactMinRow, *volRow, *storeHint, *modelHint;
-    lv_obj_t *page, *pageModel, *pageSys, *homeBtn, *pioBtn, *pioUse, *profOut, *mode, *outBtn, *modelId, *padPort, *rawHid, *diagBtn, *stall, *restartBtn, *safeBtn, *resetBtn, *loss, *grace, *thr, *thrCh, *inact, *inactMin, *calBtn, *wizBtn, *capBtn, *tmBtn, *sfBtn, *lsBtn, *mxBtn, *telBtn, *sndBtn, *profBtn, *elrsBtn;
+    lv_obj_t *safetyRow, *usbRow, *safetyHint, *safetyOpen, *usbOpen, *deviceOpen, *thrChRow, *inactMinRow, *volRow, *storeHint, *modelHint, *devHint;
+    lv_obj_t *page, *pageModel, *pageSys, *homeBtn, *pioBtn, *pioUse, *profOut, *mode, *outBtn, *modelId, *padPort, *rawHid, *diagBtn, *stall, *restartBtn, *safeBtn, *resetBtn, *loss, *grace, *thr, *thrCh, *inact, *inactMin, *calBtn, *wizBtn, *capBtn, *tmBtn, *sfBtn, *lsBtn, *mxBtn, *telBtn, *sndBtn, *profBtn, *devBtn, *elrsBtn;
 };
 struct Shell {
     Model* m = nullptr; LinkClient* link = nullptr;
@@ -285,6 +285,7 @@ static void profile_out_pick(int i) {
     dialog_confirm("Change output?", msg, "Save and restart", WARN, false, profile_out_done, nullptr);
 }
 static void open_profiles();
+static void open_devices();
 static void open_elrs();
 static void open_output();
 static void open_wireless();
@@ -349,7 +350,7 @@ static void build_settings(lv_obj_t* parent) {
 
     // ════ MODEL fül: minden, ami a modellel / profillal együtt mentődik ════
     sec("Active model");
-    r = open_row("Models", "Input devices and models on the SD card", &s.profBtn, open_profiles);
+    r = open_row("Models", "Save, load and manage this input device's models", &s.profBtn, open_profiles);
     s.modelHint = lv_obj_get_child(r, 1);                                         // a sor alcíme: az aktív rádió / modell
     lv_obj_set_width(s.modelHint, 290); lv_label_set_long_mode(s.modelHint, LV_LABEL_LONG_DOT);
     open_row("Setup wizard", "Plane, car or boat in a few steps", &s.wizBtn, open_wizard, "Start  " LV_SYMBOL_RIGHT);
@@ -411,6 +412,8 @@ static void build_settings(lv_obj_t* parent) {
         lv_obj_add_event_cb(s.wifiBtn, [](lv_event_t*) { open_wireless(); }, LV_EVENT_CLICKED, nullptr);
     }
     sec("Input device");
+    r = open_row("Input devices", "Choose, add, bind or delete", &s.devBtn, open_devices);
+    s.devHint = lv_obj_get_child(r, 1); lv_obj_set_width(s.devHint, 290); lv_label_set_long_mode(s.devHint, LV_LABEL_LONG_DOT);
     open_row("Controls", "Teach sticks, pots, buttons and trims", &s.ctlBtn, open_controls);
     open_row("Calibration", "Range, centre, deadband", &s.calBtn, open_cal);
     r = add("Panel buttons and pots", "Use the JP1 pins with this input device");       // a rádióé (System > Panel I/O)
@@ -620,9 +623,13 @@ static void refresh_settings() {
     set_text_if_changed(s.storeHint, g.storage[0] ? g.storage : "Restart, safe mode, factory reset");
     if (s.modelHint) {
         const Model& m = *g.m;
-        if (m.have_slow && m.slow.radio) snprintf(t, sizeof t, "%s  /  %s", m.slow.radio_name, m.slow.model ? m.slow.prof_name : "(model not saved)");
-        else snprintf(t, sizeof t, "Not saved yet  -  input devices and models on the SD card");
+        if (m.have_slow && m.slow.radio) snprintf(t, sizeof t, "%s  (of %s)", m.slow.model ? m.slow.prof_name : "Model not saved", m.slow.radio_name);
+        else snprintf(t, sizeof t, "Not saved yet");
         set_text_if_changed(s.modelHint, t);
+        if (s.devHint) {
+            if (m.have_slow && m.slow.radio) snprintf(t, sizeof t, "In use: %s", m.slow.radio_name); else snprintf(t, sizeof t, "None loaded  -  choose or add one");
+            set_text_if_changed(s.devHint, t);
+        }
     }
 }
 
@@ -659,7 +666,8 @@ static void open_controls() { g.inControls = true; lv_obj_add_flag(g.sett.page, 
 static void find_back() { g.inFind = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_find() { if (g.tab != TAB_MODEL) goto_tab(TAB_MODEL); g.inFind = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); findmodel_open(); }
 static void profiles_back() { g.inProfiles = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_profiles() { g.inProfiles = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); profiles_open(); }
+static void open_profiles() { g.inProfiles = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); profiles_open(PROF_MODELS); }
+static void open_devices() { g.inProfiles = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); profiles_open(PROF_DEVICES); }
 static void elrs_back() { g.inElrs = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_elrs() { g.inElrs = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); elrs_open(); }
 static void output_back() { g.inOutput = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
@@ -1009,6 +1017,7 @@ void update() {
             if (gpslog_logging()) snprintf(t, sizeof t, "Writing logs/%s, %lu rows", gpslog_file(), (unsigned long)gpslog_lines()); else snprintf(t, sizeof t, "Not recording now");
             set_text_if_changed(g.sett.logNow, t); } }
     if (g.inMixes) mixes_update();
+    if (g.inProfiles) profiles_update();
     if (g.inInputs) inputs_update();
     else if (g.inEdit && !g.inMixes) update_edit();
     else if (g.inCal) cal_update();
@@ -1074,6 +1083,7 @@ lv_obj_t* dbg_logic_button() { return g.sett.lsBtn; }
 lv_obj_t* dbg_find_button() { return g.sett.findBtn; }
 lv_obj_t* dbg_mixes_button() { return g.sett.mxBtn; }
 lv_obj_t* dbg_profiles_button() { return g.sett.profBtn; }
+lv_obj_t* dbg_devices_button() { return g.sett.devBtn; }
 lv_obj_t* dbg_profile_label() { return g.prof; }
 lv_obj_t* dbg_elrs_button() { return g.sett.elrsBtn; }
 lv_obj_t* dbg_output_button() { return g.sett.outBtn; }

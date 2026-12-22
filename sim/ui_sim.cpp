@@ -249,17 +249,20 @@ int main(int argc, char** argv) {
 
     printf("[9] library: save makes a radio and a model on the SD card; rename the model\n");
     ui::goto_tab(ui::TAB_MODEL); step(100);
-    tap_obj(ui::dbg_profiles_button()); step(800); snap("14_profiles");
-    printf("    radios on the card: %d (built-in made at first boot)\n", model.lib_total[LIB_RADIOS]);
+    tap_obj(ui::dbg_profiles_button()); step(800);
+    CHECK(ui::profiles_dbg_mode() == ui::PROF_MODELS && ui::profiles_dbg_level() == 1);
+    cl->requestLib(LIB_RADIOS, 0, 0); step(400);
+    printf("    input devices on the card: %d (built-in made at first boot)\n", model.lib_total[LIB_RADIOS]);
     CHECK(model.lib_total[LIB_RADIOS] == 1 && !strncmp(model.lib[LIB_RADIOS][0].name, "BUILT-IN", 8));
     if (full) {
         tap_obj(ui::profiles_dbg_save()); step(1500);
         printf("    saved as radio %04X '%s' / model %04X '%s'\n", model.slow.radio, model.slow.radio_name, model.slow.model, model.slow.prof_name);
         CHECK(model.slow.radio == 2 && model.slow.model == 1);
         CHECK(file_exists("/tmp/anytx_sim_fs/r/0002/radio.bin") && file_exists("/tmp/anytx_sim_fs/r/0002/0001.bin"));
-        CHECK(model.lib_total[LIB_RADIOS] == 2);
-        tap_obj(ui::profiles_dbg_radio(1)); step(800);
-        CHECK(ui::profiles_dbg_level() == 1 && model.lib_total[LIB_MODELS] == 1 && model.lib[LIB_MODELS][0].active);
+        step(800); snap("14_profiles");                                      // a modellek képernyője követi az új eszközt
+        printf("    models screen: %s\n", lv_label_get_text(ui::profiles_dbg_device_info()));
+        CHECK(ui::profiles_dbg_level() == 1 && model.lib_radio == 2 && model.lib_total[LIB_MODELS] == 1 && model.lib[LIB_MODELS][0].active);
+        CHECK(!strncmp(lv_label_get_text(ui::profiles_dbg_device_info()), model.slow.radio_name, strlen(model.slow.radio_name)));
         tap_obj(ui::profiles_dbg_model(0)); step(400); CHECK(ui::profiles_dbg_level() == 2);
         tap_obj(ui::profiles_dbg_rename_model()); step(300);
         { lv_obj_t* clr = ui::textkb_dbg_key("CLR"); CHECK(clr); if (clr) tap_obj(clr); }
@@ -267,7 +270,15 @@ int main(int argc, char** argv) {
         tap_obj(ui::profiles_dbg_back()); step(800); snap("16_profiles_after");
         printf("    model name now '%s'\n", model.slow.prof_name);
         CHECK(!strcmp(model.slow.prof_name, "QUAD X"));
-        tap_obj(ui::profiles_dbg_back()); step(300);
+        tap_obj(ui::profiles_dbg_back()); step(300); CHECK(!ui::profiles_is_open());   // a modellek listájáról egyből vissza
+        // a bemeneti eszközök a System fülön: a lista, az aktív megjelölve
+        ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_devices_button()); step(800);
+        CHECK(ui::profiles_dbg_mode() == ui::PROF_DEVICES && ui::profiles_dbg_level() == 0 && model.lib_total[LIB_RADIOS] == 2 && model.lib[LIB_RADIOS][1].active);
+        snap("14b_input_devices");
+        tap_obj(ui::profiles_dbg_radio(1)); step(400); CHECK(ui::profiles_dbg_level() == 1);
+        snap("14c_input_device");
+        tap_obj(ui::profiles_dbg_back()); step(300); tap_obj(ui::profiles_dbg_back()); step(300); CHECK(!ui::profiles_is_open());
+        ui::goto_tab(ui::TAB_MODEL); step(100);
     }
 
     printf("[10] other screens\n");
@@ -491,8 +502,7 @@ int main(int argc, char** argv) {
         { lv_obj_t* sd = ui::homecfg_dbg_btn("savedef", 0); CHECK(sd); if (sd) tap_obj(sd); step(300); }   // a 4 oldal lesz az alap
         CHECK(file_exists("/tmp/anytx_sim_fs/home.bin"));
         ui::goto_tab(ui::TAB_MODEL); step(100);
-        tap_obj(ui::dbg_profiles_button()); step(800);
-        tap_obj(ui::profiles_dbg_radio(1)); step(800);                          // a QUAD X rádiója
+        tap_obj(ui::dbg_profiles_button()); step(800);                          // a QUAD X eszközének modelljei
         tap_obj(ui::profiles_dbg_new_model()); step(300);
         { lv_obj_t* it = ui::choice_dbg_item(1); CHECK(it); if (it) tap_obj(it); step(300); }   // a mostani másolata
         { lv_obj_t* clr = ui::textkb_dbg_key("CLR"); if (clr) tap_obj(clr); }
@@ -849,7 +859,6 @@ int main(int argc, char** argv) {
         CHECK(!strcmp(lv_label_get_text(ui::dbg_status_pill()), "NO PC (USB)"));
         // 2. egy készülék-alapú (CRSF) modell betöltése a listából: újraindítás CRSF-fel
         ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_profiles_button()); step(800);
-        tap_obj(ui::profiles_dbg_radio(1)); step(800);
         int plane = -1; for (int i = 0; i < model.lib_n[LIB_MODELS]; i++) if (strstr(model.lib[LIB_MODELS][i].name, "PLANE")) plane = i;
         CHECK(plane >= 0);
         if (plane >= 0) {
@@ -1622,11 +1631,15 @@ int main(int argc, char** argv) {
 
     if (full) {
         printf("[37] built-in radio: own controls without USB, its models, delete\n");
-        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_profiles_button()); step(800);
+        ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_devices_button()); step(800);
         tap_obj(ui::profiles_dbg_radio(0)); step(800);                        // BUILT-IN
-        CHECK(ui::profiles_dbg_level() == 1 && model.lib_total[LIB_MODELS] == 1);
+        CHECK(ui::profiles_dbg_mode() == ui::PROF_DEVICES && ui::profiles_dbg_level() == 1);
         snap("E0_builtin_radio");
         tap_obj(ui::profiles_dbg_load_radio()); step(300); tap_obj(ui::dbg_dialog_ok()); step(2000);
+        ui::profiles_close();
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_profiles_button()); step(800);   // a Models most a BUILT-IN modelljei
+        CHECK(model.lib_radio == 1 && model.lib_total[LIB_MODELS] == 1 && strstr(lv_label_get_text(ui::profiles_dbg_device_info()), "BUILT-IN"));
+        snap("E1_builtin_models");
         printf("    active: radio %d '%s' model %d '%s', panel I/O %d\n", model.slow.radio, model.slow.radio_name, model.slow.model, model.slow.prof_name, model.prof.panel_io);
         CHECK(model.slow.radio == 1 && model.slow.model == 1 && model.prof.panel_io == 1);
         // a beépített modell: a panel potja (IO49) vagy a virtuális tengelyek adják a botokat

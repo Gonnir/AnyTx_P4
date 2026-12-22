@@ -58,6 +58,7 @@ lv_obj_t* dbg_logic_button();
 lv_obj_t* dbg_find_button();
 lv_obj_t* dbg_mixes_button();
 lv_obj_t* dbg_profiles_button();
+lv_obj_t* dbg_devices_button();     // System › Input device › Input devices
 lv_obj_t* dbg_profile_label();
 lv_obj_t* dbg_elrs_button();
 lv_obj_t* dbg_output_button();

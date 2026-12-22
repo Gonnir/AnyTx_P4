@@ -9,10 +9,10 @@
 
 namespace ui {
 
-// A könyvtár (SD-kártya): rádiók (input-profilok) és alattuk a modellek, lapozva (LINK_LIB_PAGE tétel / lap).
-//   0. szint: mentés, új rádió, a rádiók
-//   1. szint: egy rádió: betöltés, átnevezés, USB-kötés, törlés, új modell, a modelljei
-//   2. szint: egy modell: betöltés, átnevezés, törlés
+// A könyvtár (SD-kártya), két képernyő:
+//   bemeneti eszközök (PROF_DEVICES): 0. szint a lista (új eszköz), 1. szint egy eszköz (betöltés, átnevezés, kötés, törlés)
+//   modellek (PROF_MODELS): 1. szint a betöltött eszköz modelljei (mentés, új modell), 2. szint egy modell
+//   (betöltés, átnevezés, törlés)
 namespace {
 const char* const NEW_RADIO[] = { "Built-in controls (no USB device)", "Bound to the connected USB device", "Copy of the current input device" };
 const char* const NEW_MODEL[] = { "Empty model (defaults)", "Copy of the current model" };
@@ -21,14 +21,16 @@ struct Ctx {
     Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
     lv_obj_t *page = nullptr, *back = nullptr, *title = nullptr;
     // 0. szint
-    lv_obj_t *l0 = nullptr, *saveBtn = nullptr, *saveHint = nullptr, *newRadio = nullptr, *rRow[LINK_LIB_PAGE] = {}, *rT[LINK_LIB_PAGE] = {}, *rH[LINK_LIB_PAGE] = {}, *rTag[LINK_LIB_PAGE] = {};
+    lv_obj_t *l0 = nullptr, *newRadio = nullptr, *rRow[LINK_LIB_PAGE] = {}, *rT[LINK_LIB_PAGE] = {}, *rH[LINK_LIB_PAGE] = {}, *rTag[LINK_LIB_PAGE] = {};
     lv_obj_t *rPage = nullptr, *rPageLbl = nullptr, *rPrev = nullptr, *rNext = nullptr, *rEmpty = nullptr;
     // 1. szint
-    lv_obj_t *l1 = nullptr, *loadR = nullptr, *loadRRow = nullptr, *renR = nullptr, *bindR = nullptr, *delR = nullptr, *newModel = nullptr, *rInfo = nullptr;
+    lv_obj_t *l1 = nullptr, *loadR = nullptr, *loadRRow = nullptr, *renR = nullptr, *bindR = nullptr, *delR = nullptr, *rInfo = nullptr;
+    // a modellek listája
+    lv_obj_t *lm = nullptr, *devInfo = nullptr, *devHint = nullptr, *saveBtn = nullptr, *saveHint = nullptr, *newModel = nullptr, *newModelRow = nullptr, *noDev = nullptr;
     lv_obj_t *mRow[LINK_LIB_PAGE] = {}, *mT[LINK_LIB_PAGE] = {}, *mH[LINK_LIB_PAGE] = {}, *mTag[LINK_LIB_PAGE] = {}, *mPage = nullptr, *mPageLbl = nullptr, *mPrev = nullptr, *mNext = nullptr, *mEmpty = nullptr;
     // 2. szint
     lv_obj_t *l2 = nullptr, *loadM = nullptr, *loadMHint = nullptr, *renM = nullptr, *delM = nullptr;
-    int level = 0; bool open = false;
+    int level = 0, mode = PROF_MODELS; bool open = false;
     uint16_t radio = 0, model = 0; char rName[LINK_PROFILE_NAME + 1] = {}, mName[LINK_PROFILE_NAME + 1] = {}; uint8_t mOut = 0;
 } c;
 
@@ -46,19 +48,23 @@ void clean(char* n, const char* t) {
 bool active_radio() { return c.m->have_slow && c.m->slow.radio && c.m->slow.radio == c.radio; }
 
 void set_level(int lvl, int dir) {
-    c.level = lvl; vis(c.l0, lvl == 0); vis(c.l1, lvl == 1); vis(c.l2, lvl == 2);
+    c.level = lvl;
+    bool dev = c.mode == PROF_DEVICES;
+    lv_obj_t* shown = lvl == 0 ? c.l0 : lvl == 1 ? (dev ? c.l1 : c.lm) : c.l2;
+    vis(c.l0, shown == c.l0); vis(c.l1, shown == c.l1); vis(c.lm, shown == c.lm); vis(c.l2, shown == c.l2);
     if (lvl == 0) { set_title(c.title, "Input devices"); list_radios(c.m->lib_off[LIB_RADIOS]); }
-    if (lvl == 1) { set_title(c.title, c.rName); list_models(c.m->lib_radio == c.radio ? c.m->lib_off[LIB_MODELS] : 0); }
+    if (lvl == 1 && dev) set_title(c.title, c.rName);
+    if (lvl == 1 && !dev) { set_title(c.title, "Models"); if (c.radio) list_models(c.m->lib_radio == c.radio ? c.m->lib_off[LIB_MODELS] : 0); }
     if (lvl == 2) set_title(c.title, c.mName);
-    fx_reveal(lvl == 0 ? c.l0 : lvl == 1 ? c.l1 : c.l2, dir > 0 ? FX_FWD : FX_BACK);
+    fx_reveal(shown, dir > 0 ? FX_FWD : FX_BACK);
     profiles_refresh();
 }
 void back_click(lv_event_t*) {
-    if (c.level > 0) { set_level(c.level - 1, -1); return; }
+    if (c.level > (c.mode == PROF_DEVICES ? 0 : 1)) { set_level(c.level - 1, -1); return; }
     profiles_close(); if (c.onBack) c.onBack();
 }
 
-// ── 0. szint ──
+// ── a bemeneti eszközök listája ──
 void save_click(lv_event_t*) { cmd(LIB_SAVE, 0, 0); }
 void new_radio_kind(int i, void*) {
     static uint8_t kind; kind = (uint8_t)(i == 0 ? 1 : i == 1 ? 0 : 2);     // a lista sorrendje: beépített, USB, másolat
@@ -75,10 +81,10 @@ void radio_click(lv_event_t* e) {
     set_level(1, 1);
 }
 
-// ── 1. szint ──
+// ── egy bemeneti eszköz ──
 void load_radio(lv_event_t*) {
     char t[48]; snprintf(t, sizeof t, "Load \"%s\"?", c.rName);
-    dialog_confirm(t, "Its controls, trim buttons and calibration are loaded, with its last model. Unsaved changes are lost.", "Load", ACC, false,
+    dialog_confirm(t, "Its controls, trim buttons and calibration are loaded, with its last model (Model › Models has its models). Unsaved changes are lost.", "Load", ACC, false,
                    [](bool ok, void*) { if (ok) cmd(LIB_LOAD_RADIO, c.radio, 0); }, nullptr);
 }
 void ren_radio(lv_event_t*) {
@@ -106,7 +112,7 @@ void new_model_kind(int i, void*) {
     }, &copy);
 }
 void new_model(lv_event_t*) {
-    if (!active_radio()) { toast(LV_SYMBOL_WARNING "  Load this input device first", WARN); return; }
+    if (!active_radio()) { toast(LV_SYMBOL_WARNING "  Load an input device first (System)", WARN); return; }
     choice_sheet_open("New model", NEW_MODEL, 2, 0, new_model_kind, nullptr);
 }
 void model_click(lv_event_t* e) {
@@ -116,7 +122,7 @@ void model_click(lv_event_t* e) {
     set_level(2, 1);
 }
 
-// ── 2. szint ──
+// ── egy modell ──
 void load_model(lv_event_t*) {
     char t[48], m[160]; snprintf(t, sizeof t, "Load \"%s\"?", c.mName);
     int eff = profile_effective_out(c.mOut, c.m->global.out_mode);
@@ -162,35 +168,46 @@ void profiles_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)
     c.title = make_title(c.page, "Input devices", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
     lv_label_set_long_mode(c.title, LV_LABEL_LONG_DOT); lv_obj_set_width(c.title, 250);
 
+    // a bemeneti eszközök
     c.l0 = make_list(c.page, 50, CONTENT_H - 50);
-    lv_obj_t* r = row_card(c.l0, "Save", "", &c.saveHint); lv_obj_set_width(c.saveHint, 280);
-    c.saveBtn = pill_button(r, LV_SYMBOL_SAVE "  Save", 120, ACC); row_right(c.saveBtn); lv_obj_add_event_cb(c.saveBtn, save_click, LV_EVENT_CLICKED, nullptr);
-    r = row_card(c.l0, "New input device", "A set of controls, with its own models");
+    lv_obj_t* r = row_card(c.l0, "New input device", "A set of controls, with its own models");
     c.newRadio = pill_button(r, LV_SYMBOL_PLUS "  New", 120, ACC); row_right(c.newRadio);
     lv_obj_add_event_cb(c.newRadio, [](lv_event_t*) { choice_sheet_open("New input device", NEW_RADIO, 3, 0, new_radio_kind, nullptr); }, LV_EVENT_CLICKED, nullptr);
     item_rows(c.l0, c.rRow, c.rT, c.rH, c.rTag, radio_click);
     page_row(c.l0, &c.rPage, &c.rPageLbl, &c.rPrev, &c.rNext,
              [](lv_event_t*) { int o = c.m->lib_off[LIB_RADIOS]; if (o >= LINK_LIB_PAGE) list_radios((uint16_t)(o - LINK_LIB_PAGE)); },
              [](lv_event_t*) { int o = c.m->lib_off[LIB_RADIOS] + LINK_LIB_PAGE; if (o < c.m->lib_total[LIB_RADIOS]) list_radios((uint16_t)o); });
-    c.rEmpty = row_card(c.l0, "No input devices on the SD card yet", "Save, or add a new one");
+    c.rEmpty = row_card(c.l0, "No input devices on the SD card yet", "Add a new one");
+    lv_obj_t* n = make_label(c.l0, "An input device is what you fly with: its sticks, pots and buttons (Controls), their calibration and "
+                                   "the trim buttons. Each one has its own models (Model > Models).", F14, MUTED);
+    lv_obj_set_width(n, 452); lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_left(n, 6, 0);
 
+    // egy bemeneti eszköz
     c.l1 = make_list(c.page, 50, CONTENT_H - 50); vis(c.l1, false);
     c.rInfo = row_card(c.l1, "Input device", ""); lv_obj_set_width(lv_obj_get_child(c.rInfo, 1), 400);
-    c.loadRRow = row_card(c.l1, "Load this input device", "With its last model");
+    c.loadRRow = row_card(c.l1, "Use this input device", "Loads it with its last model");
     c.loadR = pill_button(c.loadRRow, LV_SYMBOL_UPLOAD "  Load", 120, ACC); row_right(c.loadR); lv_obj_add_event_cb(c.loadR, load_radio, LV_EVENT_CLICKED, nullptr);
-    r = row_card(c.l1, "New model", "For this input device");
-    c.newModel = pill_button(r, LV_SYMBOL_PLUS "  New", 120, ACC); row_right(c.newModel); lv_obj_add_event_cb(c.newModel, new_model, LV_EVENT_CLICKED, nullptr);
-    item_rows(c.l1, c.mRow, c.mT, c.mH, c.mTag, model_click);
-    page_row(c.l1, &c.mPage, &c.mPageLbl, &c.mPrev, &c.mNext,
-             [](lv_event_t*) { int o = c.m->lib_off[LIB_MODELS]; if (o >= LINK_LIB_PAGE) list_models((uint16_t)(o - LINK_LIB_PAGE)); },
-             [](lv_event_t*) { int o = c.m->lib_off[LIB_MODELS] + LINK_LIB_PAGE; if (o < c.m->lib_total[LIB_MODELS]) list_models((uint16_t)o); });
-    c.mEmpty = row_card(c.l1, "No models yet", "Load the input device, then add a model");
-    r = row_card(c.l1, "Rename input device", "Up to 15 characters");
+    r = row_card(c.l1, "Rename", "Up to 15 characters");
     c.renR = pill_button(r, LV_SYMBOL_EDIT "  Rename", 132, 0); row_right(c.renR); lv_obj_add_event_cb(c.renR, ren_radio, LV_EVENT_CLICKED, nullptr);
     r = row_card(c.l1, "Bind to USB device", "Loads by itself when plugged in");
     c.bindR = pill_button(r, "Bind", 120, 0); row_right(c.bindR); lv_obj_add_event_cb(c.bindR, bind_radio, LV_EVENT_CLICKED, nullptr);
     r = row_card(c.l1, "Delete input device", "With all of its models");
     c.delR = pill_button(r, LV_SYMBOL_TRASH "  Delete", 132, BAD); row_right(c.delR); lv_obj_add_event_cb(c.delR, del_radio, LV_EVENT_CLICKED, nullptr);
+
+    // a betöltött bemeneti eszköz modelljei
+    c.lm = make_list(c.page, 50, CONTENT_H - 50); vis(c.lm, false);
+    c.devInfo = row_card(c.lm, "Input device", "", &c.devHint); lv_obj_set_width(c.devHint, 400);
+    lv_obj_set_style_bg_color(c.devInfo, col(SUBROW), 0);
+    c.noDev = row_card(c.lm, "No input device loaded", "Pick one: System > Input device > Input devices");
+    r = row_card(c.lm, "Save", "", &c.saveHint); lv_obj_set_width(c.saveHint, 280);
+    c.saveBtn = pill_button(r, LV_SYMBOL_SAVE "  Save", 120, ACC); row_right(c.saveBtn); lv_obj_add_event_cb(c.saveBtn, save_click, LV_EVENT_CLICKED, nullptr);
+    c.newModelRow = row_card(c.lm, "New model", "Empty, or a copy of this one");
+    c.newModel = pill_button(c.newModelRow, LV_SYMBOL_PLUS "  New", 120, ACC); row_right(c.newModel); lv_obj_add_event_cb(c.newModel, new_model, LV_EVENT_CLICKED, nullptr);
+    item_rows(c.lm, c.mRow, c.mT, c.mH, c.mTag, model_click);
+    page_row(c.lm, &c.mPage, &c.mPageLbl, &c.mPrev, &c.mNext,
+             [](lv_event_t*) { int o = c.m->lib_off[LIB_MODELS]; if (o >= LINK_LIB_PAGE) list_models((uint16_t)(o - LINK_LIB_PAGE)); },
+             [](lv_event_t*) { int o = c.m->lib_off[LIB_MODELS] + LINK_LIB_PAGE; if (o < c.m->lib_total[LIB_MODELS]) list_models((uint16_t)o); });
+    c.mEmpty = row_card(c.lm, "No models yet", "Save, or add a new model");
 
     c.l2 = make_list(c.page, 50, CONTENT_H - 50); vis(c.l2, false);
     r = row_card(c.l2, "Load model", "Replace the current model", &c.loadMHint);
@@ -201,13 +218,21 @@ void profiles_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)
     c.delM = pill_button(r, LV_SYMBOL_TRASH "  Delete", 132, BAD); row_right(c.delM); lv_obj_add_event_cb(c.delM, del_model, LV_EVENT_CLICKED, nullptr);
 }
 
+namespace {
+// A modellek képernyője a betöltött bemeneti eszközt követi (USB-bedugás, betöltés a System-ben)
+void follow_active() {
+    uint16_t r = c.m->have_slow ? c.m->slow.radio : 0;
+    if (r == c.radio) return;
+    c.radio = r; memcpy(c.rName, c.m->slow.radio_name, LINK_PROFILE_NAME); c.rName[LINK_PROFILE_NAME] = 0;
+    if (c.level == 2) set_level(1, -1); else if (r) list_models(0);
+}
+} // namespace
+
 void profiles_refresh() {
     if (!c.open) return;
     const Model& m = *c.m; char b[80], nm[LINK_PROFILE_NAME + 1];
+    if (c.mode == PROF_MODELS) follow_active();
     if (c.level == 0) {
-        if (m.have_slow && m.slow.radio) snprintf(b, sizeof b, "Into %s / %s", m.slow.radio_name, m.slow.model ? m.slow.prof_name : "a new model");
-        else snprintf(b, sizeof b, "Creates an input device and a model");
-        set_text_if_changed(c.saveHint, b);
         int n = m.lib_n[LIB_RADIOS];
         for (int i = 0; i < LINK_LIB_PAGE; i++) {
             bool on = i < n; vis(c.rRow[i], on); if (!on) continue;
@@ -223,13 +248,22 @@ void profiles_refresh() {
         vis(c.rEmpty, m.lib_have[LIB_RADIOS] && tot == 0);
         return;
     }
-    if (c.level == 1) {
+    if (c.level == 1 && c.mode == PROF_DEVICES) {
         bool act = active_radio();
         vis(c.loadRRow, !act);
         lv_obj_t* hint = lv_obj_get_child(c.rInfo, 1);
-        snprintf(b, sizeof b, "%s%s", c.rName, act ? "  -  active now" : ""); if (hint) set_text_if_changed(hint, b);
-        lv_obj_set_style_opa(c.newModel, act ? LV_OPA_COVER : LV_OPA_40, 0);
-        bool mine = m.lib_radio == c.radio;
+        snprintf(b, sizeof b, "%s%s", c.rName, act ? "  -  in use now" : ""); if (hint) set_text_if_changed(hint, b);
+        return;
+    }
+    if (c.level == 1) {
+        bool have = c.radio != 0;
+        vis(c.devInfo, have); vis(c.noDev, !have); vis(c.newModelRow, have);
+        upname(nm, c.rName); snprintf(b, sizeof b, "%s  -  change it in System > Input device", nm); set_text_if_changed(c.devHint, b);
+        if (have && m.slow.model) snprintf(b, sizeof b, "Into %s / %s", m.slow.radio_name, m.slow.prof_name);
+        else if (have) snprintf(b, sizeof b, "As a new model of %s", m.slow.radio_name);
+        else snprintf(b, sizeof b, "Creates an input device and a model");
+        set_text_if_changed(c.saveHint, b);
+        bool mine = have && m.lib_radio == c.radio;
         int n = mine ? m.lib_n[LIB_MODELS] : 0;
         for (int i = 0; i < LINK_LIB_PAGE; i++) {
             bool on = i < n; vis(c.mRow[i], on); if (!on) continue;
@@ -253,11 +287,26 @@ void profiles_refresh() {
 void profiles_library_changed() {
     if (!c.open) return;
     if (c.level == 0) list_radios(c.m->lib_off[LIB_RADIOS]);
-    else list_models(c.m->lib_radio == c.radio ? c.m->lib_off[LIB_MODELS] : 0);
+    else if (c.radio && !(c.mode == PROF_DEVICES && c.level == 1)) list_models(c.m->lib_radio == c.radio ? c.m->lib_off[LIB_MODELS] : 0);
 }
-void profiles_open() { c.open = true; vis(c.page, true); c.m->lib_off[LIB_RADIOS] = 0; set_level(0, 1); }
+void profiles_open(int mode) {
+    c.open = true; c.mode = mode; vis(c.page, true);
+    if (mode == PROF_DEVICES) { c.m->lib_off[LIB_RADIOS] = 0; set_level(0, 1); return; }
+    c.radio = c.m->have_slow ? c.m->slow.radio : 0;                   // a modellek: mindig a betöltött bemeneti eszközé
+    memcpy(c.rName, c.m->slow.radio_name, LINK_PROFILE_NAME); c.rName[LINK_PROFILE_NAME] = 0;
+    c.m->lib_off[LIB_MODELS] = 0; set_level(1, 1);
+}
 void profiles_close() { if (!c.open) return; c.open = false; c.level = 0; vis(c.page, false); }
 bool profiles_is_open() { return c.open; }
+// Képkockánként: a modellek képernyője kövesse a betöltött bemeneti eszközt (mentés, betöltés, USB-bedugás)
+void profiles_update() {
+    if (!c.open || c.mode != PROF_MODELS) return;
+    uint16_t r = c.m->have_slow ? c.m->slow.radio : 0;
+    if (r != c.radio || (r && strncmp(c.rName, c.m->slow.radio_name, LINK_PROFILE_NAME))) {
+        if (r == c.radio) { memcpy(c.rName, c.m->slow.radio_name, LINK_PROFILE_NAME); c.rName[LINK_PROFILE_NAME] = 0; }
+        profiles_refresh();
+    }
+}
 
 lv_obj_t* profiles_dbg_back() { return c.back; }
 lv_obj_t* profiles_dbg_save() { return c.saveBtn; }
@@ -272,5 +321,7 @@ lv_obj_t* profiles_dbg_delete_model() { return c.delM; }
 lv_obj_t* profiles_dbg_delete_radio() { return c.delR; }
 lv_obj_t* profiles_dbg_next(int lvl) { return lvl ? c.mNext : c.rNext; }
 int       profiles_dbg_level() { return c.level; }
+int       profiles_dbg_mode() { return c.mode; }
+lv_obj_t* profiles_dbg_device_info() { return c.devHint; }
 
 } // namespace ui
