@@ -9,6 +9,7 @@ namespace ui {
 
 void init(Model* m, LinkClient* link);   // képernyők felépítése (az LVGL inicializálása után)
 void set_init_step(void (*fn)(const char* what));   // az init() minden oldal felépítése után hívja (időmérés, a többi taszk szóhoz jut)
+void set_page_built(void (*fn)(int page, uint32_t ms));     // egy később felépített oldal ideje (napló)
 void set_restart(void (*fn)());                             // újraindítás (téma-váltás után); a prefs mentése után hívódik
 void set_wifi(WifiCtl* w);                                  // a Wi-Fi vezérlése (nullptr: nincs Wireless menü); az init() előtt hívandó
 void set_prefs(PanelPrefs* p, void (*changed)());   // a panel saját beállításai (fényerő, halványítás); az init() előtt hívandó

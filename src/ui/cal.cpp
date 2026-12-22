@@ -80,6 +80,7 @@ void back_click(lv_event_t*) { cal_close(); if (c.onBack) c.onBack(); }
 
 void cal_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
+    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     lv_obj_t* t = make_label(c.page, "Calibration", F20, TEXT); lv_obj_set_pos(t, 128, SY(12));

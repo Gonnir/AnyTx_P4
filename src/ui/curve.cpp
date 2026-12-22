@@ -214,6 +214,7 @@ void build_edit(lv_obj_t* parent) {
 
 void curve_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
+    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, cb_back, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Curves", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
@@ -235,7 +236,7 @@ void curve_open(int idx, bool direct) {
     lv_obj_remove_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     set_view(idx >= 0);
 }
-void curve_close() { c.open = false; c.direct = false; c.dragging = false; c.idx = -1; lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN); }
+void curve_close() { if (!c.page) return; c.open = false; c.direct = false; c.dragging = false; c.idx = -1; lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN); }
 bool curve_is_open() { return c.open; }
 void curve_refresh() {
     if (!c.open) return;

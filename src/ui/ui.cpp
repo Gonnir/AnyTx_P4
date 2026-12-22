@@ -84,6 +84,9 @@ static bool is_settings_tab(int t) { return t == TAB_MODEL || t == TAB_SYSTEM; }
 
 // ═══ HOME ════════════════════════════════════════════════════════════════════
 // Az oldalak és a widgetek: ui/home.cpp; a szerkesztő a Model > Home screen alatt (profilonként mentődik).
+// Az oldalak az első megnyitásukkor épülnek fel: így gyors az indulás, és csak az foglal memóriát, amit használnak.
+enum Page { PG_EDIT, PG_SETT, PG_CURVE, PG_INPUTS, PG_GVARS, PG_CONTROLS, PG_CAL, PG_WIZARD, PG_TIMERS, PG_SF, PG_SOUND, PG_TELEM, PG_LOGIC, PG_FINDMODEL, PG_MIXES, PG_PROFILES, PG_ELRS, PG_OUTPUT, PG_WIRELESS, PG_DIAG, PG_PIO, PG_HOMECFG, PG_COUNT };
+static void need(Page p);
 static void open_homecfg();
 
 // ═══ CHANNELS (a kimenetek) ══════════════════════════════════════════════════
@@ -637,57 +640,57 @@ static void refresh_settings() {
 
 static void cal_back() { g.inCal = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void timers_back() { g.inTimers = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_timers() { g.inTimers = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); timers_open(); }
+static void open_timers() { g.inTimers = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_TIMERS); timers_open(); }
 static void sf_back() { g.inSf = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_sf() { g.inSf = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); sf_open(); }
+static void open_sf() { g.inSf = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_SF); sf_open(); }
 static void sound_back() { g.inSound = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_sound() { g.inSound = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); sound_open(); }
+static void open_sound() { g.inSound = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_SOUND); sound_open(); }
 static void telem_back() { g.inTelem = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_telem() { g.inTelem = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); telem_open(); }
+static void open_telem() { g.inTelem = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_TELEM); telem_open(); }
 static void logic_back() { g.inLogic = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_logic() { g.inLogic = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); logic_open(); }
+static void open_logic() { g.inLogic = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_LOGIC); logic_open(); }
 static bool g_mixFromEdit = false, g_curveFromMix = false;
 static void mixes_back() {
     g.inMixes = false;
     if (g_mixFromEdit) { g_mixFromEdit = false; refresh_edit(); lv_obj_remove_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.edit.page, FX_BACK); return; }
     refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK);
 }
-static void open_mixes() { g.inMixes = true; g_mixFromEdit = false; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); mixes_open(); }
-static void open_mixes_for(int ch) { g.inMixes = true; g_mixFromEdit = true; lv_obj_add_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN); mixes_open(ch); }
+static void open_mixes() { g.inMixes = true; g_mixFromEdit = false; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_MIXES); mixes_open(); }
+static void open_mixes_for(int ch) { g.inMixes = true; g_mixFromEdit = true; lv_obj_add_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN); need(PG_MIXES); mixes_open(ch); }
 static void inputs_back() { g.inInputs = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_inputs() { g.inInputs = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); inputs_open(); }
+static void open_inputs() { g.inInputs = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_INPUTS); inputs_open(); }
 static void curves_back() {
     if (g_curveFromMix) { g_curveFromMix = false; g.inCurves = false; g.inMixes = true; mixes_resume(); return; }   // vissza a keverősorhoz
     g.inCurves = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_curves() { g_curveFromMix = false; g.inCurves = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); curve_open(); }
-static void open_curve_from_mix(int idx) { g.inMixes = false; g.inCurves = true; g_curveFromMix = true; mixes_suspend(); curve_open(idx, true); }
+static void open_curves() { g_curveFromMix = false; g.inCurves = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_CURVE); curve_open(); }
+static void open_curve_from_mix(int idx) { g.inMixes = false; g.inCurves = true; g_curveFromMix = true; mixes_suspend(); need(PG_CURVE); curve_open(idx, true); }
 static void gvars_back() { g.inGvars = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_gvars() { g.inGvars = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); gvars_open(); }
+static void open_gvars() { g.inGvars = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_GVARS); gvars_open(); }
 static void controls_back() { g.inControls = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_controls() { g.inControls = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); controls_open(); }
+static void open_controls() { g.inControls = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_CONTROLS); controls_open(); }
 static void find_back() { g.inFind = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_find() { if (g.tab != TAB_MODEL) goto_tab(TAB_MODEL); g.inFind = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); findmodel_open(); }
+static void open_find() { if (g.tab != TAB_MODEL) goto_tab(TAB_MODEL); g.inFind = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_FINDMODEL); findmodel_open(); }
 static void profiles_back() { g.inProfiles = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_profiles() { g.inProfiles = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); profiles_open(PROF_MODELS); }
-static void open_devices() { g.inProfiles = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); profiles_open(PROF_DEVICES); }
+static void open_profiles() { g.inProfiles = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_PROFILES); profiles_open(PROF_MODELS); }
+static void open_devices() { g.inProfiles = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_PROFILES); profiles_open(PROF_DEVICES); }
 static void elrs_back() { g.inElrs = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_elrs() { g.inElrs = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); elrs_open(); }
+static void open_elrs() { g.inElrs = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_ELRS); elrs_open(); }
 static void output_back() { g.inOutput = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_output() { g.inOutput = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); output_open(); }
+static void open_output() { g.inOutput = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_OUTPUT); output_open(); }
 static void wireless_back() { g.inWireless = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_wireless() { g.inWireless = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); wireless_open(); }
+static void open_wireless() { g.inWireless = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_WIRELESS); wireless_open(); }
 static void diag_back() { g.inDiag = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_diag() { g.inDiag = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); diag_open(); }
+static void open_diag() { g.inDiag = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_DIAG); diag_open(); }
 static void wizard_back() { g.inWizard = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_wizard() { g.inWizard = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); wizard_open(); }
+static void open_wizard() { g.inWizard = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_WIZARD); wizard_open(); }
 static void homecfg_back() { g.inHomeCfg = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_homecfg() {
     if (g.tab != TAB_MODEL) goto_tab(TAB_MODEL);
-    g.inHomeCfg = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); homecfg_open();
+    g.inHomeCfg = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_HOMECFG); homecfg_open();
 }
 static void pio_back() { g.inPio = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
-static void open_pio() { g.inPio = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); pio_open(); }
-static void open_cal() { g.inCal = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); cal_open(); }
+static void open_pio() { g.inPio = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_PIO); pio_open(); }
+static void open_cal() { g.inCal = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_CAL); cal_open(); }
 
 // ═══ ÁLLAPOTSOR, FÜLSÁV, KERET ═══════════════════════════════════════════════
 static void save_click(lv_event_t*) { g.link->commit(false); }
@@ -814,7 +817,8 @@ void goto_tab(int tab) {
                       g.inDiag || g.inWireless || g.inWizard || g.inHomeCfg || g.inPio;   // almenüből a saját fülére: "vissza" irány
     g_curveFromMix = false; g.tab = tab; g.inEdit = false; g.inInputs = false; g.inCurves = false; g.inGvars = false; g.inControls = false; g.inCal = false; g.inTimers = false; g.inSf = false; g.inSound = false; g.inTelem = false; g.inLogic = false; g.inMixes = false; g.inFind = false; g.inProfiles = false; g.inElrs = false; g.inOutput = false; g.inDiag = false; g.inWireless = false; g.inWizard = false; g.inHomeCfg = false; g.inPio = false; sub_close_all(); homecfg_close(); pio_close(); wizard_close(); wireless_close(); curve_close(); inputs_close(); gvars_close(); controls_close(); cal_close(); timers_close(); sf_close(); sound_close(); telem_close(); logic_close(); mixes_close(); findmodel_close(); profiles_close(); elrs_close(); output_close(); diag_close();
     lv_obj_add_flag(home_root(), LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g.chans.page, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN);  lv_obj_add_flag(g.sett.pageModel, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g.sett.pageSys, LV_OBJ_FLAG_HIDDEN);
+    if (is_settings_tab(tab)) need(PG_SETT);
+    for (lv_obj_t* o : { g.edit.page, g.sett.pageModel, g.sett.pageSys }) if (o) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
     if (tab == TAB_MODEL) g.sett.page = g.sett.pageModel; else if (tab == TAB_SYSTEM) g.sett.page = g.sett.pageSys;   // ide térnek vissza a részképernyők
     show_page(tab == TAB_HOME ? home_root() : tab == TAB_CHANNELS ? g.chans.page : g.sett.page, (tab == prevTab && deep) ? FX_BACK : FX_TAB);
     for (int i = 0; i < TAB_COUNT; i++) {
@@ -831,6 +835,7 @@ void goto_tab(int tab) {
     if (is_settings_tab(tab)) refresh_settings();
 }
 void open_channel(int ch) {
+    need(PG_EDIT);
     g.edit.ch = ch; g.inEdit = true; g.tab = TAB_CHANNELS;
     lv_obj_add_flag(g.chans.page, LV_OBJ_FLAG_HIDDEN); refresh_edit(); show_page(g.edit.page, FX_FWD);
     lv_obj_scroll_to_y(g.edit.list, 0, LV_ANIM_OFF);
@@ -956,7 +961,56 @@ void set_wifi(WifiCtl* w) { g.wifi = w; }
 void set_restart(void (*fn)()) { g.restartFn = fn; }
 static void (*g_initStep)(const char*) = nullptr;
 void set_init_step(void (*fn)(const char*)) { g_initStep = fn; }
+static void (*g_pageBuilt)(int, uint32_t) = nullptr;
+void set_page_built(void (*fn)(int, uint32_t)) { g_pageBuilt = fn; }
 static void init_step(const char* what) { if (g_initStep) g_initStep(what); }
+static bool g_built[PG_COUNT];
+static void need(Page p) {
+    if (g_built[p]) return;
+    g_built[p] = true;
+    const uint32_t t0 = lv_tick_get(), n0 = lv_obj_get_child_count(g.content);
+    lv_obj_enable_style_refresh(false);
+    switch (p) {
+        case PG_EDIT: build_edit(g.content); break;
+        case PG_SETT: build_settings(g.content); break;
+        case PG_CURVE: curve_build(g.content, g.m, g.link, curves_back); break;
+        case PG_INPUTS: inputs_build(g.content, g.m, g.link, inputs_back); break;
+        case PG_GVARS: gvars_build(g.content, g.m, g.link, gvars_back); break;
+        case PG_CONTROLS: controls_build(g.content, g.m, g.link, controls_back); break;
+        case PG_CAL: cal_build(g.content, g.m, g.link, cal_back); break;
+        case PG_WIZARD: wizard_build(g.content, g.m, g.link, wizard_back); break;
+        case PG_TIMERS: timers_build(g.content, g.m, g.link, timers_back); break;
+        case PG_SF: sf_build(g.content, g.m, g.link, sf_back); break;
+        case PG_SOUND: sound_build(g.content, g.m, g.link, sound_back); break;
+        case PG_TELEM: telem_build(g.content, g.m, g.link, telem_back); break;
+        case PG_LOGIC: logic_build(g.content, g.m, g.link, logic_back); break;
+        case PG_FINDMODEL: findmodel_build(g.content, g.m, find_back); break;
+        case PG_MIXES: mixes_build(g.content, g.m, g.link, mixes_back); break;
+        case PG_PROFILES: profiles_build(g.content, g.m, g.link, profiles_back); break;
+        case PG_ELRS: elrs_build(g.content, g.m, g.link, elrs_back); break;
+        case PG_OUTPUT: output_build(g.content, g.m, g.link, output_back); break;
+        case PG_WIRELESS: wireless_build(g.content, g.wifi, wireless_back); break;
+        case PG_DIAG: diag_build(g.content, g.m, g.link, diag_back); break;
+        case PG_PIO: pio_build(g.content, g.m, g.link, pio_back); break;
+        case PG_HOMECFG: homecfg_build(g.content, homecfg_back); break;
+        default: break;
+    }
+    lv_obj_enable_style_refresh(true);
+    // az új oldalak stílusai egyszerre frissülnek, és a gáz-figyelmeztetés meg az indulási takaró alá kerülnek
+    const uint32_t n1 = lv_obj_get_child_count(g.content); const int32_t under = lv_obj_get_index(g_thr);
+    for (uint32_t i = n0; i < n1; i++) lv_obj_refresh_style(lv_obj_get_child(g.content, (int32_t)i), LV_PART_ANY, LV_STYLE_PROP_ANY);
+    for (uint32_t i = n0; i < n1; i++) lv_obj_move_to_index(lv_obj_get_child(g.content, (int32_t)i), under + (int32_t)(i - n0));
+    lv_obj_update_layout(g.content);                 // a feliratok még a szöveg beállítása előtt kapjanak szélességet (különben "..." lesz belőlük)
+    if (g_pageBuilt) g_pageBuilt((int)p, lv_tick_elaps(t0));
+}
+// A két menüfül és a csatorna-szerkesztő előre elkészül, amikor a kezdőképernyőn épp nem érnek a kijelzőhöz: így az első
+// megnyitásuk is azonnali. Egyszerre egy oldal, hogy a kép csak rövid időre álljon meg.
+static void prebuild_idle() {
+    static uint32_t last = 0;
+    if (g_built[PG_SETT] && g_built[PG_EDIT]) return;
+    if (g.tab != TAB_HOME || !g.m->linked || !g.m->synced || lv_display_get_inactive_time(nullptr) < 1000 || lv_tick_elaps(last) < 1000) return;
+    need(!g_built[PG_SETT] ? PG_SETT : PG_EDIT); last = lv_tick_get();
+}
 void init(Model* m, LinkClient* link) {
     g.m = m; g.link = link;
     g.scr = lv_screen_active();
@@ -966,34 +1020,35 @@ void init(Model* m, LinkClient* link) {
     else { lv_obj_set_style_bg_color(g.scr, col(BG1), 0); lv_obj_set_style_bg_grad_color(g.scr, col(BG0), 0); lv_obj_set_style_bg_grad_dir(g.scr, LV_GRAD_DIR_VER, 0); }
     lv_obj_remove_flag(g.scr, LV_OBJ_FLAG_SCROLLABLE);
     g.content = make_plain(g.scr, 0, BAR_H, SW, CONTENT_H);
-    // Az építés alatt nincs stílusfrissítés: különben minden egyes stílushívás újraszámolná az elemet (az S3-on ez 10 mp fölötti
-    // indulás). A végén egyetlen frissítés fut le az egész fán. Az oldalak között a hívó (main.cpp) szóhoz juttatja a többi taszkot.
-    lv_obj_enable_style_refresh(false);
-    home_build(g.content, m, link, open_homecfg); home_set_find_cb(open_find); build_channels(g.content); build_edit(g.content); init_step("home");
+    // Csak a kezdőképernyő és a csatornalista épül fel most; a többi oldal itt csupán a modell és a link mutatóját kapja meg (a közös
+    // segédfüggvényeik, pl. a görbék nevei, enélkül nem működnének), az elemeik az első megnyitáskor készülnek el: need().
+    lv_obj_enable_style_refresh(false);                              // egyenként több ezer felesleges frissítés lenne
+    home_build(g.content, m, link, open_homecfg); home_set_find_cb(open_find); init_step("home");
+    build_channels(g.content); init_step("channels");
     srcpick_init(m);
-    curve_build(g.content, m, link, curves_back); init_step("curve");
-    inputs_build(g.content, m, link, inputs_back); init_step("inputs");
-    gvars_build(g.content, m, link, gvars_back); init_step("gvars");
-    controls_build(g.content, m, link, controls_back); init_step("controls");
-    build_settings(g.content); init_step("settings");
-    cal_build(g.content, m, link, cal_back); init_step("cal");
-    wizard_build(g.content, m, link, wizard_back); init_step("wizard");
-    timers_build(g.content, m, link, timers_back); init_step("timers");
-    sf_build(g.content, m, link, sf_back); init_step("sf");
-    sound_build(g.content, m, link, sound_back); init_step("sound");
-    telem_build(g.content, m, link, telem_back); init_step("telem");
-    logic_build(g.content, m, link, logic_back); init_step("logic");
-    findmodel_build(g.content, m, find_back); init_step("findmodel");
-    mixes_build(g.content, m, link, mixes_back); mixes_set_curve_opener(open_curve_from_mix); init_step("mixes");
-    profiles_build(g.content, m, link, profiles_back); init_step("profiles");
-    elrs_build(g.content, m, link, elrs_back); init_step("elrs");
-    output_build(g.content, m, link, output_back); init_step("output");
-    if (g.wifi) wireless_build(g.content, g.wifi, wireless_back); init_step("wireless");
-    diag_build(g.content, m, link, diag_back); init_step("diag");
-    homecfg_build(g.content, homecfg_back); init_step("homecfg");
-    pio_build(g.content, m, link, pio_back); init_step("pio");
+    curve_build(nullptr, m, link, curves_back);
+    inputs_build(nullptr, m, link, inputs_back);
+    gvars_build(nullptr, m, link, gvars_back);
+    controls_build(nullptr, m, link, controls_back);
+    cal_build(nullptr, m, link, cal_back);
+    wizard_build(nullptr, m, link, wizard_back);
+    timers_build(nullptr, m, link, timers_back);
+    sf_build(nullptr, m, link, sf_back);
+    sound_build(nullptr, m, link, sound_back);
+    telem_build(nullptr, m, link, telem_back);
+    logic_build(nullptr, m, link, logic_back);
+    findmodel_build(nullptr, m, find_back);
+    mixes_build(nullptr, m, link, mixes_back);
+    profiles_build(nullptr, m, link, profiles_back);
+    elrs_build(nullptr, m, link, elrs_back);
+    output_build(nullptr, m, link, output_back);
+    if (g.wifi) wireless_build(nullptr, g.wifi, wireless_back);
+    diag_build(nullptr, m, link, diag_back);
+    pio_build(nullptr, m, link, pio_back);
+    homecfg_build(nullptr, homecfg_back);
+    mixes_set_curve_opener(open_curve_from_mix);
     learn_init(m);
-    build_thr_warn(g.content); build_overlay(g.content); init_step("thr_warn");
+    build_thr_warn(g.content); build_overlay(g.content);
     lv_obj_enable_style_refresh(true); lv_obj_refresh_style(g.scr, LV_PART_ANY, LV_STYLE_PROP_ANY); init_step("styles");
     lv_obj_update_layout(g.scr); init_step("layout");
     build_statusbar(g.scr); init_step("statusbar");
@@ -1016,6 +1071,7 @@ void update() {
     }
     { static uint32_t outT = 0;                                   // Output: a kapcsolat állapota (SLOW) nem lépteti a rev-et
       if (g.inOutput && lv_tick_elaps(outT) > 250) { outT = lv_tick_get(); output_refresh(); } }
+    prebuild_idle();
     learn_update();
     home_tick(); homecfg_update(); pio_update();
     if (g.inWireless) wireless_update();

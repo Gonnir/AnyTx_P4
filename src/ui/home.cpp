@@ -1309,6 +1309,7 @@ static void layout_replaced() { home_sanitize(*h.L); h.cur = 0; h.dirty = true; 
 
 void homecfg_build(lv_obj_t* parent, void (*onBack)()) {
     cf.onBack = onBack;
+    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
     cf.page = make_plain(parent, 0, 0, SW, CONTENT_H); vis(cf.page, false);
     cf.back = back_button(cf.page);
     lv_obj_add_event_cb(cf.back, [](lv_event_t*) {

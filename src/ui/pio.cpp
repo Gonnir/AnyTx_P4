@@ -181,6 +181,7 @@ const char* const* pio_opts() {
 
 void pio_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
+    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); vis(c.page, false);
     c.back = back_button(c.page);
     lv_obj_add_event_cb(c.back, [](lv_event_t*) {

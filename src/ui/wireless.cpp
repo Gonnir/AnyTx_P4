@@ -85,6 +85,7 @@ void back_click(lv_event_t*) { wireless_close(); if (c.onBack) c.onBack(); }
 
 void wireless_build(lv_obj_t* parent, WifiCtl* wifi, void (*onBack)()) {
     c.w = wifi; c.onBack = onBack;
+    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Wireless", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));

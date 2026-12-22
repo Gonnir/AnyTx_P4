@@ -28,8 +28,11 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   Javítva: a felület építése 12 mp fölött volt, a taszk-watchdog újraindította (most az építés alatt nincs stílusfrissítés, és
   oldalanként szóhoz jut az IDLE0); a képkocka küldése 60 -> 18,6 ms (saját átlapolt DMA, `push_frame()`), 11 -> 35 kép/mp.
   Mérve, Wi-Fi és USB nélkül: belső szabad 77 KB (min. 77 KB, legnagyobb blokk 37 KB), PSRAM 6,9 MB; a QSPI órajele ténylegesen 40 MHz.
-  Nyitott: a felület építése még 6,8 mp (ennyi ideig sötét a képernyő; az oldalakat megnyitáskor kellene építeni), a 48 KB-os
-  memória-kapu Wi-Fivel nincs mérve, hang / CRSF nincs kipróbálva. A képet és az érintést a felhasználó a lapon jónak találta.
+  Nyitott: a 48 KB-os memória-kapu Wi-Fivel nincs mérve, hang / CRSF nincs kipróbálva. A képet és az érintést a felhasználó a lapon jónak találta.
+- **Gyors indulás (S3-vason mérve):** a felület 0,42 mp alatt felépül (volt 6,8), a beállítások 2,3 mp-nél betöltve (a szinkron maga
+  14,5 -> 1 mp). A menüoldalak az első megnyitáskor épülnek (`ui.cpp`: `need(PG_...)`, 0,03-0,75 mp), a Model / System fül és a
+  csatorna-szerkesztő tétlen kezdőképernyőn előre. Új oldalnál: `x_build(nullptr, ...)` csak a mutatókat állítja be, az elemek a
+  `if (!parent) return;` után jönnek. Bezáráskor az oldalak még nem bontódnak le. Belső szabad RAM: 82 KB (Wi-Fi és USB nélkül).
 - Az S3-on a Panel I/O menü még a P4 lábneveit írja (IO28, IO49...): az 1. fázis dolga.
 - Következő: **1. fázis** (váltható USB-port, RP2040 I/O-bővítő, AUX / PPM közös láb az S3-on, a hiányzó panel-lábak elrejtése
   a menüben és a webes szerkesztőben). Az S3-as firmware addig csak fordítási próba, ne kerüljön kiadásba.

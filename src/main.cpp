@@ -171,6 +171,7 @@ static void ui_task(void*) {
         uint32_t n = millis(); if (n - tl >= 50) Serial.printf("ui: %s %u ms\n", what, (unsigned)(n - tl));
         vTaskDelay(1); tl = millis();             // az IDLE0 is fut: különben a taszk-watchdog újraindítaná a lapot
     });
+    ui::set_page_built([](int p, uint32_t ms) { Serial.printf("ui: page %d built in %u ms\n", p, (unsigned)ms); });
     ui::init(&app->model, &app->anytx);
     Serial.printf("ui: built in %u ms\n", (unsigned)(millis() - t0));
     battery_begin();
@@ -183,6 +184,12 @@ static void ui_task(void*) {
     for (;;) {
         uint32_t now = millis();
         app->anytx.poll();
+        // Beállítások betöltése (indulás, modellváltás): ~300 kérés-válasz. Képkockánként egy 15 mp lenne, ezért ilyenkor
+        // körönként legfeljebb 40 ms-ig ezredmásodpercenként fordulunk a motorhoz.
+        while (app->model.linked && !app->model.synced && !app->model.proto_mismatch && millis() - now < 40) { vTaskDelay(1); app->anytx.poll(); }
+        { static uint8_t st = 0;                  // az indulás mérföldkövei a naplóban
+          if (st == 0 && app->model.linked) { st = 1; Serial.printf("link: up at %u ms\n", (unsigned)now); }
+          if (st == 1 && app->model.synced) { st = 2; Serial.printf("link: synced at %u ms\n", (unsigned)now); } }
         app->wifi.loop();
         hwinput_poll();
         if (battery_present()) {

@@ -292,6 +292,7 @@ void logic_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     g_telN = 0; for (int s = 1; s < TS_COUNT; s++) if (TELEM_SENSORS[s].numeric) { g_telS[g_telN] = (uint8_t)s; g_telO[g_telN] = TELEM_SENSORS[s].name; g_telN++; }
     logic_ls_opts();
 
+    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Logic switches", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));

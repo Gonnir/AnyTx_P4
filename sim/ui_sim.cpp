@@ -85,8 +85,17 @@ static void step(int ms) {
         if (sim_ms % 4 == 0) lv_timer_handler();
     }
 }
+// Csupa "..." felirat: a szöveg szélesség nélkül rövidült le (az oldal elrendezése a szöveg beállítása után készült el)
+static int only_dots(lv_obj_t* o) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    int n = 0;
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), "...")) { n = 1; printf("    csak pontok: szulo szelessege %d\n", (int)lv_obj_get_width(lv_obj_get_parent(o))); }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) n += only_dots(lv_obj_get_child(o, (int32_t)i));
+    return n;
+}
 static void snap(const char* name) {
     step(60);
+    CHECK(only_dots(lv_screen_active()) == 0);
     char p[160]; snprintf(p, sizeof p, "shots/%s%s.raw", g_tag, name);
     FILE* f = fopen(p, "wb"); fwrite(g_fb, 2, SCR_W * SCR_H, f); fclose(f);
 }

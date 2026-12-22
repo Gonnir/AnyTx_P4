@@ -734,6 +734,7 @@ void back_click(lv_event_t*) {
 
 void wizard_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
+    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = pill_button(c.page, "Exit", 92, 0, SY(38)); lv_obj_set_pos(c.back, 6, 3); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr); lv_obj_add_flag(c.back, LV_OBJ_FLAG_USER_2);
     c.title = make_title(c.page, "Model type", F16, TEXT); lv_obj_set_pos(c.title, 106, HEAD_H < 45 ? 0 : 4);
