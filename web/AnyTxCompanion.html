@@ -1,0 +1,1236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnyTx Companion</title>
+<style>
+:root{
+  /* a panel színei (ui/theme.h) */
+  --bg0:#05080E; --bg1:#0D1522; --card:#121A28; --card2:#1B2638; --well:#0A1019; --line:#2B3A52;
+  --ink:#EEF3FA; --mute:#8696AE; --dim:#56667E; --accent:#22D3EE; --accent2:#3B82F6; --accent-ink:#04222a;
+  --ok:#34D399; --warn:#FBBF24; --bad:#F87171; --vio:#A78BFA;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* régi változónevek (a JS inline stílusai használhatják) */
+  --bg:var(--well); --panel:var(--card); --panel2:var(--card2); --bar:var(--card2);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+html{color-scheme:dark}
+body{background:radial-gradient(1200px 600px at 50% -200px,var(--bg1),var(--bg0));background-attachment:fixed;color:var(--ink);
+  font:15px/1.45 "Montserrat",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+/* felső sáv */
+header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg0) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
+  display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 18px}
+.brand{font-weight:300;letter-spacing:.04em;font-size:20px;color:var(--accent)}
+.brand b{font-weight:800;color:var(--ink)}
+.brand small{font-size:12px;font-weight:500;color:var(--mute);letter-spacing:.06em;margin-left:8px;text-transform:uppercase}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 12px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--mute)}
+.pill.on{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 50%,var(--line))} .pill.on i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.pill.wait{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 50%,var(--line))} .pill.wait i{background:var(--warn)}
+.spacer{flex:1}
+/* gombok: a panel pill gombjai */
+.btn{border:1px solid color-mix(in srgb,var(--accent) 55%,var(--line));background:color-mix(in srgb,var(--accent) 10%,var(--card2));color:var(--ink);
+  padding:7px 16px;border-radius:99px;cursor:pointer;font-weight:600;transition:background .15s,border-color .15s,transform .05s}
+.btn:hover{background:color-mix(in srgb,var(--accent) 22%,var(--card2));border-color:var(--accent)}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:800}
+.btn.pri:hover{background:color-mix(in srgb,var(--accent) 85%,#fff)}
+.btn.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 55%,var(--line));background:color-mix(in srgb,var(--bad) 8%,var(--card2))}
+.btn.sm{padding:3px 11px;font-size:12px}
+.btn:disabled{opacity:.35;cursor:not-allowed;transform:none}
+/* elrendezés és menü */
+.layout{display:grid;grid-template-columns:200px 1fr;gap:18px;max-width:1240px;margin:0 auto;padding:18px}
+nav{display:flex;flex-direction:column;gap:3px;position:sticky;top:70px;align-self:start;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px}
+nav button{text-align:left;border:0;background:none;padding:10px 14px;border-radius:12px;cursor:pointer;color:var(--mute);font-weight:600}
+nav button:hover{background:var(--card2);color:var(--ink)}
+nav button.on{background:color-mix(in srgb,var(--accent) 14%,var(--card2));color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
+nav .grp{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.14em;color:var(--dim);padding:14px 14px 4px}
+main{min-width:0}
+h2{margin:2px 0 2px;font-size:26px;font-weight:700;letter-spacing:.01em}
+.sub{color:var(--mute);margin:0 0 16px}
+.ctxbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:var(--card);border:1px solid var(--line);
+  border-left:4px solid var(--accent);border-radius:14px;padding:10px 14px;margin-bottom:16px}
+.ctxbar .t{font-weight:700}
+/* kártyák és szakaszcímek */
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin-bottom:14px;box-shadow:0 6px 24px #0005}
+.card h3,main>h3,.srcrow+h3{margin:0 0 12px;font-size:12px;font-weight:700;color:var(--accent);letter-spacing:.14em;text-transform:uppercase;display:flex;align-items:center;gap:8px}
+main>h3{margin-top:18px}
+details.card>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700;color:var(--ink)}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary::before{content:"";width:8px;height:8px;border-right:2px solid var(--accent);border-bottom:2px solid var(--accent);transform:rotate(-45deg);transition:transform .15s;flex:none;margin-right:2px}
+details.card[open]>summary::before{transform:rotate(45deg)}
+details.card>summary .note{color:var(--mute);font-weight:500;font-size:13px}
+.srcrow>b{color:var(--ink);font-weight:700}
+/* beállítás-sorok: címke balra, vezérlő jobbra, mint a panelen */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px}
+.f{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;min-width:0;background:var(--card2);border:1px solid color-mix(in srgb,var(--line) 60%,transparent);border-radius:14px;padding:8px 12px;min-height:50px}
+.f>span:first-child{font-size:14px;font-weight:500;color:var(--ink);flex:1;min-width:0}
+.f>:not(span:first-child){flex:0 0 auto}
+.f.row{flex-direction:row-reverse;justify-content:flex-end}
+.f.row>span{color:var(--ink);font-size:14px;flex:1}
+.f select,.f input[type=text]{width:190px}
+.f>div:not(.stepper){width:190px}
+input[type=text],input[type=password],select{background:var(--well);border:1px solid var(--line);border-radius:10px;padding:7px 10px;min-width:0;font-weight:500}
+select{appearance:none;padding-right:30px;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,var(--accent) 50%),linear-gradient(135deg,var(--accent) 50%,transparent 50%);
+  background-position:calc(100% - 17px) 55%,calc(100% - 12px) 55%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+input:focus,select:focus,.btn:focus-visible,nav button:focus-visible,.stp:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* szám: − [érték] + */
+.stepper{display:inline-flex;align-items:stretch;background:var(--well);border:1px solid var(--line);border-radius:12px;overflow:hidden;width:160px}
+.stepper input{width:100%;min-width:0;border:0;background:none;text-align:center;font-weight:700;font-family:var(--mono);font-size:15px;padding:7px 2px;-moz-appearance:textfield}
+.stepper input::-webkit-outer-spin-button,.stepper input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.stepper input:focus{outline:0;background:color-mix(in srgb,var(--accent) 8%,var(--well))}
+.stepper:focus-within{border-color:var(--accent)}
+.stp{border:0;background:var(--card2);width:38px;flex:none;cursor:pointer;font-size:20px;line-height:1;color:var(--accent);font-weight:700;user-select:none;touch-action:manipulation}
+.stp:hover{background:color-mix(in srgb,var(--accent) 20%,var(--card2))}
+.stp:active{background:color-mix(in srgb,var(--accent) 35%,var(--card2))}
+/* kapcsoló */
+input[type=checkbox]{appearance:none;-webkit-appearance:none;width:46px;height:26px;border-radius:99px;background:var(--well);border:1px solid var(--line);position:relative;cursor:pointer;flex:none;transition:background .15s,border-color .15s;margin:0}
+input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--mute);transition:transform .15s,background .15s}
+input[type=checkbox]:checked{background:color-mix(in srgb,var(--accent) 30%,var(--well));border-color:var(--accent)}
+input[type=checkbox]:checked::after{transform:translateX(20px);background:var(--accent)}
+input[type=range]{width:100%;accent-color:var(--accent);height:26px}
+.val{font-family:var(--mono);font-size:12px;color:var(--mute);text-align:right}
+.srcrow{display:grid;grid-template-columns:80px repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end;padding:8px 0;border-top:1px dashed var(--line)}
+.srcrow:first-of-type{border-top:0}
+.srcrow .f{flex-direction:column;align-items:stretch;gap:4px;padding:8px 10px}
+.srcrow .f>*{width:100%!important}
+.srcrow .f .stepper{width:100%!important}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--dim);font-weight:700}
+td.act{text-align:right;white-space:nowrap}
+td.act .btn{margin-left:4px}
+.badge{font-size:10px;font-weight:800;letter-spacing:.08em;padding:2px 9px;border-radius:99px;background:var(--accent);color:var(--accent-ink);margin-left:8px}
+.mono{font-family:var(--mono)}
+.empty{padding:34px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:18px;background:var(--card)}
+.bars{display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:48px 1fr 130px;align-items:center;gap:12px}
+.bar .track{height:16px;background:var(--well);border:1px solid var(--line);border-radius:8px;position:relative;overflow:hidden}
+.bar .track::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--dim)}
+.bar .fill{position:absolute;top:0;bottom:0;background:linear-gradient(90deg,var(--accent2),var(--accent));border-radius:8px}
+.dirty{color:var(--warn);font-size:12px;font-weight:600}
+dialog{border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--ink);padding:20px;max-width:min(520px,94vw);width:100%;box-shadow:0 20px 60px #000a}
+dialog::backdrop{background:#02050acc;backdrop-filter:blur(3px)}
+dialog h3{margin:0 0 10px;font-size:18px}
+dialog input[type=text],dialog input[type=password]{width:100%}
+/* jelszómező "szem" gombbal: a beírt szöveg megmutatható */
+.pw{display:flex;align-items:center;gap:0;background:var(--well);border:1px solid var(--line);border-radius:10px;min-width:0;overflow:hidden}
+.pw:focus-within{border-color:var(--accent)}
+.f>div.pw{width:220px}
+.pw input[type=text],.pw input[type=password]{flex:1 1 auto;width:auto!important;min-width:0;border:0;background:transparent;border-radius:0}
+.pw input:focus{outline:none}
+.pw .eye{flex:0 0 auto;display:grid;place-items:center;width:38px;height:34px;padding:0;margin:0;border:0;border-left:1px solid var(--line);
+  border-radius:0;background:transparent;color:var(--mute);cursor:pointer}
+.pw .eye:hover{color:var(--ink)} .pw .eye[aria-pressed=true]{color:var(--accent)}
+.pw .eye svg{width:18px;height:18px}
+.dlgbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+#log{position:fixed;left:0;right:0;bottom:0;background:var(--well);border-top:1px solid var(--line);max-height:34vh;overflow:auto;
+  font:12px/1.4 var(--mono);padding:8px 16px;display:none;z-index:30}
+#log.open{display:block}
+#log .tx{color:var(--accent)} #log .rx{color:var(--mute)} #log .er{color:var(--bad)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:22px;background:var(--card2);border:1px solid var(--accent);color:var(--ink);padding:10px 18px;border-radius:99px;opacity:0;
+  transition:opacity .2s;pointer-events:none;z-index:40;max-width:80vw;font-weight:600;box-shadow:0 8px 30px #000a}
+#toast.show{opacity:1}
+.note{font-size:12px;color:var(--mute)}
+.hint{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;font-size:14px;color:var(--mute)}
+.hint b{color:var(--ink)}
+.warnbox{background:color-mix(in srgb,var(--warn) 12%,var(--card));border:1px solid var(--warn);border-radius:14px;padding:10px 14px;margin-bottom:14px}
+svg.curve{width:100%;height:auto;aspect-ratio:200/120;background:var(--well);border:1px solid var(--line);border-radius:12px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+@media (max-width:760px){
+  .layout{grid-template-columns:1fr;padding:12px 12px 84px}
+  /* telefonon alsó fül-sáv, mint a panelen */
+  nav{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:25;flex-direction:row;overflow-x:auto;border-radius:18px 18px 0 0;border-width:1px 0 0;padding:6px;gap:2px;background:color-mix(in srgb,var(--card) 94%,transparent);backdrop-filter:blur(8px)}
+  nav .grp{display:none} nav button{white-space:nowrap;padding:10px 12px;text-align:center}
+  nav button.on{box-shadow:inset 0 -3px var(--accent)}
+  header{position:static}
+  .grid{grid-template-columns:1fr}
+  .stepper{width:140px}
+  .f select,.f input[type=text],.f>div:not(.stepper){width:150px}
+  .bar{grid-template-columns:40px 1fr 96px}
+}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">ANY<b>TX</b><small>Companion</small></div>
+  <span class="pill" id="status"><i></i><span>Not connected</span></span>
+  <span class="note" id="devinfo"></span>
+  <div class="spacer"></div>
+  <button class="btn" id="bLog">Log</button>
+  <button class="btn" id="bWifi">Wi-Fi</button>
+  <button class="btn" id="bConnect">Connect</button>
+</header>
+
+<div class="layout">
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+
+<div id="log"></div>
+<div id="toast"></div>
+<dialog id="dlg"></dialog>
+<input type="file" id="file" accept=".json,application/json" hidden>
+
+<script>
+"use strict";
+/* ═══════════════════════════════════════════════════════════════════════════
+   AnyTx Companion - talks to the AnyTx firmware (companion.h) over Web Serial.
+   Everything is a flat key=value dictionary, exactly as the firmware sends it:
+     global keys     mode out inv hd single autopol hidport raw stall
+                     ppm thr loss snd snd.ev snd.tg.N inact
+     profile keys    mid tso ch.N ch.N.cv ch.N.sK ch.N.dr ch.N.dcv ch.N.out ta.N cal.N sf.N tm.N
+   ═══════════════════════════════════════════════════════════════════════════ */
+const $ = (s, r = document) => r.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const c of kids.flat(9)) { if (c == null || c === false) continue; e.append(c.nodeType ? c : document.createTextNode(c)); }
+  return e;
+}
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+
+/* ─── constants mirrored from config.h ─────────────────────────────────── */
+const GLOBAL_KEYS = /^(mode|out|inv|hd|single|autopol|hidport|raw|stall|ppm|thr|loss|snd|snd\.ev|snd\.tg\.\d+|inact|pin\.\d+)$/;
+const isProfileKey = k => /^(mid|tso|pio|pout|ch\.|cal\.|sf\.|tm\.|ta\.)/.test(k);
+const RESTART_KEYS = new Set(['mode', 'out', 'inv', 'hd', 'single', 'autopol', 'hidport']);
+const MAX_PROFILES = 16, NAME_LEN = 13, SLOT_VID = 0xFFF0;
+const NCH = 16, NAX = 16, NSF = 12, NTM = 4, NTG = 6, NMIX = 3;
+const DEVICE_MODES = ['USB Input', 'SBUS In', 'PPM In', 'CRSF Aux In', 'Pot/Btn UART'];
+// Forrástípusok (a firmware SourceType számozása; a 3 = Channel csak SF-trigger)
+const MIX_TYPES = ['None', 'Axis', 'Button', 'Virtual button', 'Virtual axis', 'Panel pot', 'Panel button'], MIX_VALS = [0, 1, 2, 4, 5, 6, 7];
+const SND_TYPES = ['None', 'Axis', 'Button', 'Virtual button', 'Panel pot', 'Panel button'], SND_VALS = [0, 1, 2, 4, 6, 7];
+// panel-helyek: 0..6 a JP1 lábai (gomb / IO49-52 potméter is), 7..10 az I2C-s ADS1115 A0..A3 (csak potméter)
+const NVIRT = 16, NVAX = 8, NPIN = 7, NSLOT = 11, PIN_GPIO = [28, 29, 34, 49, 50, 51, 52];
+const slotName = i => i < NPIN ? `IO${PIN_GPIO[i]}` : `ADS A${i - NPIN}`;
+const VIRTS = [...Array(NVIRT).keys()].map(i => 'Virt ' + (i + 1));
+const VAXES = [...Array(NVAX).keys()].map(i => 'VAxis ' + (i + 1));
+const PIN_FUNCS = ['Off', 'Button', 'Pot / axis'];
+const pinFunc = i => has(`pin.${i}`) ? L(`pin.${i}`)[1] : -1;
+const PINS = (n = NPIN) => [...Array(n).keys()].map(i => slotName(i) + (pinFunc(i) === 2 ? ' (pot)' : pinFunc(i) === 1 ? ' (button)' : pinFunc(i) === 0 ? ' (off)' : ''));
+const POTS = () => PINS(NSLOT);
+const TARGETS = ['Low', 'Mid', 'High'];
+const FS_MODES = ['Hold', 'Value'];
+// a telemetria-szenzorok (shared/telem.h TELEM_SENSORS sorrendjében): név, egység, tizedesek, szám-e, küszöb-tartomány
+const TELEM = [
+  { name: 'None', unit: '', dec: 0, num: false, lo: 0, hi: 0 }, { name: 'Battery', unit: 'V', dec: 1, num: true, lo: 0, hi: 1000 },
+  { name: 'Current', unit: 'A', dec: 1, num: true, lo: 0, hi: 5000 }, { name: 'Used', unit: 'mAh', dec: 0, num: true, lo: 0, hi: 99999 },
+  { name: 'Battery %', unit: '%', dec: 0, num: true, lo: 0, hi: 100 }, { name: 'Altitude', unit: 'm', dec: 1, num: true, lo: -10000, hi: 100000 },
+  { name: 'Vario', unit: 'm/s', dec: 1, num: true, lo: -500, hi: 500 }, { name: 'GPS speed', unit: 'km/h', dec: 1, num: true, lo: 0, hi: 5000 },
+  { name: 'Heading', unit: '°', dec: 0, num: true, lo: 0, hi: 359 }, { name: 'Satellites', unit: '', dec: 0, num: true, lo: 0, hi: 50 },
+  { name: 'GPS altitude', unit: 'm', dec: 0, num: true, lo: -1000, hi: 10000 }, { name: 'Pitch', unit: '°', dec: 1, num: true, lo: -1800, hi: 1800 },
+  { name: 'Roll', unit: '°', dec: 1, num: true, lo: -1800, hi: 1800 }, { name: 'Yaw', unit: '°', dec: 1, num: true, lo: -1800, hi: 1800 },
+  { name: 'Air speed', unit: 'km/h', dec: 1, num: true, lo: 0, hi: 5000 }, { name: 'Link quality', unit: '%', dec: 0, num: true, lo: 0, hi: 100 },
+  { name: 'RSSI', unit: 'dBm', dec: 0, num: true, lo: -130, hi: 0 }, { name: 'SNR', unit: 'dB', dec: 0, num: true, lo: -30, hi: 30 },
+  { name: 'Flight mode', unit: '', dec: 0, num: false, lo: 0, hi: 0 }, { name: 'GPS position', unit: '', dec: 0, num: false, lo: 0, hi: 0 },
+];
+// a riasztás alap-küszöbe szenzorváltáskor (mint a kijelzőn)
+const TDEF = { 1: 105, 3: 1800, 4: 20, 5: 1200, 9: 6, 15: 50, 16: -100 };
+const tdef = id => TDEF[id] ?? (TELEM[id].lo > 0 ? TELEM[id].lo : (TELEM[id].hi < 0 ? TELEM[id].hi : 0));
+const SF_TYPES = ['(empty)', 'Override Channel', 'Play Sound', 'Set Timer', 'Start Timer', 'Stop Timer', 'Reset Timer', 'Volume', 'Run Timer', 'Dual rate'];
+const DR_ALL = 16;   // Dual rate: every channel
+const TRIG_TYPES = ['None', 'Axis', 'Button', 'Channel', 'Virtual button', 'Panel pot', 'Panel button'], TRIG_VALS = [0, 1, 2, 3, 4, 6, 7];
+const EVENTS = ['Startup', 'Link up', 'Link lost', 'Throttle warning', 'Signal low', 'Signal critical', 'Trim max', 'Trim min',
+                'Trim centre', 'Inactivity', 'Minute (singular)', 'Minutes (plural)', 'Timer over'];
+const SF_ORDER = [0, 1, 2, 3, 4, 5, 6, 7, 8]; // the firmware menu reorders these; the page keeps enum order
+
+/* ─── state ────────────────────────────────────────────────────────────── */
+const S = {
+  cur: {},            // editable dictionary (global + profile part)
+  base: {},           // what the device had when we last read/wrote
+  ctx: { kind: 'none' }, // none | live | profile {vid,pid,name} | file {name}
+  profiles: [], active: null,
+  tab: 'profiles', live: null, restartNeeded: false,
+};
+const connected = () => link.ready;
+
+/* ─── serial link ──────────────────────────────────────────────────────── */
+const logEl = $('#log');
+function log(cls, text) {
+  const d = h('div', { class: cls }, (cls === 'tx' ? '→ ' : cls === 'rx' ? '← ' : '! ') + text);
+  logEl.append(d); while (logEl.childNodes.length > 400) logEl.firstChild.remove();
+  logEl.scrollTop = logEl.scrollHeight;
+}
+const link = {
+  port: null, writer: null, ws: null, via: 'serial', auth: null, buf: '', pending: null, queue: Promise.resolve(), ready: false, hello: null, ka: null, busy: 0,
+
+  async open() {
+    if (!('serial' in navigator)) throw new Error('This browser has no Web Serial. Use Chrome or Edge on a computer.');
+    this.via = 'serial';
+    this.port = await navigator.serial.requestPort();
+    await this.port.open({ baudRate: 420000, bufferSize: 16384 });
+    this.writer = this.port.writable.getWriter();
+    this.buf = ''; this.pending = null; this.queue = Promise.resolve();
+    this.readLoop();
+    await this.handshake();
+    this.ready = true;
+    this.ka = setInterval(() => { if (this.ready && !this.busy) this.cmd('PING', 3000, true); }, 3000);
+  },
+  // Wi-Fi: WebSocket a panelhez (ws://<cím>/ws). Az első üzenet az AUTH <kulcs>; a panel a Companion-parancsokat a
+  // kábelen át az AnyTx-hez továbbítja, és a válaszokat ugyanúgy sorokban adja vissza, mint a soros port.
+  async openWs(host, key) {
+    this.via = 'ws'; this.buf = ''; this.pending = null; this.queue = Promise.resolve();
+    const ws = new WebSocket('ws://' + host + '/ws'); this.ws = ws;
+    await new Promise((res, rej) => {
+      const t = setTimeout(() => rej(new Error('No answer from ' + host + '. Is the panel on the same Wi-Fi, and Wi-Fi switched on in its Settings > Wireless?' +
+        (location.protocol === 'https:' ? ' This page is loaded over https, which browsers do not allow to reach the panel: open it from the panel itself (http://' + host + ').' : ''))), 7000);
+      ws.onopen = () => { clearTimeout(t); res(); };
+      ws.onerror = () => { clearTimeout(t); rej(new Error('Could not open ' + host + '. Check the address and that you are on the panel\'s Wi-Fi.')); };
+    });
+    ws.onmessage = ev => this.feed(typeof ev.data === 'string' ? ev.data : '');
+    ws.onclose = () => { if (this.ws === ws) { this.ws = null; this.dropped(); } };
+    const authed = new Promise(res => { this.auth = res; });
+    ws.send('AUTH ' + key + '\n');
+    const r = await Promise.race([authed, sleep(4000).then(() => ({ ok: false, msg: 'no answer to the key' }))]);
+    this.auth = null;
+    if (!r.ok) { try { ws.close(); } catch {} this.ws = null; throw new Error('The panel refused the key (' + r.msg + '). It is shown in Settings > Wireless on the panel.'); }
+    await this.handshake();
+    this.ready = true;
+    this.ka = setInterval(() => { if (this.ready && !this.busy) this.cmd('PING', 3000, true); }, 3000);
+  },
+  feed(text) {
+    this.buf += text;
+    let i;
+    while ((i = this.buf.indexOf('\n')) >= 0) {
+      const l = this.buf.slice(0, i).replace(/\r$/, ''); this.buf = this.buf.slice(i + 1);
+      if (l) this.onLine(l);
+    }
+  },
+  async readLoop() {
+    const reader = this.port.readable.getReader(), dec = new TextDecoder();
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        this.feed(dec.decode(value, { stream: true }));
+      }
+    } catch (e) { log('er', 'read: ' + e.message); }
+    try { reader.releaseLock(); } catch {}
+    this.dropped();
+  },
+  onLine(l) {
+    if (this.auth) {                           // Wi-Fi: a panel kulcs-ellenőrzésének válasza
+      if (l === 'OK AUTH') { const a = this.auth; this.auth = null; a({ ok: true }); }
+      else if (l.startsWith('ERR')) { const a = this.auth; this.auth = null; a({ ok: false, msg: l.slice(4) || 'error' }); }
+      return;
+    }
+    if (l.startsWith('L ')) { if (S.live) S.live(l.slice(2).split(',').map(Number)); return; }
+    if (l.startsWith('LP ')) { const a = l.slice(3).split(',').map(Number); if (S.livePanel) S.livePanel(a.slice(0, NSLOT), a[NSLOT] || 0, a[NSLOT + 1] || 0); return; }
+    if (l.startsWith('OK AnyTxCompanion') || l.startsWith('OK TinyTxCompanion')) {
+      if (this.hello) { log('rx', l); this.hello(l); this.hello = null; }
+      return;                                  // a stale duplicate otherwise
+    }
+    const p = this.pending;
+    if (!p) return;
+    if (l === 'OK' || l.startsWith('OK ')) { log('rx', 'OK'); p.done({ ok: true, lines: p.lines }); }
+    else if (l.startsWith('ERR')) { log('er', l); p.done({ ok: false, msg: l.slice(4) || 'error', lines: p.lines }); }
+    else p.lines.push(l);
+  },
+  send(text) {
+    if (this.via === 'ws') { if (!this.ws || this.ws.readyState !== 1) return Promise.reject(new Error('Wi-Fi connection closed')); this.ws.send(text); return Promise.resolve(); }
+    return this.writer.write(new TextEncoder().encode(text));
+  },
+  async handshake() {
+    for (let i = 0; i < 24; i++) {
+      const got = new Promise(r => { this.hello = r; });
+      await this.send('\nHELLO\n');
+      const r = await Promise.race([got, sleep(450).then(() => null)]);
+      if (r) { await sleep(700); this.pending = null; return; }
+    }
+    this.hello = null;
+    if (this.via === 'ws') throw new Error('The panel answered, but the AnyTx board did not. Check that the panel shows a live link to the AnyTx (the cable between them).');
+    throw new Error('No answer from the board. Check wiring (adapter RX to IO32 = CRSF TX, adapter TX to IO33 = CRSF RX, GND), 3.3 V, 420000 baud, and that the ELRS module is unplugged. The board must be in CRSF output mode.');
+  },
+  cmd(text, timeout = 8000, quiet = false) {
+    // Egy parancs = egy sor. Sortörés egy értékben (pl. egy módosított mentésfájlból) egy második, tetszőleges
+    // parancsot csempészne be (pl. "70\nPDEL ..."), ezért az ilyet el sem küldjük.
+    if (/[\r\n\0]/.test(text)) { log('er', 'refused: line break in a value'); return Promise.resolve({ ok: false, msg: 'invalid characters in a value', lines: [] }); }
+    this.busy++;
+    const run = () => new Promise(res => {
+      const p = { lines: [] };
+      p.done = r => { clearTimeout(p.t); if (this.pending === p) this.pending = null; res(r); };
+      p.t = setTimeout(() => { log('er', 'timeout: ' + text); p.done({ ok: false, msg: 'timeout', lines: p.lines }); }, timeout);
+      this.pending = p;
+      if (!quiet) log('tx', text);
+      this.send(text + '\n').catch(e => p.done({ ok: false, msg: e.message, lines: [] }));
+    });
+    const r = this.queue.then(run, run);
+    this.queue = r.catch(() => {}).then(() => { this.busy--; });
+    return r;
+  },
+  async close(sayBye = true) {
+    clearInterval(this.ka);
+    if (this.ready && sayBye) { try { await this.cmd('BYE', 1500); } catch {} }
+    this.ready = false;
+    if (this.via === 'ws') { const w = this.ws; this.ws = null; try { w && w.close(); } catch {} this.dropped(); return; }
+    try { this.writer && this.writer.releaseLock(); } catch {}
+    try { await this.port.close(); } catch {}
+    this.port = null; this.dropped();
+  },
+  dropped() { this.ready = false; clearInterval(this.ka); S.live = null; S.livePanel = null; renderAll(); },
+};
+
+/* ─── key/value helpers ────────────────────────────────────────────────── */
+function parseLines(lines) {
+  const d = {}; let name = null;
+  for (const l of lines) { const i = l.indexOf('='); if (i < 0) continue; const k = l.slice(0, i), v = l.slice(i + 1); if (k === 'name') name = v; else d[k] = v; }
+  return { d, name };
+}
+const L = k => (S.cur[k] ?? '').split(',').map(Number);
+function put(k, i, v) {
+  const a = L(k); a[i] = v; S.cur[k] = a.join(','); markDirty();
+  const m = k.match(/^ch\.(\d+)(\.cv|\.dr|\.dcv)?$/); if (m) { if (curves[m[1]]) drawCurve(+m[1]); if (curves['r2.' + m[1]]) drawCurve(+m[1], true); }
+}
+const curves = {};
+const has = k => k in S.cur;
+const hex4 = n => n.toString(16).toUpperCase().padStart(4, '0');
+const changedKeys = () => Object.keys(S.cur).filter(k => S.cur[k] !== S.base[k]);
+function markDirty() {
+  const n = changedKeys().length;
+  const e = $('#dirty'); if (e) e.textContent = n ? n + ' unsaved change' + (n > 1 ? 's' : '') : '';
+  for (const w of document.querySelectorAll('#bWrite')) w.disabled = !n || !connected() || S.ctx.kind === 'file' || S.ctx.kind === 'none';
+}
+
+/* ─── device I/O ───────────────────────────────────────────────────────── */
+async function readLive() {
+  const r = await link.cmd('GET', 15000);
+  if (!r.ok) { toast('Read failed: ' + r.msg); return; }
+  const { d } = parseLines(r.lines);
+  S.cur = { ...d }; S.base = { ...d };
+  S.ctx = { kind: 'live' };
+}
+async function refreshProfiles() {
+  const r = await link.cmd('PLIST');
+  if (!r.ok) { toast('Profile list failed: ' + r.msg); return; }
+  S.profiles = []; S.active = null;
+  for (const l of r.lines) {
+    const m = l.match(/^P ([0-9A-F]{4}) ([0-9A-F]{4}) (.*)$/);
+    if (m) S.profiles.push({ vid: parseInt(m[1], 16), pid: parseInt(m[2], 16), name: m[3] });
+    const a = l.match(/^A ([0-9A-F]{4}) ([0-9A-F]{4})$/);
+    if (a) S.active = { vid: parseInt(a[1], 16), pid: parseInt(a[2], 16) };
+  }
+}
+const isActive = p => S.active && S.active.vid === p.vid && S.active.pid === p.pid;
+async function fetchProfile(p) {
+  const r = await link.cmd(`PGET ${hex4(p.vid)} ${hex4(p.pid)}`, 10000);
+  if (!r.ok) throw new Error(r.msg);
+  return parseLines(r.lines);
+}
+// Kezdőképernyő-elrendezés (a panel home-fájljai). id: 'DEF' (alapelrendezés) vagy 'VVVV PPPP' (a profil saját).
+// getHome: hex szöveg; null = a profilnak nincs sajátja (az alapot használja); undefined = a firmware ezt még nem tudja.
+const homeId = (vid, pid) => `${hex4(vid)} ${hex4(pid)}`;
+async function getHome(id) {
+  const r = await link.cmd(`HGET ${id}`, 8000, true);
+  if (!r.ok) return undefined;
+  const hx = r.lines.filter(l => l.startsWith('h=')).map(l => l.slice(2)).join('');
+  return hx || null;
+}
+async function putHome(id, hx) {
+  if (hx === undefined) return;
+  if (hx === null) { if (id !== 'DEF') { const r = await link.cmd(`HDEL ${id}`, 6000, true); if (!r.ok) throw new Error('home screen: ' + r.msg); } return; }
+  let r = await link.cmd(`HBEGIN ${id}`, 6000, true); if (!r.ok) throw new Error('home screen: ' + r.msg);
+  for (let i = 0; i < hx.length; i += 128) { r = await link.cmd(`HDATA ${hx.slice(i, i + 128)}`, 6000, true); if (!r.ok) throw new Error('home screen: ' + r.msg); }
+  r = await link.cmd('HEND', 10000, true); if (!r.ok) throw new Error('home screen: ' + r.msg);
+}
+async function editProfile(p) {
+  try {
+    const { d, name } = await fetchProfile(p);
+    // keep the global part from the device, replace the profile part
+    const g = Object.fromEntries(Object.entries(S.cur).filter(([k]) => !isProfileKey(k)));
+    S.cur = { ...g, ...d }; S.base = { ...S.cur };
+    S.ctx = { kind: 'profile', vid: p.vid, pid: p.pid, name: name || p.name };
+    S.tab = 'channels'; renderAll();
+  } catch (e) { toast('Could not read profile: ' + e.message); }
+}
+async function editLive() { await withBusy('Reading…', async () => { await readLive(); renderAll(); }); }
+
+async function sendProfile(vid, pid, name, dict, overwriteOk = true) {
+  let r = await link.cmd(`PBEGIN ${hex4(vid)} ${hex4(pid)} ${name}`);
+  if (!r.ok) throw new Error(r.msg);
+  for (const [k, v] of Object.entries(dict)) {
+    if (!isProfileKey(k)) continue;
+    r = await link.cmd(`PSET ${k}=${v}`, 4000, true);
+    if (!r.ok) throw new Error(`${k}: ${r.msg}`);
+  }
+  r = await link.cmd('PEND', 10000);
+  if (!r.ok) throw new Error(r.msg);
+}
+function freeSlot() {
+  const used = new Set(S.profiles.filter(p => p.vid === SLOT_VID).map(p => p.pid));
+  for (let i = 0; i < MAX_PROFILES; i++) if (!used.has(i)) return i;
+  return -1;
+}
+
+async function writeChanges() {
+  const keys = changedKeys();
+  if (!keys.length) return;
+  await withBusy('Writing…', async () => {
+    const gk = keys.filter(k => GLOBAL_KEYS.test(k));
+    const pk = keys.filter(isProfileKey);
+    for (const k of gk) { const r = await link.cmd(`SET ${k}=${S.cur[k]}`, 4000, true); if (!r.ok) throw new Error(`${k}: ${r.msg}`); }
+    if (S.ctx.kind === 'live') {
+      for (const k of pk) { const r = await link.cmd(`SET ${k}=${S.cur[k]}`, 4000, true); if (!r.ok) throw new Error(`${k}: ${r.msg}`); }
+    } else if (S.ctx.kind === 'profile' && pk.length) {
+      await sendProfile(S.ctx.vid, S.ctx.pid, S.ctx.name, S.cur);
+    }
+    if (gk.length || S.ctx.kind === 'live') { const r = await link.cmd('APPLY', 10000); if (!r.ok) throw new Error(r.msg); }
+    if (S.ctx.kind === 'live' && pk.length && $('#chkActive') && $('#chkActive').checked && S.active) {
+      const r = await link.cmd('PSAVE'); if (!r.ok) throw new Error(r.msg);
+    }
+    if (gk.some(k => RESTART_KEYS.has(k))) S.restartNeeded = true;
+    await refreshProfiles();
+    S.base = { ...S.cur };
+    toast('Written to the device');
+  });
+}
+
+async function withBusy(msg, fn) {
+  document.body.style.cursor = 'progress';
+  try { await fn(); } catch (e) { toast('Error: ' + e.message); log('er', e.message); }
+  finally { document.body.style.cursor = ''; renderAll(); }
+}
+
+/* ─── dialogs ──────────────────────────────────────────────────────────── */
+const dlg = $('#dlg');
+function dialog(title, body, buttons) {
+  dlg.replaceChildren(h('h3', null, title), body,
+    h('div', { class: 'dlgbtns' }, buttons.map(b => h('button', { class: 'btn ' + (b.cls || ''), onclick: async () => { if (!b.fn || (await b.fn()) !== false) dlg.close(); } }, b.label))));
+  dlg.showModal();
+}
+function askName(title, initial, okLabel, fn, extra) {
+  const inp = h('input', { type: 'text', maxlength: NAME_LEN, value: initial });
+  dialog(title, h('div', null, h('label', { class: 'f' }, h('span', null, `Name (up to ${NAME_LEN} characters)`), inp), extra || null),
+    [{ label: 'Cancel' }, { label: okLabel, cls: 'pri', fn: () => { const n = inp.value.trim().replace(/=/g, ''); if (!n) return false; withBusy('…', () => fn(n)); } }]);
+  inp.focus(); inp.select();
+}
+
+/* ─── profile actions ──────────────────────────────────────────────────── */
+async function loadOnDevice(p) {
+  await withBusy('', async () => {
+    const r = await link.cmd(`PLOAD ${hex4(p.vid)} ${hex4(p.pid)}`); if (!r.ok) throw new Error(r.msg);
+    await readLive(); await refreshProfiles(); toast(`"${p.name}" is now running on the device`);
+  });
+}
+function renameProfile(p) {
+  askName('Rename profile', p.name, 'Rename', async n => {
+    const r = await link.cmd(`PREN ${hex4(p.vid)} ${hex4(p.pid)} ${n}`); if (!r.ok) throw new Error(r.msg);
+    if (S.ctx.kind === 'profile' && S.ctx.vid === p.vid && S.ctx.pid === p.pid) S.ctx.name = n;
+    await refreshProfiles();
+  });
+}
+function deleteProfile(p) {
+  dialog('Delete profile?', h('p', null, `"${p.name}" will be removed from the device. A backup file is the only way to get it back.`),
+    [{ label: 'Cancel' }, { label: 'Delete', cls: 'bad', fn: () => { withBusy('', async () => {
+      const r = await link.cmd(`PDEL ${hex4(p.vid)} ${hex4(p.pid)}`); if (!r.ok) throw new Error(r.msg);
+      if (S.ctx.kind === 'profile' && S.ctx.vid === p.vid && S.ctx.pid === p.pid) { await readLive(); }
+      await refreshProfiles();
+    }); } }]);
+}
+async function createProfile(name, source) {
+  const slot = freeSlot();
+  if (slot < 0 || S.profiles.length >= MAX_PROFILES) throw new Error('The profile store is full (16 profiles).');
+  let dict = {};
+  if (source === 'blank') dict = {};
+  else if (source === 'editor') dict = S.cur;
+  else { const p = S.profiles[+source]; dict = (await fetchProfile(p)).d; }
+  await sendProfile(SLOT_VID, slot, name, dict);
+  await refreshProfiles();
+  toast(`Created "${name}"`);
+}
+function newProfileDialog(preset) {
+  if (S.profiles.length >= MAX_PROFILES) { toast('The profile store is full (16 profiles).'); return; }
+  const src = h('select', null,
+    h('option', { value: 'blank' }, 'Blank (device defaults)'),
+    has('ch.0') ? h('option', { value: 'editor' }, 'Copy of what is in the editor now') : null,
+    S.profiles.map((p, i) => h('option', { value: i }, 'Copy of ' + p.name)));
+  if (preset) src.value = preset;
+  askName('New profile', '', 'Create', n => createProfile(n, src.value), h('label', { class: 'f', style: 'margin-top:10px' }, h('span', null, 'Start from'), src));
+}
+function downloadJSON(obj, filename) {
+  const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' })), download: filename });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+async function backupAll() {
+  await withBusy('', async () => {
+    await refreshProfiles();
+    const live = await link.cmd('GET', 15000); if (!live.ok) throw new Error(live.msg);
+    const { d } = parseLines(live.lines);
+    const out = { format: 'AnyTxCompanion', version: 1, saved: new Date().toISOString(),
+      global: Object.fromEntries(Object.entries(d).filter(([k]) => GLOBAL_KEYS.test(k))), live: Object.fromEntries(Object.entries(d).filter(([k]) => isProfileKey(k))),
+      active: S.active, profiles: [] };
+    const hd = await getHome('DEF'); if (hd !== undefined) out.home = hd;
+    // a panel saját beállításai (fényerő, téma, akku…): csak Wi-Fi-n, a panel válaszol; soros adapteren nincs
+    const u = await link.cmd('UGET', 6000, true);
+    if (u.ok) out.panel = Object.fromEntries(u.lines.filter(l => l.startsWith('u.') && l.includes('=')).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+    for (const p of S.profiles) {
+      const { d: pd } = await fetchProfile(p); const e = { vid: p.vid, pid: p.pid, name: p.name, data: pd };
+      const hm = await getHome(homeId(p.vid, p.pid)); if (hm !== undefined) e.home = hm;     // null: az alapelrendezést használja
+      out.profiles.push(e);
+    }
+    downloadJSON(out, `AnyTx-backup-${stamp()}.json`);
+    toast(`Backed up ${out.profiles.length} profile(s) and the settings${out.panel ? ', with the panel settings' : ''}`);
+  });
+}
+async function downloadProfile(p) {
+  await withBusy('', async () => {
+    const { d, name } = await fetchProfile(p);
+    const e = { vid: p.vid, pid: p.pid, name: name || p.name, data: d };
+    const hm = await getHome(homeId(p.vid, p.pid)); if (hm !== undefined) e.home = hm;
+    downloadJSON({ format: 'AnyTxCompanion', version: 1, saved: new Date().toISOString(), profiles: [e] },
+      `AnyTx-${(name || p.name).replace(/[^\w-]+/g, '_')}.json`);
+  });
+}
+function pickFile() {
+  const f = $('#file'); f.value = '';
+  f.onchange = async () => {
+    const file = f.files[0]; if (!file) return;
+    try {
+      const j = JSON.parse(await file.text());
+      if ((j.format !== 'AnyTxCompanion' && j.format !== 'TinyTxCompanion') || !Array.isArray(j.profiles) && !j.global) throw new Error('not an AnyTxCompanion file');
+      restoreDialog(j, file.name);
+    } catch (e) { toast('Could not open file: ' + e.message); }
+  };
+  f.click();
+}
+function restoreDialog(j, fname) {
+  const rows = (j.profiles || []).map((p, i) => {
+    const cb = h('input', { type: 'checkbox', checked: true });
+    return { p, cb, row: h('tr', null, h('td', null, cb), h('td', null, p.name), h('td', { class: 'mono' }, hex4(p.vid) + ':' + hex4(p.pid)),
+      h('td', { class: 'act' }, h('button', { class: 'btn sm', onclick: () => { S.cur = { ...(S.cur), ...p.data }; for (const k of Object.keys(S.cur)) if (isProfileKey(k) && !(k in p.data)) delete S.cur[k]; S.base = { ...S.cur };
+          S.ctx = { kind: 'file', name: p.name }; S.tab = 'channels'; dlg.close(); renderAll(); } }, 'Open in editor'))) };
+  });
+  const gcb = h('input', { type: 'checkbox', checked: !!j.global, disabled: !j.global });
+  const ow = h('input', { type: 'checkbox', checked: true });
+  const hasPanel = j.panel && typeof j.panel === 'object' && Object.keys(j.panel).length > 0;
+  const pcb = h('input', { type: 'checkbox', checked: !!hasPanel, disabled: !hasPanel });
+  const body = h('div', null,
+    h('p', { class: 'note' }, `${fname} · saved ${j.saved ? new Date(j.saved).toLocaleString() : '?'}`),
+    rows.length ? h('table', null, h('tr', null, h('th'), h('th', null, 'Profile'), h('th', null, 'Id'), h('th')), rows.map(r => r.row)) : h('p', null, 'No profiles in this file.'),
+    h('label', { class: 'f row', style: 'margin-top:10px' }, gcb, h('span', null, 'Also restore device & link settings (mode, output, sound, safety, default home screen…)')),
+    h('label', { class: 'f row' }, pcb, h('span', null, hasPanel ? 'Also restore the panel settings (brightness, theme, battery, menu animations)' : 'Panel settings: not in this backup')),
+    h('label', { class: 'f row' }, ow, h('span', null, 'Overwrite profiles that already exist on the device')),
+    h('p', { class: 'note' }, 'Profiles keep their original slot. If a slot is taken and overwrite is off, the profile is added in a free slot instead. Each profile brings its own home screen layout (if the backup has one).'));
+  dialog('Restore from file', body, [{ label: 'Cancel' }, { label: 'Restore', cls: 'pri', fn: () => {
+    if (!connected()) { toast('Connect to the board first'); return false; }
+    withBusy('', async () => {
+      await refreshProfiles();
+      let n = 0;
+      for (const r of rows) {
+        if (!r.cb.checked) continue;
+        let { vid, pid } = r.p; const exists = S.profiles.some(q => q.vid === vid && q.pid === pid);
+        if (exists && !ow.checked) { const s = freeSlot(); if (s < 0) throw new Error('No free slot left'); vid = SLOT_VID; pid = s; }
+        await sendProfile(vid, pid, r.p.name, r.p.data);
+        if ('home' in r.p) await putHome(homeId(vid, pid), r.p.home);       // a profil kezdőképernyője (null: az alapot használja)
+        await refreshProfiles(); n++;
+      }
+      if (gcb.checked && j.global) {
+        for (const [k, v] of Object.entries(j.global)) { const x = await link.cmd(`SET ${k}=${v}`, 4000, true); if (!x.ok) throw new Error(`${k}: ${x.msg}`); if (RESTART_KEYS.has(k)) S.restartNeeded = true; }
+        const x = await link.cmd('APPLY', 10000); if (!x.ok) throw new Error(x.msg);
+        if (typeof j.home === 'string') await putHome('DEF', j.home);        // az alap kezdőképernyő
+      }
+      let themeRestart = false, panelDone = false;
+      if (pcb.checked && hasPanel) {
+        const cur = await link.cmd('UGET', 6000, true);
+        if (!cur.ok) throw new Error('Panel settings can only be restored over Wi-Fi (connect through the panel)');
+        const curTheme = (cur.lines.find(l => l.startsWith('u.theme=')) || '').slice(8);
+        if (j.panel['u.theme'] !== undefined && String(j.panel['u.theme']) !== curTheme) themeRestart = true;   // a téma újraindítás után érvényes
+        for (const [k, v] of Object.entries(j.panel)) {
+          if (!/^u\.[a-z]+$/.test(k)) continue;
+          const x = await link.cmd(`USET ${k}=${v}`, 4000, true);
+          if (!x.ok) throw new Error(`${k}: ${x.msg}`);
+        }
+        panelDone = true;
+      }
+      await readLive(); await refreshProfiles();
+      toast(`Restored ${n} profile(s)${gcb.checked ? ' and settings' : ''}${panelDone ? ', panel settings' : ''}${themeRestart ? ' – restart the panel for the theme' : ''}`);
+    });
+  } }]);
+}
+
+/* ─── generic controls bound to S.cur ──────────────────────────────────── */
+// spec: {t:'num'|'sel'|'chk'|'rng', min,max,step, opts:[], re:true (re-render pane), fmt:(v)=>str, off, scale}
+function ctl(key, i, spec) {
+  const get = () => L(key)[i];
+  const set = v => { put(key, i, v); if (spec.re) renderPane(); };
+  if (spec.t === 'chk') return h('input', { type: 'checkbox', checked: !!get(), onchange: e => set(e.target.checked ? 1 : 0) });
+  if (spec.t === 'sel') {
+    const s = h('select', { onchange: e => set(+e.target.value) }, spec.opts.map((o, n) => h('option', { value: spec.vals ? spec.vals[n] : n }, o)));
+    s.value = String(get()); if (s.selectedIndex < 0 && spec.none != null) s.value = String(spec.none);
+    return s;
+  }
+  if (spec.t === 'rng') {
+    const v = h('div', { class: 'val' }); const show = x => v.textContent = spec.fmt ? spec.fmt(x) : x;
+    const r = h('input', { type: 'range', min: spec.min, max: spec.max, step: spec.step || 1, value: get(), oninput: e => { show(+e.target.value); set(+e.target.value); } });
+    show(get()); return h('div', null, r, v);
+  }
+  const lo = spec.min ?? -1e9, hi = spec.max ?? 1e9, stp = spec.step || 1;
+  const clamp = x => Math.max(lo, Math.min(hi, x));
+  const inp = h('input', { type: 'number', inputmode: 'numeric', min: spec.min, max: spec.max, step: stp, value: get(),
+    oninput: e => { const x = e.target.valueAsNumber; if (!isNaN(x) && x >= lo && x <= hi && !spec.re) put(key, i, x); },
+    onchange: e => { let x = +e.target.value; if (isNaN(x)) x = spec.min ?? 0; x = clamp(x); e.target.value = x; set(x); } });
+  const bump = d => { let x = clamp((+inp.value || 0) + d * stp); inp.value = x; set(x); };
+  const btn = (d, txt, label) => {            // koppintásra egy lépés, nyomva tartva ismétel
+    let t1, t2; const stop = () => { clearTimeout(t1); clearInterval(t2); };
+    return h('button', { type: 'button', class: 'stp', 'aria-label': label, tabindex: '-1',
+      onpointerdown: e => { e.preventDefault(); bump(d); stop(); t1 = setTimeout(() => { t2 = setInterval(() => bump(d), 70); }, 420); },
+      onpointerup: stop, onpointerleave: stop, onpointercancel: stop, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); bump(d); } } }, txt);
+  };
+  return h('div', { class: 'stepper' }, btn(-1, '\u2212', 'decrease'), inp, btn(1, '+', 'increase'));
+}
+const F = (label, control, cls) => h('label', { class: 'f ' + (cls || '') }, h('span', null, label), control);
+const FR = (label, control) => h('label', { class: 'f row' }, control, h('span', null, label));
+const range = n => [...Array(n).keys()];
+// ── hangsávok: az EdgeTX angol hangcsomag sávszámai és szövegei (tools/gen_edgetx_sounds.py tölti ki) ──
+/*ETX-NAMES*/const ETX_NAMES = {1:"0",2:"1",3:"2",4:"3",5:"4",6:"5",7:"6",8:"7",9:"8",10:"9",11:"10",12:"11",13:"12",14:"13",15:"14",16:"15",17:"16",18:"17",19:"18",20:"19",21:"20",22:"21",23:"22",24:"23",25:"24",26:"25",27:"26",28:"27",29:"28",30:"29",31:"30",32:"31",33:"32",34:"33",35:"34",36:"35",37:"36",38:"37",39:"38",40:"39",41:"40",42:"41",43:"42",44:"43",45:"44",46:"45",47:"46",48:"47",49:"48",50:"49",51:"50",52:"51",53:"52",54:"53",55:"54",56:"55",57:"56",58:"57",59:"58",60:"59",61:"60",62:"61",63:"62",64:"63",65:"64",66:"65",67:"66",68:"67",69:"68",70:"69",71:"70",72:"71",73:"72",74:"73",75:"74",76:"75",77:"76",78:"77",79:"78",80:"79",81:"80",82:"81",83:"82",84:"83",85:"84",86:"85",87:"86",88:"87",89:"88",90:"89",91:"90",92:"91",93:"92",94:"93",95:"94",96:"95",97:"96",98:"97",99:"98",100:"99",111:"minute",112:"minutes",113:"timer 1 elapsed",114:"Welcome to EdgeTX",115:"telemetry recovered",116:"telemetry lost",117:"throttle warning",118:"RF signal low",119:"RF signal critical",120:"maximum trim reached",121:"minimum trim reached",122:"trim center",123:"inactivity alarm",1101:"100",1102:"200",1103:"300",1104:"400",1105:"500",1106:"600",1107:"700",1108:"800",1109:"900",1110:"thousand",1111:"and",1112:"minus",1113:"point",1114:"volt",1115:"volts",1116:"amp",1117:"amps",1118:"milliamp",1119:"milliamps",1120:"knot",1121:"knots",1122:"meter per second",1123:"meters per second",1124:"foot per second",1125:"feet per second",1126:"kilometer per hour",1127:"kilometers per hour",1128:"mile per hour",1129:"miles per hour",1130:"meter",1131:"meters",1132:"foot",1133:"feet",1134:"degree celsius",1135:"degrees celsius",1136:"degree fahrenheit",1137:"degrees fahrenheit",1138:"percent",1139:"percent",1140:"milliamp-hour",1141:"milliamp-hours",1142:"watt",1143:"watts",1144:"milli-watt",1145:"milli-watts",1146:"DB",1147:"DB",1148:"RPM",1149:"RPM",1150:"G",1151:"G",1152:"degree",1153:"degrees",1154:"radian",1155:"radians",1156:"milliliter",1157:"milliliters",1158:"fluid ounce",1159:"fluid ounces",1160:"milliliter per minute",1161:"milliliters per minute",1162:"hertz",1163:"hertz",1164:"millisecond",1165:"milliseconds",1166:"microsecond",1167:"microseconds",1168:"hour",1169:"hours",1172:"second",1173:"seconds",1174:"point zero",1175:"point one",1176:"point two",1177:"point three",1178:"point four",1179:"point five",1180:"point six",1181:"point seven",1182:"point eight",1183:"point nine",1188:"timer 2 elapsed",1189:"timer 3 elapsed",1190:"transmitter battery low",1193:"switch warning",1194:"bad eeprom",1198:"radio antenna defective",1201:"Trainer connected",1202:"trainer signal lost",1203:"trainer signal recovered",1204:"sensor lost",1205:"servo overload",1206:"power overload",1207:"receiver still connected",1208:"armed",1209:"disarmed",1210:"throttle cut",1211:"throttle active",1212:"gear up",1213:"gear down",1214:"flaps up",1215:"flaps down",1216:"spoiler up",1217:"spoiler down",1218:"trainer on",1219:"trainer off",1220:"engine off",1221:"too high",1222:"too low",1223:"low battery",1224:"crow on",1225:"crow off",1226:"RF signal low",1227:"RF signal critical",1228:"LQ",1229:"RF mode",1230:"high speed mode active",1231:"thermal mode on",1232:"normal mode on",1233:"landing mode on",1234:"acro mode on",1235:"flight mode one",1236:"flight mode two",1237:"flight mode three",1238:"flight mode four",1239:"flight mode five",1240:"flight mode six",1241:"flight mode seven",1242:"flight mode eight",1243:"vario on",1244:"vario off",1245:"flight mode power",1246:"flight mode land",1247:"flight mode float",1248:"flight mode speed",1249:"flight mode fast",1250:"flight mode normal",1251:"flight mode cruise",1252:"flight mode acro",1253:"flight mode race",1254:"flight mode launch",1255:"flight mode ping",1256:"flight mode thermal",1257:"flight mode thermal left",1258:"flight mode thermal right",1259:"flight mode stabilize",1260:"flight mode horizon",1261:"flight mode angle",1262:"flight mode idle up 1",1263:"flight mode idle up 2",1264:"low rate",1265:"medium rate",1266:"high rate",1267:"take off",1268:"sport",1269:"pattern",1270:"3D",1271:"landing",1272:"idle up 1",1273:"idle up 2",1274:"normal mode",1275:"bank 0",1276:"bank 1",1277:"bank 2",1278:"bank 3",1279:"heading lock",1280:"rate mode",1281:"3D Mode",1282:"stabilize mode",1283:"on",1284:"off",1285:"buzzer active",1286:"crash-flip active",1287:"blackbox active",1288:"pre-arm active",1289:"stable mode",1290:"brakes on",1291:"brakes off",1292:"butterfly on",1293:"butterfly off",1294:"flaps one",1295:"flaps two",1296:"flaps three",1297:"flaps four",1298:"flaps five",1299:"wingsweep",1300:"wheelbrakes on",1301:"wheelbrakes off",1302:"manual mode",1303:"acro mode",1304:"angle mode",1305:"horizon mode",1306:"launch mode",1307:"air mode",1308:"pit mode",1309:"navigation cruise",1310:"navigation course hold",1311:"navigation altitude hold",1312:"navigation position hold",1313:"navigation return to home",1314:"navigation waypoint",1315:"cruise",1316:"course hold",1317:"altitude hold",1318:"position hold",1319:"return to home",1320:"waypoint",1321:"manual",1322:"auto",1323:"OSD",1324:"OSD profile",1325:"attitude hold mode",1326:"manual mode",1327:"stabilizer mode",1328:"stabilizer off",1329:"stabilizer on",1330:"wind rejection mode",1331:"turtle mode on",1332:"turtle mode off",1333:"flip",1334:"autorotation",1335:"failsafe active",1336:"failsafe off",1337:"OSD Profile 1",1338:"OSD Profile 2",1339:"OSD Profile 3",1340:"rate profile 1",1341:"rate profile 2",1342:"rate profile 3",1343:"rate profile 4",1344:"rate profile 5",1345:"rate profile 6",1346:"stick commands disabled",1347:"stick commands enabled",1348:"telemetry",1349:"telemetry logging on",1350:"telemetry logging off",1351:"VTX",1352:"VTX on",1353:"VTX off",1354:"VTX 25 milliwatts",1355:"VTX 50 milliwatts",1356:"VTX 100 milliwatts",1357:"VTX 200 milliwatts",1358:"VTX 300 milliwatts",1359:"VTX 400 milliwatts",1360:"VTX 500 milliwatts",1361:"VTX 600 milliwatts",1362:"VTX 700 milliwatts",1363:"VTX 800 milliwatts",1364:"VTX 900 milliwatts",1365:"VTX Pit Mode",1366:"VTX Race Mode",1367:"VTX 1 watt",1368:"VTX 2 watts",1369:"VTX 4 watts",1370:"critical low battery",1371:"start",1372:"stop",1373:"lights on",1374:"lights off",1375:"buzzer off",1376:"dynamic TX power",1377:"maximum TX power",1378:"throttle hold",1379:"throttle idle",1380:"throttle release",1381:"negative pitch allowed",1382:"negative pitch disallowed",1383:"autolaunch started",1384:"rescue mode active",1385:"rescue mode off",1386:"headfree mode active",1387:"headfree mode off",1388:"heading adjust",1389:"FPV angle mix active",1390:"FPV angle mix off",1391:"air mode on",1392:"air mode off",1393:"OSD on",1394:"OSD off",1395:"return to home started",1396:"return to home stopped",1397:"waypoint navigation started",1398:"waypoint navigation stopped",1399:"course hold active",1400:"course hold off",1401:"position hold active",1402:"position hold off",1403:"altitude hold active",1404:"altitude hold off",1405:"loiter",1406:"safety on",1407:"safety off",1408:"SAFE on",1409:"SAFE off",1410:"flight envelope protection active",1411:"flight envelope protection off",1412:"timer 1 reset",1413:"timer 2 reset",1414:"timer 3 reset",1415:"expo 1",1416:"expo 2",1417:"expo 3",1418:"active",1419:"deactivated",1420:"enabled",1421:"disabled",1422:"good",1423:"bad",1424:"normal",1425:"warning",1426:"danger",1427:"ready to fly",1428:"home reset",1429:"GPS",1430:"GPS on",1431:"GPS off",1432:"VTX Frequency R1",1433:"VTX Frequency R2",1434:"VTX Frequency R3",1435:"VTX Frequency R4",1436:"VTX Frequency R5",1437:"VTX Frequency R6",1438:"VTX Frequency R7",1439:"VTX Frequency R8",1440:"VTX Maximum Power",1441:"blackbox erase",1442:"acro trainer mode",1443:"Camera wifi button",1444:"Camera power button",1445:"Camera change mode",1446:"Camera start",1447:"Camera stop",1448:"Recording start",1449:"Recording stop",1450:"Start recording",1451:"Stop recording",1452:"DBM",1453:"DBM",1454:"kilometer",1455:"kilometers",1456:"Reverse Thrust",1457:"Reverse Thrust On",1458:"Reverse Thrust Off",1459:"Reverse Thrust Idle",1460:"Forward Thrust",1461:"telemetry connected",1462:"level mode",1463:"diffs locked",1464:"diffs unlocked",1465:"engine start",1466:"engine stop",1467:"engine on",1468:"Turn signals on",1469:"Turn signals off",1470:"High gear",1471:"Low gear",1472:"Dig mode",1473:"Two wheel drive",1474:"Four wheel drive",1475:"Winch in",1476:"Winch out",1477:"Front Steer",1478:"Rear Steer",1479:"Four Wheel Steer",1480:"Mirror Steer",1481:"Crab Steer",1482:"Motor armed",1483:"Power",1484:"Speed",1485:"Thermal",1486:"Front wheel drive",1487:"Rear wheel drive",1488:"All wheel drive",1489:"Throttle enabled",1490:"Throttle disabled",1491:"Winch enabled",1492:"Winch disabled",1493:"Drift mode on",1494:"Drift mode off",1495:"Gyro enabled",1496:"Gyro disabled",1497:"Launch control active",1498:"Wet mode enabled",1499:"Max gyro",1500:"Max assistance",1501:"Overheating",1502:"Motor overheating",1503:"Drift Mode Enabled",1504:"Drift Mode Disabled",1505:"Screenshot",1506:"Cell",1507:"Transmitter Battery Low",1508:"Left",1509:"Right",1510:"Shift",1511:"Stability Control On",1512:"Stability Control Off",1513:"Stability Control Enabled",1514:"Stability Control Disabled",1515:"Thermal Warning",1516:"Servo Overload",1517:"BEC Overload",1518:"Stability Control",1519:"Stability Control - Standard",1520:"Gyro",1521:"Low",1522:"Medium",1523:"High",1524:"Standard",1525:"Bash Mode",1526:"Race Mode",1527:"Chill Mode",1528:"Trainer Mode",1529:"Speed Mode",1530:"City Mode",1531:"Cruise Mode",1532:"Flaps Middle",1533:"Flaps Full",1534:"Motor On",1535:"Motor Off",1536:"Motor Idle",1537:"Autorotation",1538:"Rescue On",1539:"High Temperature",1540:"High Vibration",1541:"Glow On",1542:"Glow Off",1543:"Glow Activated",1544:"Glow Deactivated",1545:"Track Mode",1546:"Drag brake",1547:"Drag brake on",1548:"Drag brake off",1549:"Drag brake Low",1550:"Drag brake Medium",1551:"Drag brake High",1552:"Snapflap On",1553:"Snapflap Off",1554:"Snapflap Low",1555:"Snapflap High",1556:"Auto tune",1557:"Auto level trim",1558:"Servo auto trim",1559:"open",1560:"close",1561:"locked",1562:"unlocked",1563:"canopy",1564:"bind",1565:"wings extending",1566:"wings extended",1567:"wings folding",1568:"wings folded"};/*/ETX-NAMES*/
+function etxList() {
+  if (document.getElementById('etx-list')) return;
+  const dl = h('datalist', { id: 'etx-list' }, Object.entries(ETX_NAMES).map(([id, t]) => h('option', { value: `${id} — ${t}` })));
+  document.body.append(dl);
+}
+const etxByName = t => { t = t.trim().toLowerCase(); const e = Object.entries(ETX_NAMES).find(([, n]) => n.toLowerCase() === t); return e ? +e[0] : null; };
+const trackName = v => !v ? 'off' : ETX_NAMES[v] ? `“${ETX_NAMES[v]}”` : v >= 2000 ? 'your own file on the card (number from its name)' : 'not in the EdgeTX pack';
+// sávszám-mező: szám vagy név (a lista a csomag mondataiból ajánl), alatta a hang szövege
+function trackCtl(key, i) {
+  etxList();
+  const name = h('div', { class: 'note', style: 'margin-top:4px' }, trackName(L(key)[i]));
+  const inp = h('input', { type: 'text', list: 'etx-list', value: String(L(key)[i] || 0), placeholder: 'number or phrase',
+    onchange: e => {
+      const m = /^\s*(\d+)/.exec(e.target.value); let v = m ? Math.min(2999, +m[1]) : etxByName(e.target.value);
+      if (v == null) { e.target.value = String(L(key)[i] || 0); toast('No sound with that name'); return; }
+      e.target.value = String(v); put(key, i, v); name.textContent = trackName(v);
+    } });
+  return h('div', null, inp, name);
+}
+const AXES = range(NAX).map(i => 'Axis ' + (i + 1));
+const BTNS = range(32).map(i => 'Button ' + (i + 1));
+const CHS = range(NCH).map(i => 'CH' + (i + 1));
+
+/* ─── panes ────────────────────────────────────────────────────────────── */
+const PANES = {
+  profiles: { title: 'Profiles', sub: 'Everything saved on the board: load, edit, copy, back up and restore.' , fn: paneProfiles },
+  channels: { title: 'Channels', sub: 'Mixes, weights, curves, trims and failsafe for the 16 CRSF channels.', fn: paneChannels, edit: true },
+  calib:    { title: 'Calibration', sub: 'Travel of each input axis. Easiest to learn on the device; fine-tune the numbers here.', fn: paneCalib, edit: true },
+  sf:       { title: 'Functions & timers', sub: 'Special functions and timers.', fn: paneSF, edit: true },
+  model:    { title: 'Model', sub: 'Model ID and trim sounds.', fn: paneModel, edit: true },
+  sound:    { title: 'Sound', sub: 'DFPlayer voice module.', fn: paneSound },
+  link:     { title: 'Device & link', sub: 'Input mode, output, CRSF line, safety.', fn: paneLink },
+  pio:      { title: 'Panel I/O', sub: 'Buttons and pots wired straight to the panel’s JP1 pins: one pin, one button or pot.', fn: panePio },
+  live:     { title: 'Live channels', sub: 'What the board is sending right now.', fn: paneLive },
+};
+const NAV = [['profiles'], ['Edit'], ['channels', 'calib', 'sf', 'model'], ['Device'], ['sound', 'link', 'pio'], ['Monitor'], ['live']];
+
+function emptyMsg() {
+  return h('div', { class: 'empty' }, connected() ? 'Reading from the device…' : 'Connect to the board (or open a backup file) to see settings here.');
+}
+
+function paneProfiles() {
+  const root = h('div');
+  const bar = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px' },
+    h('button', { class: 'btn pri', disabled: !connected(), onclick: () => newProfileDialog() }, 'New profile'),
+    h('button', { class: 'btn', disabled: !connected(), onclick: backupAll }, 'Back up everything'),
+    h('button', { class: 'btn', onclick: pickFile }, 'Restore from file…'),
+    h('button', { class: 'btn', disabled: !connected(), onclick: async () => { await withBusy('', refreshProfiles); } }, 'Refresh'));
+  root.append(bar);
+  if (!connected()) { root.append(h('div', { class: 'hint' }, h('b', null, 'Getting connected. '),
+    'Unplug the ELRS module and put a 3.3 V USB-serial adapter on its connector: adapter RX → IO32 (CRSF TX), adapter TX → IO33 (CRSF RX), GND → GND. ',
+    'Then press Connect and choose the adapter, or press Wi-Fi to use the panel (Settings > Wireless). You can still open a backup file to look through it without a board.')); return root; }
+  const tbl = h('table', null, h('tr', null, h('th', null, 'Name'), h('th', null, 'Id'), h('th')));
+  tbl.append(h('tr', null, h('td', null, h('b', null, 'Running now'), h('div', { class: 'note' }, 'Live settings on the board, including unsaved edits made on the device')),
+    h('td', { class: 'mono' }, 'live'), h('td', { class: 'act' }, h('button', { class: 'btn sm', onclick: editLive }, 'Edit'))));
+  for (const p of S.profiles) {
+    tbl.append(h('tr', null,
+      h('td', null, p.name, isActive(p) ? h('span', { class: 'badge' }, 'ACTIVE') : null),
+      h('td', { class: 'mono' }, p.vid === SLOT_VID ? 'slot ' + (p.pid + 1) : hex4(p.vid) + ':' + hex4(p.pid)),
+      h('td', { class: 'act' },
+        h('button', { class: 'btn sm', onclick: () => loadOnDevice(p) }, 'Load'),
+        h('button', { class: 'btn sm', onclick: () => editProfile(p) }, 'Edit'),
+        h('button', { class: 'btn sm', onclick: () => newProfileDialog(String(S.profiles.indexOf(p))) }, 'Copy'),
+        h('button', { class: 'btn sm', onclick: () => renameProfile(p) }, 'Rename'),
+        h('button', { class: 'btn sm', onclick: () => downloadProfile(p) }, 'Download'),
+        h('button', { class: 'btn sm bad', onclick: () => deleteProfile(p) }, 'Delete'))));
+  }
+  root.append(h('div', { class: 'card' }, tbl),
+    h('p', { class: 'note' }, `${S.profiles.length} of ${MAX_PROFILES} profile slots used. “Load” makes the profile the one the board is running (same as Menu › Profiles › Load).`));
+  return root;
+}
+
+// Same maths as the firmware mixer (input.cpp): expo or 5-point curve, then weight, then trim.
+function responseAt(x, c, cv) {
+  let y;
+  if (c[2]) {
+    const pos = (x + 1) * 2, i = Math.min(3, Math.floor(pos)), f = pos - i;
+    y = (cv[i] + (cv[i + 1] - cv[i]) * f) / 100;
+  } else {
+    const e = c[1] / 100;
+    y = e > 0 ? x * (1 - e) + x * x * x * e : x * (1 + e) + Math.sign(x) * Math.sqrt(Math.abs(x)) * -e;
+  }
+  return Math.max(-1, Math.min(1, y * c[3] / 100 + c[4] / 100));
+}
+function drawCurve(i, r2) {
+  const svg = curves[r2 ? 'r2.' + i : i]; if (!svg) return;
+  let c = L(`ch.${i}`), cv = L(`ch.${i}.cv`);
+  if (r2) { const d = L(`ch.${i}.dr`); c = [0, d[2], d[3], d[1], c[4]]; cv = L(`ch.${i}.dcv`); }   // rate 2: expo, curve, weight; the same trim
+  const W = 200, H = 120, px = x => (x + 1) / 2 * (W - 8) + 4, py = y => H / 2 - y * (H / 2 - 6);
+  let pts = '';
+  for (let n = 0; n <= 40; n++) { const x = n / 20 - 1; pts += `${px(x).toFixed(1)},${py(responseAt(x, c, cv)).toFixed(1)} `; }
+  const dots = c[2] ? cv.map((v, n) => `<circle cx="${px(n / 2 - 1)}" cy="${py(v / 100)}" r="3" fill="var(--accent)"/>`).join('') : '';
+  svg.innerHTML = `<g stroke="currentColor" opacity=".25"><line x1="4" y1="${H / 2}" x2="${W - 4}" y2="${H / 2}"/><line x1="${W / 2}" y1="4" x2="${W / 2}" y2="${H - 4}"/>` +
+    `<line x1="${px(-1)}" y1="${py(-1)}" x2="${px(1)}" y2="${py(1)}" stroke-dasharray="3 3"/></g>` +
+    `<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2"/>${dots}`;
+}
+function curvePreview(i, r2) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'curve'); svg.setAttribute('viewBox', '0 0 200 120');
+  curves[r2 ? 'r2.' + i : i] = svg; drawCurve(i, r2); return svg;
+}
+
+function paneChannels() {
+  if (!has('ch.0')) return emptyMsg();
+  const root = h('div');
+  root.append(h('div', { class: 'tools' },
+    h('button', { class: 'btn sm', onclick: () => root.querySelectorAll('details.card').forEach(d => d.open = true) }, 'Expand all'),
+    h('button', { class: 'btn sm', onclick: () => root.querySelectorAll('details.card').forEach(d => d.open = false) }, 'Collapse all')));
+  for (let i = 0; i < NCH; i++) {
+    const c = L(`ch.${i}`);
+    const card = h('details', { class: 'card', open: i < 4 }, h('summary', { style: 'cursor:pointer;font-weight:600' }, `CH${i + 1}`,
+      h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, summarizeChannel(i))));
+    const key = `ch.${i}`;
+    card.append(h('div', { class: 'grid', style: 'margin-top:10px' },
+      F('Rests at', ctl(key, 0, { t: 'sel', opts: TARGETS })),
+      F('Output weight %', ctl(key, 3, { t: 'num', min: -125, max: 125 })),
+      F('Trim %', ctl(key, 4, { t: 'num', min: -100, max: 100 })),
+      F('Expo %', ctl(key, 1, { t: 'num', min: -100, max: 100 })),
+      FR('Use 5-point curve instead of expo', ctl(key, 2, { t: 'chk', re: true }))));
+    if (c[2]) {
+      const g = h('div', { class: 'grid', style: 'margin-top:8px' });
+      ['-100', '-50', '0', '+50', '+100'].forEach((lab, n) => g.append(F(`Output at input ${lab}%`, ctl(`${key}.cv`, n, { t: 'num', min: -100, max: 100 }))));
+      card.append(g);
+    }
+    card.append(h('div', { style: 'max-width:260px;margin-top:8px' }, h('div', { class: 'note' }, 'Response (input → output, with weight and trim)'), curvePreview(i)));
+    if (has(`${key}.dr`)) {                       // dual rate: a second weight / expo / curve, switched by a "Dual rate" special function
+      const dk = `${key}.dr`, d = L(dk);
+      card.append(h('h3', { style: 'margin-top:14px' }, 'Dual rate'),
+        FR('Dual rate on this channel (switched by a “Dual rate” special function)', ctl(dk, 0, { t: 'chk', re: true })));
+      if (d[0]) {
+        card.append(h('div', { class: 'grid', style: 'margin-top:8px' },
+          F('Rate 2 weight %', ctl(dk, 1, { t: 'num', min: -125, max: 125 })),
+          d[3] ? null : F('Rate 2 expo %', ctl(dk, 2, { t: 'num', min: -100, max: 100 })),
+          FR('Rate 2: use 5-point curve instead of expo', ctl(dk, 3, { t: 'chk', re: true }))));
+        if (d[3]) {
+          const g = h('div', { class: 'grid', style: 'margin-top:8px' });
+          ['-100', '-50', '0', '+50', '+100'].forEach((lab, n) => g.append(F(`Rate 2 output at input ${lab}%`, ctl(`${key}.dcv`, n, { t: 'num', min: -100, max: 100 }))));
+          card.append(g);
+        }
+        card.append(h('div', { style: 'max-width:260px;margin-top:8px' }, h('div', { class: 'note' }, 'Rate 2 response'), curvePreview(i, true)));
+        const used = range(NSF).some(n => { const f = L(`sf.${n}`); return f[0] === 9 && (f[6] === i || f[6] === DR_ALL); });
+        if (!used) card.append(h('div', { class: 'note', style: 'color:var(--warn,#c80)' }, 'No “Dual rate” special function switches this channel yet (Model › Special functions).'));
+      }
+    }
+    if (has(`${key}.out`)) {                      // servo: limits, subtrim, slow - applied last, after weight and trim
+      const ok = `${key}.out`;
+      card.append(h('h3', { style: 'margin-top:14px' }, 'Servo'),
+        h('div', { class: 'note' }, 'Applied last: the servo never goes past the limits, whatever the mix does. Subtrim in 0.1 %, slow in 0.1 s for the full travel (0 = instant).'),
+        h('div', { class: 'grid', style: 'margin-top:8px' },
+          F('Lower limit %', ctl(ok, 0, { t: 'num', min: -100, max: 0 })),
+          F('Upper limit %', ctl(ok, 1, { t: 'num', min: 0, max: 100 })),
+          F('Subtrim (0.1 %)', ctl(ok, 2, { t: 'num', min: -500, max: 500 })),
+          F('Slow up (0.1 s)', ctl(ok, 3, { t: 'num', min: 0, max: 100 })),
+          F('Slow down (0.1 s)', ctl(ok, 4, { t: 'num', min: 0, max: 100 }))));
+    }
+    card.append(h('h3', { style: 'margin-top:14px' }, 'Mix sources'));
+    for (let k = 0; k < NMIX; k++) {
+      const sk = `${key}.s${k}`, m = L(sk);
+      const row = h('div', { class: 'srcrow' }, h('b', null, 'Source ' + (k + 1)), F('Type', ctl(sk, 0, { t: 'sel', opts: MIX_TYPES, vals: MIX_VALS, none: 0, re: true })));
+      if (m[0]) {
+        const axisLike = m[0] === 1 || m[0] === 5 || m[0] === 6;
+        const list = { 1: [AXES, NAX, 'Axis'], 2: [BTNS, 32, 'Button'], 4: [VIRTS, NVIRT, 'Virtual button'], 5: [VAXES, NVAX, 'Virtual axis'], 6: [POTS(), NSLOT, 'Panel pot'], 7: [PINS(), NPIN, 'Panel pin'] }[m[0]];
+        if (list) row.append(F(list[2], ctl(sk, 1, { t: 'sel', opts: list[0], vals: range(list[1]) })));
+        row.append(F(axisLike ? 'Weight % (negative reverses)' : 'Weight %', ctl(sk, 2, { t: 'num', min: -100, max: 100 })));
+        if (!axisLike) row.append(F('Pushes toward', ctl(sk, 3, { t: 'sel', opts: TARGETS })), F('Mode', ctl(sk, 4, { t: 'sel', opts: ['Momentary', 'Sticky (latches)'] })));
+        else row.append(h('button', { class: 'btn sm', title: 'Flip the sign of the weight', onclick: () => { put(sk, 2, -m[2]); renderPane(); } }, 'Reverse'));
+        if ((m[0] === 6 || m[0] === 7) && pinFunc(m[1]) >= 0 && pinFunc(m[1]) !== (m[0] === 6 ? 2 : 1))
+          row.append(h('div', { class: 'note', style: 'color:var(--warn,#c80)' }, `${slotName(m[1])} is not set up as a ${m[0] === 6 ? 'pot' : 'button'} (Panel I/O).`));
+      }
+      card.append(row);
+    }
+    card.append(h('h3', { style: 'margin-top:14px' }, 'Failsafe & trim buttons'),
+      h('div', { class: 'grid' },
+        F('When the link drops', ctl(key, 5, { t: 'sel', opts: FS_MODES })),
+        F('Failsafe value %', ctl(key, 6, { t: 'num', min: -100, max: 100 })),
+        F('Trim + button', ctl(key, 7, { t: 'sel', opts: TRIM_OPTS(), vals: TRIM_VALS, none: 255 })),
+        F('Trim − button', ctl(key, 8, { t: 'sel', opts: TRIM_OPTS(), vals: TRIM_VALS, none: 255 })),
+        F('Trim step %', ctl(key, 9, { t: 'num', min: 1, max: 25 }))));
+    root.append(card);
+  }
+  return root;
+}
+// trim-gomb kódok: 0..31 gomb, 0x40.. Virt, 0x50.. panel-láb
+const TRIM_VALS = [255, ...range(32), ...range(NVIRT).map(i => 0x40 + i), ...range(NPIN).map(i => 0x50 + i)];
+const TRIM_OPTS = () => ['None', ...BTNS, ...VIRTS, ...PINS().map(p => 'Panel ' + p)];
+function summarizeChannel(i) {
+  const parts = [], rev = m => m[2] < 0 ? ' (rev)' : '';
+  for (let k = 0; k < NMIX; k++) {
+    const m = L(`ch.${i}.s${k}`);
+    if (m[0] === 1) parts.push(`Axis ${m[1] + 1}${rev(m)}`); else if (m[0] === 2) parts.push(`Btn ${m[1] + 1}`);
+    else if (m[0] === 4) parts.push(`Virt ${m[1] + 1}`); else if (m[0] === 5) parts.push(`VAxis ${m[1] + 1}${rev(m)}`);
+    else if (m[0] === 6) parts.push(`${slotName(m[1])}${m[1] < NPIN ? ' pot' : ''}${rev(m)}`); else if (m[0] === 7) parts.push(`${slotName(m[1])} btn`);
+  }
+  const d = has(`ch.${i}.dr`) ? L(`ch.${i}.dr`) : [0];
+  const o = has(`ch.${i}.out`) ? L(`ch.${i}.out`) : [-100, 100, 0, 0, 0];
+  const servo = o[0] !== -100 || o[1] !== 100 || o[2] || o[3] || o[4];
+  return (parts.length ? parts.join(' + ') : 'unassigned') + (d[0] ? '  ·  dual rate' : '') + (servo ? '  ·  servo' : '');
+}
+
+function paneCalib() {
+  if (!has('cal.0')) return emptyMsg();
+  const root = h('div');
+  for (let i = 0; i < NAX; i++) {
+    const k = `cal.${i}`;
+    root.append(h('div', { class: 'card' }, h('h3', null, 'Axis ' + (i + 1)), h('div', { class: 'grid' },
+      F('Minimum', ctl(k, 0, { t: 'num', min: -32768, max: 32767 })), F('Centre', ctl(k, 1, { t: 'num', min: -32768, max: 32767 })),
+      F('Maximum', ctl(k, 2, { t: 'num', min: -32768, max: 32767 })), F('Deadband %', ctl(k, 3, { t: 'num', min: 0, max: 25 })))));
+  }
+  root.append(h('button', { class: 'btn', onclick: () => { for (let i = 0; i < NAX; i++) S.cur[`cal.${i}`] = '-32768,0,32767,0'; markDirty(); renderPane(); } }, 'Reset all to full range'));
+  return root;
+}
+
+const pctOf = raw => Math.round(raw / 327.67), rawOf = p => Math.round(p * 327.67);
+function paneSF() {
+  if (!has('sf.0')) return emptyMsg();
+  const root = h('div');
+  root.append(h('h3', null, 'Timers'));
+  const tg = h('div', { class: 'grid' });
+  for (let i = 0; i < NTM; i++) {
+    const k = `tm.${i}`, t = L(k);
+    tg.append(h('div', { class: 'card', style: 'margin:0' }, h('h3', null, 'Timer ' + (i + 1)), h('div', { class: 'f' },
+      FR('Enabled', ctl(k, 0, { t: 'chk', re: true })),
+      t[0] ? [F('Kind', ctl(k, 1, { t: 'sel', opts: ['Countdown', 'Count up'], re: true })),
+              t[1] === 0 ? F('Start (seconds)', ctl(k, 2, { t: 'num', min: 0, max: 5999 })) : null,
+              FR('Announce each minute', ctl(k, 3, { t: 'chk' }))] : null)));
+  }
+  root.append(tg, h('h3', { style: 'margin-top:18px' }, 'Special functions'));
+  for (let i = 0; i < NSF; i++) {
+    const k = `sf.${i}`, f = L(k);
+    const card = h('div', { class: 'card' }, h('h3', null, 'Row ' + (i + 1),
+      f[0] ? h('button', { class: 'btn sm bad', onclick: () => { S.cur[k] = '0,0,0,0,1,1,0,0,0,0,330,0,30'; markDirty(); renderPane(); } }, 'Clear') : null));
+    card.append(F('Function', ctl(k, 0, { t: 'sel', opts: SF_TYPES, re: true })));
+    if (f[0]) {
+      const g = h('div', { class: 'grid', style: 'margin-top:8px' });
+      g.append(F('Trigger source', ctl(k, 1, { t: 'sel', opts: TRIG_TYPES, vals: TRIG_VALS, none: 0, re: true })));
+      if (f[1] === 4) g.append(F('Virtual button', ctl(k, 2, { t: 'sel', opts: VIRTS, vals: range(NVIRT) })));
+      if (f[1] === 7) g.append(F('Panel pin', ctl(k, 2, { t: 'sel', opts: PINS(), vals: range(NPIN) })));
+      if (f[1] === 6) g.append(F('Panel pot', ctl(k, 2, { t: 'sel', opts: POTS(), vals: range(NSLOT) })),
+        F(`Threshold (${pctOf(f[3])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(f[3]), oninput: e => { put(k, 3, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
+        F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
+      if (f[1] === 1) g.append(F('Axis', ctl(k, 2, { t: 'sel', opts: AXES, vals: range(NAX) })),
+        F(`Threshold (${pctOf(f[3])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(f[3]), oninput: e => { put(k, 3, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
+        F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
+      else if (f[1] === 2) g.append(F('Button', ctl(k, 2, { t: 'sel', opts: BTNS, vals: range(32) })));
+      else if (f[1] === 3) g.append(F('Channel', ctl(k, 2, { t: 'sel', opts: CHS, vals: range(NCH) })),
+        F(`Threshold (${pctOf(f[3])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(f[3]), oninput: e => { put(k, 3, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
+        F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
+      if (f[1]) g.append(F('Fires while the trigger is', ctl(k, 5, { t: 'sel', opts: ['Inactive', 'Active'] })));
+      const t = f[0];
+      if (t === 1) g.append(F('Override channel', ctl(k, 6, { t: 'sel', opts: CHS, vals: range(NCH) })), F('Forced value %', ctl(k, 7, { t: 'num', min: -100, max: 100 })));
+      if (t === 9) {
+        g.append(F('Switches channel', ctl(k, 6, { t: 'sel', opts: ['All channels', ...CHS], vals: [DR_ALL, ...range(NCH)] })));
+        const tgt = f[6], on = n => has(`ch.${n}.dr`) && L(`ch.${n}.dr`)[0];
+        const ok = tgt === DR_ALL ? range(NCH).some(on) : on(tgt);
+        g.append(h('div', { class: 'note', style: ok ? '' : 'color:var(--warn,#c80)' }, ok
+          ? 'While active, the channel(s) use their rate 2 (Channels › Dual rate).'
+          : 'Switch on “Dual rate” on the channel(s) first (Channels › Dual rate); channels without it are not affected.'));
+      }
+      if (t === 2) g.append(F('Sound', trackCtl(k, 8)));
+      if (t >= 3 && t <= 6 || t === 8) g.append(F('Timer', ctl(k, 9, { t: 'sel', opts: range(NTM).map(n => 'Timer ' + (n + 1)), vals: range(NTM) })));
+      if (t === 3) g.append(F('Set to (seconds)', ctl(k, 10, { t: 'num', min: 0, max: 5999 })));
+      if (t === 7) g.append(F('Volume at axis minimum', ctl(k, 11, { t: 'num', min: 0, max: 30 })), F('Volume at axis maximum', ctl(k, 12, { t: 'num', min: 0, max: 30 })));
+      card.append(g);
+    }
+    root.append(card);
+  }
+  // telemetria-riasztások (profilonként; a rádió értékeli ki)
+  if (has('ta.0')) {
+    root.append(h('h3', { style: 'margin-top:18px' }, 'Telemetry alarms'),
+      h('div', { class: 'note' }, 'Sounds when the sensor stays past the threshold for 1 s, then every 15 s. Sound 0 = alert beep.'));
+    const numS = TELEM.map((t, id) => ({ ...t, id })).filter(t => t.num);
+    for (let i = 0; i < 4; i++) {
+      const k = `ta.${i}`, a = L(k), sen = TELEM[a[0]] || TELEM[0];
+      const card = h('div', { class: 'card' }, h('h3', null, `Alarm ${i + 1}`));
+      const g = h('div', { class: 'grid' });
+      const ss = h('select', { onchange: e => { const id = +e.target.value; S.cur[k] = id ? [id, 0, tdef(id), a[3] || 0].join(',') : '0,0,0,0'; markDirty(); renderPane(); } },
+        [h('option', { value: 0 }, '(none)'), ...numS.map(t => h('option', { value: t.id }, t.name))]);
+      ss.value = String(a[0]); g.append(F('Sensor', ss));
+      if (a[0]) {
+        g.append(F('Condition', ctl(k, 1, { t: 'sel', opts: ['Falls below', 'Rises above'], vals: [0, 1] })),
+          F(`Threshold (${sen.unit || 'value'}${sen.dec ? ', ×' + (10 ** sen.dec) : ''})`, ctl(k, 2, { t: 'num', min: sen.lo, max: sen.hi })),
+          F('Sound track (0 = beep)', ctl(k, 3, { t: 'num', min: 0, max: 3000 })));
+      }
+      card.append(g); root.append(card);
+    }
+  }
+  return root;
+}
+
+function paneModel() {
+  if (!has('mid')) return emptyMsg();
+  const tso = +L('tso')[0];
+  const g = h('div', { class: 'grid' });
+  for (let i = 0; i < NCH; i++) g.append(FR(`CH${i + 1} trim sounds`, h('input', { type: 'checkbox', checked: !(tso & (1 << i)), onchange: e => {
+    const cur = +L('tso')[0]; S.cur.tso = String(e.target.checked ? cur & ~(1 << i) : cur | (1 << i)); markDirty(); } })));
+  return h('div', null,
+    h('div', { class: 'card' }, h('h3', null, 'ELRS Model ID'), F('Model ID (0 = not set)', ctl('mid', 0, { t: 'num', min: 0, max: 255 })),
+      h('p', { class: 'note' }, 'Sent to the ELRS module whenever it connects. Used for Model Match.')),
+    has('pout') ? h('div', { class: 'card' }, h('h3', null, 'Output of this profile'),
+      F('Output', ctl('pout', 0, { t: 'sel', opts: ['Device default', 'CRSF (ELRS module)', 'PPM (trainer port)', 'USB joystick (to a PC)'] })),
+      h('p', { class: 'note' }, 'Loading a profile whose output differs from the running one restarts the board with that output; a profile with the same output loads without a restart. Profiles are never loaded automatically (not even when a controller is plugged in).')) : null,
+    has('pio') ? h('div', { class: 'card' }, h('h3', null, 'Panel buttons and pots'),
+      FR('Use the buttons and pots wired to the panel’s JP1 pins in this model', ctl('pio', 0, { t: 'chk' })),
+      h('p', { class: 'note' }, 'What each pin does is set under Device › Panel I/O. Off: channels that use a panel pin stay at their resting value.')) : null,
+    h('div', { class: 'card' }, h('h3', null, 'Trim max / min / centre announcements'), g));
+}
+
+function paneSound() {
+  if (!has('snd')) return emptyMsg();
+  const root = h('div');
+  root.append(h('div', { class: 'card' }, h('h3', null, 'Voice module'),
+    h('div', { class: 'grid' }, FR('Sound enabled', ctl('snd', 0, { t: 'chk' })), F('Volume (0–30)', ctl('snd', 1, { t: 'rng', min: 0, max: 30 })))));
+  const ev = h('div', { class: 'grid' });
+  EVENTS.forEach((n, i) => ev.append(F(n, trackCtl('snd.ev', i))));
+  root.append(h('div', { class: 'card' }, h('h3', null, 'Event sounds'), ev,
+    h('p', { class: 'note' }, 'The SD card holds the EdgeTX voice pack exactly as in its zip: SOUNDS/en/SYSTEM/… and SOUNDS/en/…. Type a number or start typing a phrase (“armed”, “gear up”…). 0 = off. Spoken numbers 0–99 are 1–100; with the default “timer 1 elapsed” every timer says its own number (timer 4: “warning”); the first link says “telemetry connected”, later ones “telemetry recovered”. Own files in SOUNDS/en get a number 2000–2999 from their name.')));
+  for (let i = 0; i < NTG; i++) {
+    const k = `snd.tg.${i}`, t = L(k);
+    const g = h('div', { class: 'grid' }, F('Source', ctl(k, 0, { t: 'sel', opts: SND_TYPES, vals: SND_VALS, none: 0, re: true })));
+    if (t[0] === 4) g.append(F('Virtual button', ctl(k, 1, { t: 'sel', opts: VIRTS, vals: range(NVIRT) })));
+    if (t[0] === 7) g.append(F('Panel pin', ctl(k, 1, { t: 'sel', opts: PINS(), vals: range(NPIN) })));
+    if (t[0] === 6) g.append(F('Panel pot', ctl(k, 1, { t: 'sel', opts: POTS(), vals: range(NSLOT) })),
+      F(`Threshold (${pctOf(t[2])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(t[2]), oninput: e => { put(k, 2, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
+      F('Fires crossing', ctl(k, 3, { t: 'sel', opts: ['Downward', 'Upward'] })));
+    if (t[0] === 1) g.append(F('Axis', ctl(k, 1, { t: 'sel', opts: AXES, vals: range(NAX) })),
+      F(`Threshold (${pctOf(t[2])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(t[2]), oninput: e => { put(k, 2, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
+      F('Fires crossing', ctl(k, 3, { t: 'sel', opts: ['Downward', 'Upward'] })));
+    if (t[0] === 2) g.append(F('Button', ctl(k, 1, { t: 'sel', opts: BTNS, vals: range(32) })));
+    if (t[0]) g.append(F('Sound', trackCtl(k, 4)));
+    root.append(h('div', { class: 'card' }, h('h3', null, 'Sound trigger ' + (i + 1)), g));
+  }
+  return root;
+}
+
+function paneLink() {
+  if (!has('mode')) return emptyMsg();
+  const root = h('div');
+  if (S.restartNeeded) root.append(h('div', { class: 'warnbox' }, 'Some of the changes you wrote only take effect after a restart. ',
+    h('button', { class: 'btn sm', onclick: restartDevice }, 'Restart the board now')));
+  root.append(
+    h('div', { class: 'card' }, h('h3', null, 'Input & output (restart needed)'), h('div', { class: 'grid' },
+      F('Input mode', ctl('mode', 0, { t: 'sel', opts: DEVICE_MODES })),
+      F('Output (device default)', ctl('out', 0, { t: 'sel', opts: ['CRSF (ELRS module)', 'PPM (trainer port)', 'USB joystick (to a PC)'] })),
+      F('USB controller port', ctl('hidport', 0, { t: 'sel', opts: ['Port 1', 'Port 2'] }))),
+      h('p', { class: 'note' }, 'USB joystick: the High speed USB-C becomes a game controller on the PC (“AnyTx Joystick”, no driver needed). CH1–8 are the 8 axes, CH9–16 are buttons 1–8 (above +50%) and 9–16 (below −50%). USB controllers can’t be used as input then; use Panel I/O, the ADS1115, the Pot/Btn UART or the virtual controls. Bluetooth gamepad: use the ELRS module’s own “BLE Joystick” mode (ELRS Lua / ELRS Setup), with CRSF output. A profile can choose its own output (Model). Over the serial adapter this page needs CRSF output; over Wi-Fi it works in every mode.')),
+    h('div', { class: 'card' }, h('h3', null, 'CRSF line (restart needed)'), h('div', { class: 'grid' },
+      FR('Inverted signal', ctl('inv', 0, { t: 'chk' })), FR('Half duplex', ctl('hd', 0, { t: 'chk' })),
+      FR('Single pin (IO32 only)', ctl('single', 0, { t: 'chk' })), FR('Search polarity automatically', ctl('autopol', 0, { t: 'chk' })))),
+    h('div', { class: 'card' }, h('h3', null, 'PPM output'), h('div', { class: 'grid' },
+      F('Channels', ctl('ppm', 0, { t: 'num', min: 2, max: 16 })), F('Frame (µs)', ctl('ppm', 1, { t: 'num', min: 5000, max: 40000, step: 500 })),
+      F('Pulse (µs)', ctl('ppm', 2, { t: 'num', min: 100, max: 1000, step: 50 })), FR('Inverted pulses', ctl('ppm', 3, { t: 'chk' })))),
+    h('div', { class: 'card' }, h('h3', null, 'Safety'), h('div', { class: 'grid' },
+      FR('Throttle must be low before output starts', ctl('thr', 0, { t: 'chk' })), F('Throttle channel', ctl('thr', 1, { t: 'sel', opts: CHS, vals: range(NCH) })),
+      F('If the input is lost', ctl('loss', 0, { t: 'sel', opts: ['Keep sending failsafe values', 'Cut TX (receiver failsafe)'] })),
+      F('Grace period (ms)', ctl('loss', 1, { t: 'num', min: 0, max: 5000, step: 100 })),
+      FR('Force raw HID mode', ctl('raw', 0, { t: 'chk' })), FR('HID stall recovery', ctl('stall', 0, { t: 'chk' })))),
+    h('div', { class: 'card' }, h('h3', null, 'Inactivity alarm'), h('div', { class: 'grid' },
+      FR('Enabled', ctl('inact', 0, { t: 'chk' })), F('After (minutes)', ctl('inact', 1, { t: 'num', min: 1, max: 99 })))),
+    h('div', { class: 'card' }, h('h3', null, 'Board'), h('button', { class: 'btn', disabled: !connected(), onclick: restartDevice }, 'Restart the board')));
+  return root;
+}
+function panePio() {
+  if (!has('pin.0')) return h('div', { class: 'empty' }, connected() ? (S.ctx.kind === 'live' ? 'Reading from the device…' : 'The pins belong to the board, not to a profile: edit the running settings (Profiles › Running now › Edit).') : 'Connect to the board to set up the pins.');
+  const root = h('div'), live = [], adsLine = h('span', { class: 'mono' }, '–');
+  root.append(h('p', { class: 'note' }, 'Whether a model uses these is switched per profile under Model. In a channel pick Source type “Panel pot” or “Panel button”. Buttons switch the pin to GND (internal pull-up) or, set to “To 3V3”, to 3.3 V (internal pull-down). Pots: ends on 3.3 V and GND, wiper on the pin (IO49–52 only).'));
+  for (let i = 0; i < NSLOT; i++) {
+    if (!has(`pin.${i}`)) continue;
+    const k = `pin.${i}`, p = L(k), kind = p[7], analog = kind >= 1, ads = kind === 2, fn = p[1], rmax = ads ? 32767 : 4095;
+    if (i === NPIN) root.append(h('h3', { style: 'margin:22px 0 6px' }, 'ADS1115 (I2C)'),
+      h('p', { class: 'note' }, 'An ADS1115 module on the JP1 SDA / SCL pins: VDD to 3V3 (not 5 V), GND, ADDR to GND. Pots between 3V3 and GND, wipers on A0–A3. The address (0x48–0x4B) is found automatically. It measures one input at a time, about 1.3 ms each, so leave unused inputs off.'),
+      h('div', { class: 'card' }, h('b', null, 'Status: '), adsLine));
+    const lv = h('span', { class: 'mono' }, '–'); live[i] = { lv, fn, ads };
+    const card = h('div', { class: 'card' }, h('h3', null, slotName(i), h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, ads ? '16-bit, pot only' : analog ? 'analog or digital' : 'digital'),
+      h('span', { style: 'margin-left:auto' }, 'Live: ', lv)));
+    const fsel = ads ? { t: 'sel', opts: ['Off', 'Pot / axis'], vals: [0, 2], re: true } : { t: 'sel', opts: analog ? PIN_FUNCS : PIN_FUNCS.slice(0, 2), re: true };
+    const g = h('div', { class: 'grid' }, F('Function', ctl(k, 1, fsel)));
+    if (fn === 1) g.append(F('Button switches to', ctl(k, 2, { t: 'sel', opts: ['GND (pull-up)', '3V3 (pull-down)'] })));
+    if (fn === 2) {
+      g.append(F('Direction', ctl(k, 2, { t: 'sel', opts: ['Normal', 'Reversed'] })),
+        F(`Minimum (0–${rmax})`, ctl(k, 3, { t: 'num', min: 0, max: rmax })), F('Centre', ctl(k, 4, { t: 'num', min: 0, max: rmax })),
+        F('Maximum', ctl(k, 5, { t: 'num', min: 0, max: rmax })), F('Deadband %', ctl(k, 6, { t: 'num', min: 0, max: 25 })));
+      const cap = (idx, label) => h('button', { class: 'btn sm', disabled: !connected(), onclick: () => {
+        const v = S.pioRaw && S.pioRaw[i]; if (v == null) { toast('No live value yet'); return; } put(k, idx, v); renderPane(); } }, label);
+      card.append(g, h('div', { class: 'tools', style: 'margin-top:8px' }, h('span', { class: 'note' }, 'Take the live value as: '),
+        cap(3, 'Minimum'), cap(4, 'Centre'), cap(5, 'Maximum'),
+        h('button', { class: 'btn sm', onclick: () => { const d = ads ? [200, 13200, 26200] : [100, 2048, 3995]; put(k, 3, d[0]); put(k, 4, d[1]); put(k, 5, d[2]); renderPane(); } }, 'Reset')));
+      const c = L(k); if (!(c[3] < c[4] && c[4] < c[5])) card.append(h('div', { class: 'note', style: 'color:var(--warn,#c80)' }, 'Minimum < centre < maximum is needed, otherwise the board resets the calibration.'));
+    } else card.append(g);
+    root.append(card);
+  }
+  S.livePanel = (raw, btn, ads) => { S.pioRaw = raw;
+    adsLine.textContent = ads >= 0x48 ? `found at 0x${ads.toString(16).toUpperCase()}` : ads === 1 ? 'NOT FOUND – check SDA, SCL, 3V3, GND' : 'not used (no input set to Pot)';
+    adsLine.style.color = ads >= 0x48 ? '' : ads === 1 ? 'var(--warn,#c80)' : '';
+    raw.forEach((v, i) => { const e = live[i]; if (!e) return;
+      e.lv.textContent = e.fn === 1 ? ((btn >> i) & 1 ? 'PRESSED' : 'released') : e.fn === 2 ? (e.ads && ads < 0x48 ? 'no ADS1115' : String(v)) : '–'; }); };
+  if (connected()) link.cmd('LIVE 1', 3000, true);
+  return root;
+}
+function restartDevice() {
+  dialog('Restart the board?', h('p', null, 'Settings are saved first. The session ends; connect again afterwards.'),
+    [{ label: 'Cancel' }, { label: 'Restart', cls: 'pri', fn: async () => { await link.cmd('REBOOT', 3000); S.restartNeeded = false; await sleep(300); await link.close(false); } }]);
+}
+
+function paneLive() {
+  const root = h('div');
+  if (!connected()) return h('div', { class: 'empty' }, 'Connect to the board to watch the channels.');
+  const bars = h('div', { class: 'bars' }), els = [];
+  for (let i = 0; i < NCH; i++) {
+    const fill = h('div', { class: 'fill' }), val = h('div', { class: 'val' }, '–');
+    els.push({ fill, val }); bars.append(h('div', { class: 'bar' }, h('b', null, 'CH' + (i + 1)), h('div', { class: 'track' }, fill), val));
+  }
+  S.live = arr => arr.forEach((v, i) => {
+    const e = els[i]; if (!e) return;
+    const p = Math.max(-100, Math.min(100, (v - 991.5) / 8.195)), us = Math.round((v - 992) * 5 / 8 + 1500);
+    e.fill.style.left = (p < 0 ? 50 + p / 2 : 50) + '%'; e.fill.style.width = Math.abs(p) / 2 + '%';
+    e.val.textContent = `${p.toFixed(0)}%  ${us}µs`;
+  });
+  link.cmd('LIVE 1', 3000, true);
+  root.append(h('div', { class: 'card' }, bars), h('p', { class: 'note' }, 'Channel output after mixing, before the link-loss logic. The board streams this only while this tab is open.'));
+  return root;
+}
+
+/* ─── shell ────────────────────────────────────────────────────────────── */
+function renderNav() {
+  const nav = $('#nav'); nav.replaceChildren();
+  for (const grp of NAV) for (const id of grp) {
+    if (PANES[id]) nav.append(h('button', { class: S.tab === id ? 'on' : '', onclick: () => setTab(id) }, PANES[id].title));
+    else nav.append(h('div', { class: 'grp' }, id));
+  }
+}
+function setTab(t) {
+  if ((S.tab === 'live' || S.tab === 'pio') && t !== S.tab && connected()) { S.live = null; S.livePanel = null; link.cmd('LIVE 0', 3000, true); }
+  S.tab = t; renderAll();
+}
+function ctxBar() {
+  const c = S.ctx;
+  let label = 'No settings loaded yet', cls = '';
+  if (c.kind === 'live') label = 'Editing: live settings running on the board';
+  if (c.kind === 'profile') label = `Editing profile: ${c.name}`;
+  if (c.kind === 'file') label = `Editing a copy from a backup file: ${c.name} (not on the board)`;
+  const bar = h('div', { class: 'ctxbar' }, h('span', { class: 't' }, label), h('span', { class: 'dirty', id: 'dirty' }), h('span', { class: 'spacer' }));
+  if (c.kind === 'live' && S.active) bar.append(h('label', { class: 'f row', title: 'Also write the live values into the active profile' }, h('input', { type: 'checkbox', id: 'chkActive', checked: true }), h('span', null, 'Also save into the active profile')));
+  if (c.kind !== 'none') bar.append(h('button', { class: 'btn', disabled: !connected(), onclick: () => newProfileDialog('editor') }, 'Save as new profile…'));
+  bar.append(h('button', { class: 'btn pri', id: 'bWrite', onclick: writeChanges }, 'Write to board'));
+  return bar;
+}
+function renderPane() {
+  const p = PANES[S.tab], main = $('#main'), y = scrollY;
+  if (S.tab !== 'live') S.live = null;
+  if (S.tab !== 'pio') S.livePanel = null;
+  main.replaceChildren(h('h2', null, p.title), h('p', { class: 'sub' }, p.sub));
+  if (p.edit || ['sound', 'link', 'pio'].includes(S.tab)) main.append(ctxBar());
+  main.append(p.fn());
+  markDirty(); scrollTo(0, y);
+}
+function renderAll() {
+  const st = $('#status'), on = connected();
+  st.className = 'pill ' + (on ? 'on' : '');
+  st.lastChild.textContent = on ? 'Connected' : 'Not connected';
+  $('#bConnect').textContent = on ? 'Disconnect' : 'Connect';
+  $('#bWifi').hidden = on;
+  renderNav(); renderPane();
+}
+
+$('#bLog').onclick = () => logEl.classList.toggle('open');
+$('#bConnect').onclick = async () => {
+  if (connected()) { await link.close(); S.ctx = { kind: 'none' }; S.cur = {}; S.base = {}; renderAll(); return; }
+  const st = $('#status'); st.className = 'pill wait'; st.lastChild.textContent = 'Connecting…';
+  try {
+    await link.open();
+    await readLive(); await refreshProfiles();
+    toast('Connected');
+  } catch (e) {
+    log('er', e.message); toast(e.message.length > 120 ? 'Could not connect – see the log' : e.message);
+    if (!connected()) { try { await link.close(false); } catch {} }
+    logEl.classList.add('open'); log('er', e.message);
+  }
+  renderAll();
+};
+/* ─── Wi-Fi ─────────────────────────────────────────────────────────────── */
+// Ha az oldalt maga a panel szolgálja ki, a címe ismert (location.host); különben a hotspot alapcíme az előtöltött érték.
+let servedByPanel = false;
+fetch('/anytx-id', { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (t.startsWith('AnyTx panel')) { servedByPanel = true; $('#devinfo').textContent = 'Served by the panel'; } }).catch(() => {});
+const store = { get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} }, del(k) { try { localStorage.removeItem(k); } catch {} } };
+// Jelszómező + "szem" gomb (megmutatja / elrejti a beírt szöveget)
+const EYE_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_SHUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17.4 17.4 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
+function pwField(input) {
+  const eye = h('button', { type: 'button', class: 'eye', title: 'Show', 'aria-label': 'Show the text', 'aria-pressed': 'false' });
+  eye.innerHTML = EYE_OPEN;
+  eye.addEventListener('click', e => {
+    e.preventDefault(); e.stopPropagation();
+    const show = input.type === 'password'; input.type = show ? 'text' : 'password';
+    eye.innerHTML = show ? EYE_SHUT : EYE_OPEN; eye.title = show ? 'Hide' : 'Show';
+    eye.setAttribute('aria-label', show ? 'Hide the text' : 'Show the text'); eye.setAttribute('aria-pressed', String(show));
+    input.focus();
+  });
+  return h('div', { class: 'pw' }, input, eye);
+}
+function wifiDialog() {
+  if (connected()) return;
+  const host = h('input', { type: 'text', value: servedByPanel ? location.host : (store.get('anytx.host') || '192.168.4.1'), autocapitalize: 'off', spellcheck: 'false' });
+  const key = h('input', { type: 'password', value: store.get('anytx.key'), autocapitalize: 'characters', spellcheck: 'false', maxlength: 24 });
+  const rem = h('input', { type: 'checkbox' }); rem.checked = !!store.get('anytx.key');
+  dialog('Connect over Wi-Fi',
+    h('div', null,
+      h('p', { class: 'note' }, 'On the panel open Settings > Wireless, switch Wi-Fi on and join the network it shows (or use your own network). Enter the address and the access key shown there.'),
+      h('label', { class: 'f' }, h('span', null, 'Address'), host),
+      h('div', { class: 'f' }, h('span', null, 'Access key'), pwField(key)),
+      h('label', { class: 'f' }, h('span', null, 'Remember the key on this device'), rem)),
+    [{ label: 'Cancel' }, { label: 'Connect', cls: 'pri', fn: () => {
+      const hv = host.value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''), kv = key.value.trim();
+      if (!hv || !kv) return false;
+      store.set('anytx.host', hv); if (rem.checked) store.set('anytx.key', kv); else store.del('anytx.key');
+      connectWifi(hv, kv); } }]);
+  key.focus();
+}
+async function connectWifi(hv, kv) {
+  const st = $('#status'); st.className = 'pill wait'; st.lastChild.textContent = 'Connecting…';
+  try {
+    await link.openWs(hv, kv);
+    await readLive(); await refreshProfiles();
+    toast('Connected over Wi-Fi');
+  } catch (e) {
+    log('er', e.message); toast(e.message.length > 120 ? 'Could not connect – see the log' : e.message);
+    if (!connected()) { try { await link.close(false); } catch {} }
+    logEl.classList.add('open');
+  }
+  renderAll();
+}
+$('#bWifi').onclick = () => { if (connected()) $('#bConnect').click(); else wifiDialog(); };
+addEventListener('beforeunload', () => { if (connected()) link.send('BYE\n').catch(() => {}); });
+if ('serial' in navigator) navigator.serial.addEventListener('disconnect', () => { if (link.via === 'serial') link.dropped(); });
+else { $('#bConnect').hidden = true; $('#devinfo').textContent = 'No Web Serial here: connect over Wi-Fi'; }
+renderAll();
+</script>
+</body>
+</html>

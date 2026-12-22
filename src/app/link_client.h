@@ -1,0 +1,111 @@
+#pragma once
+// ═══════════════════════════════════════════════════════════════════════════════
+//  LinkClient: a panel oldali protokollkliens (Arduino-független).
+//
+//  - HELLO kézfogás, 1 Hz heartbeat, linkvesztés-észlelés, újraszinkronizálás
+//  - a teljes beállításkészlet betöltése csatlakozáskor (CFG_GET sorozat)
+//  - SET-ek optimista cache-frissítéssel, azonos kulcsú SET-ek összevonásával
+//    (egy csúszkahúzás nem árasztja el a vonalat), ACK-ra várva, újraküldéssel
+//  - egyszerre egy kérés van úton: egyszerű és kiszámítható
+// ═══════════════════════════════════════════════════════════════════════════════
+#include "anytx_link.h"
+#include "model.h"
+
+struct LinkTransport {
+    virtual ~LinkTransport() {}
+    virtual size_t   write(const uint8_t* d, size_t n) = 0;
+    virtual int      read() = 0;          // -1, ha nincs bájt
+    virtual uint32_t ms() = 0;
+};
+
+struct LinkEventSink {
+    virtual ~LinkEventSink() {}
+    virtual void onEvent(uint8_t ev, uint16_t arg) = 0;
+};
+
+// Az RP -> panel tunnel-bájtok (AnyTxCompanion szöveges protokoll Wi-Fi-n át) átvevője.
+struct TunnelSink {
+    virtual ~TunnelSink() {}
+    virtual void onTunnel(const uint8_t* d, uint8_t n) = 0;
+};
+
+class LinkClient {
+public:
+    LinkClient(LinkTransport& t, Model& m) : _t(t), _m(m) {}
+    void setEventSink(LinkEventSink* s) { _sink = s; }
+    void setTunnelSink(TunnelSink* s) { _tsink = s; }
+    void poll();                          // minden loop-iterációban hívandó
+
+    // Beállítások: a cache azonnal frissül, a SET sorba kerül.
+    void setGlobal(const WireGlobal& v)            { _m.global = v; bump(); put(CS_GLOBAL, 0, &v, sizeof v); }
+    void setSound(const WireSound& v)              { _m.sound  = v; bump(); put(CS_SOUND,  0, &v, sizeof v); }
+    void setProfileMeta(const WireProfileMeta& v)  { _m.prof   = v; bump(); put(CS_PROFILE,0, &v, sizeof v); }
+    void setChannel(uint8_t i, const WireChannel& v){ if (i < LINK_NUM_CHANNELS) { _m.ch[i]  = v; bump(); put(CS_CHANNEL, i, &v, sizeof v); } }
+    void setPanelPin(uint8_t i, const WirePanelPin& v) { if (i < LINK_PANEL_SLOTS) { _m.pio[i] = v; bump(); put(CS_PANELIO, i, &v, sizeof v); } }
+    void setCal(uint8_t i, const WireCal& v)       { if (i < LINK_MAX_AXES)     { _m.cal[i] = v; bump(); put(CS_CAL,     i, &v, sizeof v); } }
+    void setSF(uint8_t i, const WireSF& v)         { if (i < LINK_MAX_SF)       { _m.sf[i]  = v; bump(); put(CS_SF,      i, &v, sizeof v); } }
+    void setTAlarm(uint8_t i, const WireTAlarm& v) { if (i < TELEM_MAX_ALARMS)  { _m.talarm[i] = v; bump(); put(CS_TALARM, i, &v, sizeof v); } }
+    void setTimer(uint8_t i, const WireTimer& v)   { if (i < LINK_MAX_TIMERS)   { _m.tm[i]  = v; bump(); put(CS_TIMER,   i, &v, sizeof v); } }
+
+    void commit(bool toProfile);          // flash-be mentés (opcionálisan a profilba is)
+    void command(uint8_t cmd, int32_t arg = 0);
+    void profileCmd(const WireProfCmd& c);
+    void requestProfileList();
+    void elrsRequest(uint8_t op);
+    void elrsWrite(const WireElrsWrite& w);
+
+    // Tunnel (panel -> RP): bájtok sorba állítása, LINK_TUNNEL_MAX-os darabokban, sorrendtartóan. false = nincs hely
+    // (a hívó később újrapróbálja); a sor sosem kap részleges adatot.
+    bool     tunnelSend(const uint8_t* d, size_t n);
+    uint32_t tunnelDropped() const { return _tun_drop; }
+
+    // A kijelző virtuális gombjainak állapota (bit i = Virt i+1). Nyugta nélkül megy, a poll() küldi.
+    void     setVirtual(uint16_t mask) { _virt = mask; }
+    void     setVirtualAxis(uint8_t i, int8_t pct) { if (i < LINK_MAX_VAXIS) _vax[i] = pct < -100 ? -100 : (pct > 100 ? 100 : pct); }
+    uint16_t virtual_() const { return _virt; }
+
+    bool     busy() const { return _busy || _qn; }
+    uint32_t pending() const { return _qn + (_busy ? 1 : 0); }
+
+private:
+    enum { QMAX = 96, DMAX = 132 };   // a szinkron ~60 kérés: maradjon hely a UI-nak
+    struct Req {
+        uint8_t type = 0, len = 0, section = 0, index = 0;
+        bool    isGet = false, isSet = false;
+        uint8_t tries = 0;
+        uint8_t data[DMAX];
+    };
+
+    LinkTransport& _t;
+    Model&         _m;
+    LinkEventSink* _sink = nullptr;
+    TunnelSink*    _tsink = nullptr;
+    uint32_t       _tun_drop = 0, _hold_until = 0; bool _hold = false;
+    uint16_t       _virt = 0, _virt_sent = 0; uint32_t _virt_ms = 0;
+    int8_t         _vax[LINK_MAX_VAXIS] = {}, _vax_sent[LINK_MAX_VAXIS] = {}; bool _vax_once = false;
+    LinkParser     _parser;
+
+    Req      _q[QMAX];
+    uint8_t  _qn = 0;
+    Req      _cur;
+    bool     _busy = false;
+    uint8_t  _seq = 0, _cur_seq = 0;
+    uint32_t _sent_ms = 0, _last_ping = 0, _last_hello = 0;
+    bool     _started = false;
+    bool     _have_boot = false;
+    uint32_t _boot_id = 0;
+
+    void bump() { _m.rev++; }
+    void sendFrame(uint8_t type, uint8_t seq, const void* p, uint8_t len);
+    void enqueue(const Req& r, bool front = false);
+    void put(uint8_t section, uint8_t index, const void* data, uint8_t len);   // SET
+    void get(uint8_t section, uint8_t index);
+    void pump(uint32_t now);
+    void onFrame(const LinkFrame& f, uint32_t now);
+    void applyCfg(uint8_t section, uint8_t index, const uint8_t* d, uint8_t n);
+    const void* cacheFor(uint8_t section, uint8_t index, size_t& sz);
+    void startSync();
+    void complete();
+    void checkSynced();
+    void sendHello();
+};

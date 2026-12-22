@@ -1,0 +1,307 @@
+#include "sf.h"
+#include "fx.h"
+#include "theme.h"
+#include "widgets.h"
+#include "learn.h"
+#include "soundpick.h"
+#include "home.h"
+#include "pio.h"
+#include <stdio.h>
+#include <string.h>
+
+namespace ui {
+
+static const char* const SRC_OPTS[]  = { "Input", "Channel", "Virtual button", "Panel button" };
+static int src_idx(uint8_t t) { return t == SRC_CHANNEL ? 1 : (t == SRC_VIRT ? 2 : (t == SRC_PBTN ? 3 : 0)); }
+static const char* const BTN_OPTS[]  = { "Pressed", "Released" };
+static const char* const LVL_OPTS[]  = { "Above level", "Below level" };
+static const char* const FUNC_OPTS[] = { "Override CH", "Dual rate", "Play sound", "Set timer", "Run timer", "Start timer", "Stop timer", "Reset timer", "Volume" };
+// a lista sorrendje (az eredeti SF_PICK_ORDER); a mentett SFType-számozás nem rendezhető át
+static const uint8_t FUNC_PICK[] = { SF_OVERRIDE, SF_DUAL_RATE, SF_PLAY_SOUND, SF_TIMER_SET, SF_TIMER_RUN, SF_TIMER_START, SF_TIMER_STOP, SF_TIMER_RESET, SF_VOLUME };
+static const int NFUNC = 9;
+// Dual rate: melyik csatorna (0 = mind, 1..16 = CH1..CH16)
+static const char* const DR_CH_OPTS[LINK_NUM_CHANNELS + 1] = { "All channels", "CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8",
+                                                               "CH9", "CH10", "CH11", "CH12", "CH13", "CH14", "CH15", "CH16" };
+static int  dr_idx(uint8_t ch) { return ch >= LINK_DR_ALL ? 0 : ch + 1; }
+
+static int pick_index(uint8_t type) { for (int i = 0; i < NFUNC; i++) if (FUNC_PICK[i] == type) return i; return 0; }
+static bool fires_above(const WireSF& f) { return f.trig_rising == (f.fire_active != 0); }       // aktív = az "above" oldalon, ha rising
+static int  axis_pct(int raw) { return (raw * 100 + (raw >= 0 ? 16383 : -16383)) / 32767; }
+
+namespace {
+struct Ctx {
+    Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
+    lv_obj_t *page = nullptr, *back = nullptr, *title = nullptr, *count = nullptr;
+    // lista
+    lv_obj_t *list = nullptr, *row[LINK_MAX_SF] = {}, *rowT[LINK_MAX_SF] = {}, *rowH[LINK_MAX_SF] = {}, *addCard = nullptr, *addBtn = nullptr, *emptyCard = nullptr;
+    // szerkesztő
+    lv_obj_t *edit = nullptr, *eList = nullptr;
+    lv_obj_t *srcCard, *virtCard, *pinCard, *trigCard, *chCard, *fbCard, *flCard, *lvlCard, *fnCard, *ovChCard, *ovPctCard, *sndCard, *tiCard, *tmCard, *tsCard, *vminCard, *vmaxCard, *delCard;
+    lv_obj_t *src, *virtF, *pinF, *trigHint, *learnBtn, *clrBtn, *chF, *fb, *fl, *lvl, *fn, *ovCh, *ovPct, *snd, *ti, *tmin, *tsec, *vmin, *vmax, *delBtn;
+    lv_obj_t *drCard = nullptr, *drCh = nullptr, *drNote = nullptr;
+    int sel = -1; bool open = false; uint32_t sig = 0xFFFFFFFF;
+} c;
+
+void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
+WireSF blank() { WireSF f{}; f.fire_active = 1; f.trig_rising = 1; f.vol_max = 30; f.timer_set_s = 330; return f; }
+template <typename F> void mutate(F fn) { if (c.sel < 0) return; WireSF f = c.m->sf[c.sel]; fn(f); c.link->setSF((uint8_t)c.sel, f); }
+
+void show_list();
+void show_edit(int i);
+
+void cb_src(int i, void*) {
+    mutate([&](WireSF& f) {
+        if (src_idx(f.trig_type) == i) return;
+        f.trig_type = i == 1 ? SRC_CHANNEL : (i == 2 ? SRC_VIRT : (i == 3 ? SRC_PBTN : SRC_NONE)); f.trig_index = 0; f.trig_threshold = 0; f.trig_rising = 1; f.fire_active = 1;
+    });
+}
+void learned(bool ok, const TeachResult& r, void*) {
+    if (!ok || !c.open) return;
+    mutate([&](WireSF& f) {
+        f.trig_type = r.type; f.trig_index = r.index; f.fire_active = 1;
+        if (r.type == SRC_AXIS) {                                 // az eredeti szabálya: a kitérés irányába, a végponttól 4000 egységre
+            if (r.seen_max > -(int32_t)r.seen_min) { f.trig_rising = 1; int t = r.seen_max - 4000; f.trig_threshold = (int16_t)(t < -32000 ? -32000 : (t > 32000 ? 32000 : t)); }
+            else                                   { f.trig_rising = 0; int t = r.seen_min + 4000; f.trig_threshold = (int16_t)(t < -32000 ? -32000 : (t > 32000 ? 32000 : t)); }
+        }
+    });
+}
+void learn_click(lv_event_t*) { char t[40]; snprintf(t, sizeof t, "Learn  -  function %d trigger", c.sel + 1); learn_start(t, TEACH_ANY, learned, nullptr); }
+void cb_virt(int i, void*) { mutate([&](WireSF& f) { f.trig_index = (uint8_t)i; }); }
+void cb_pin(int i, void*)  { mutate([&](WireSF& f) { f.trig_index = (uint8_t)i; }); }
+void clr_click(lv_event_t*) { mutate([](WireSF& f) { f.trig_type = SRC_NONE; f.trig_index = 0; }); }
+void cb_ch(int32_t v, void*) { mutate([&](WireSF& f) { f.trig_index = (uint8_t)(v - 1); }); }
+void cb_fb(int i, void*) { mutate([&](WireSF& f) { f.fire_active = i == 0; }); }
+void cb_fl(int i, void*) { mutate([&](WireSF& f) { f.fire_active = 1; f.trig_rising = i == 0; }); }
+void cb_lvl(int32_t v, void*) { mutate([&](WireSF& f) { f.trig_threshold = (int16_t)(f.trig_type == SRC_CHANNEL ? v : v * 32767 / 100); }); }
+void cb_fn(int i, void*) {
+    mutate([&](WireSF& f) {
+        f.type = FUNC_PICK[i];
+        if (f.type == SF_OVERRIDE && f.override_ch >= LINK_NUM_CHANNELS) f.override_ch = 0;   // a "minden csatorna" csak a dual rate-nél él
+    });
+}
+void cb_drch(int i, void*)      { mutate([&](WireSF& f) { f.override_ch = (uint8_t)(i == 0 ? LINK_DR_ALL : i - 1); }); }
+void cb_ovch(int32_t v, void*)  { mutate([&](WireSF& f) { f.override_ch = (uint8_t)(v - 1); }); }
+void cb_ovpct(int32_t v, void*) { mutate([&](WireSF& f) { f.override_pct = (int8_t)v; }); }
+void cb_snd(uint16_t v, void*)  { mutate([&](WireSF& f) { f.sound_track = v; }); }
+void cb_ti(int32_t v, void*)    { mutate([&](WireSF& f) { f.timer_idx = (uint8_t)(v - 1); }); }
+void cb_tmin(int32_t v, void*)  { mutate([&](WireSF& f) { int x = (int)v * 60 + f.timer_set_s % 60; f.timer_set_s = (uint16_t)(x > 5999 ? 5999 : x); }); }
+void cb_tsec(int32_t v, void*)  { mutate([&](WireSF& f) { int x = (f.timer_set_s / 60) * 60 + (int)v; f.timer_set_s = (uint16_t)(x > 5999 ? 5999 : x); }); }
+void cb_vmin(int32_t v, void*)  { mutate([&](WireSF& f) { f.vol_min = (uint8_t)v; }); }
+void cb_vmax(int32_t v, void*)  { mutate([&](WireSF& f) { f.vol_max = (uint8_t)v; }); }
+
+void del_done(bool ok, void*) {
+    if (!ok || c.sel < 0) return;
+    c.link->setSF((uint8_t)c.sel, WireSF{}); toast("Function deleted", WARN); show_list();
+}
+void del_click(lv_event_t*) { dialog_confirm("Delete this function?", "The row is removed. Timers and channels it controlled go back to normal.", "Hold to delete", BAD, true, del_done, nullptr); }
+void row_click(lv_event_t* e) { show_edit((int)(intptr_t)lv_event_get_user_data(e)); }
+void add_click(lv_event_t*) {
+    for (int i = 0; i < LINK_MAX_SF; i++) if (c.m->sf[i].type == SF_NONE) {
+        WireSF f = blank(); f.type = SF_PLAY_SOUND; c.link->setSF((uint8_t)i, f); show_edit(i); return;
+    }
+    toast(LV_SYMBOL_WARNING "  All 12 function slots are used", WARN);
+}
+void back_click(lv_event_t*) {
+    if (c.sel >= 0) { show_list(); return; }
+    sf_close(); if (c.onBack) c.onBack();
+}
+
+void show_list() { c.sel = -1; vis(c.edit, false); vis(c.list, true); vis(c.count, true); set_title(c.title, "Special functions"); sf_refresh(); fx_reveal(c.list, FX_BACK); }
+void show_edit(int i) {
+    c.sel = i; vis(c.list, false); vis(c.edit, true); vis(c.count, false); lv_obj_scroll_to_y(c.eList, 0, LV_ANIM_OFF);
+    char t[24]; snprintf(t, sizeof t, "Function %d", i + 1); set_title(c.title, t); c.sig = 0xFFFFFFFF; sf_refresh(); fx_reveal(c.edit, FX_FWD);
+}
+} // namespace
+
+const char* sf_trigger_text(const WireSF& f, char* b, size_t n) {
+    bool vol = f.type == SF_VOLUME;
+    switch (f.trig_type) {
+        case SRC_BUTTON: snprintf(b, n, "Button %d %s", f.trig_index + 1, vol ? "" : (f.fire_active ? "pressed" : "released")); break;
+        case SRC_PBTN: { char v[24]; pio_src_label(f.trig_index, false, v, sizeof v); snprintf(b, n, "%s %s", v, vol ? "" : (f.fire_active ? "pressed" : "released")); break; }
+        case SRC_VIRT: { char v[24]; virt_label(f.trig_index, v, sizeof v); snprintf(b, n, "%s %s", v, vol ? "" : (f.fire_active ? "pressed" : "released")); break; }
+        case SRC_AXIS:
+            if (vol) snprintf(b, n, "Axis %d", f.trig_index + 1);
+            else     snprintf(b, n, "Axis %d %s %d%%", f.trig_index + 1, fires_above(f) ? "above" : "below", axis_pct(f.trig_threshold));
+            break;
+        case SRC_CHANNEL:
+            if (vol) snprintf(b, n, "CH%d output", f.trig_index + 1);
+            else     snprintf(b, n, "CH%d %s %d%%", f.trig_index + 1, fires_above(f) ? "above" : "below", f.trig_threshold);
+            break;
+        default: snprintf(b, n, "No trigger set"); break;
+    }
+    return b;
+}
+const char* sf_function_text(const WireSF& f, char* b, size_t n) {
+    switch (f.type) {
+        case SF_OVERRIDE:    snprintf(b, n, "Override CH%d to %+d%%", f.override_ch + 1, f.override_pct); break;
+        case SF_DUAL_RATE:   if (f.override_ch >= LINK_DR_ALL) snprintf(b, n, "Dual rate: all channels"); else snprintf(b, n, "Dual rate: CH%d", f.override_ch + 1); break;
+        case SF_PLAY_SOUND:  if (f.sound_track) { char t[48]; sound_label(f.sound_track, t, sizeof t); snprintf(b, n, "Play: %s", t); } else snprintf(b, n, "Play sound (none chosen)"); break;
+        case SF_TIMER_SET:   snprintf(b, n, "Set timer %d to %02d:%02d", f.timer_idx + 1, f.timer_set_s / 60, f.timer_set_s % 60); break;
+        case SF_TIMER_RUN:   snprintf(b, n, "Run timer %d while active", f.timer_idx + 1); break;
+        case SF_TIMER_START: snprintf(b, n, "Start timer %d", f.timer_idx + 1); break;
+        case SF_TIMER_STOP:  snprintf(b, n, "Stop timer %d", f.timer_idx + 1); break;
+        case SF_TIMER_RESET: snprintf(b, n, "Reset timer %d", f.timer_idx + 1); break;
+        case SF_VOLUME:      snprintf(b, n, "Volume %d to %d", f.vol_min, f.vol_max); break;
+        default:             snprintf(b, n, "(empty)"); break;
+    }
+    return b;
+}
+
+void sf_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
+    c.m = m; c.link = link; c.onBack = onBack;
+    c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
+    c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
+    c.title = make_title(c.page, "Special functions", F20, TEXT); lv_obj_set_pos(c.title, 128, 12);
+    c.count = make_label(c.page, "", F14, MUTED); lv_obj_set_width(c.count, 80); lv_obj_set_style_text_align(c.count, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(c.count, 384, 16);
+
+    // ── lista ──
+    c.list = make_list(c.page, 50, CONTENT_H - 50);
+    c.emptyCard = make_card(c.list, 0, 0, 464, 64, 16);
+    { lv_obj_t* l = make_label(c.emptyCard, "No functions yet. Tap \"Add function\" to create one.", F14, MUTED); lv_obj_center(l); }
+    for (int i = 0; i < LINK_MAX_SF; i++) {
+        lv_obj_t* r = make_card(c.list, 0, 0, 464, 64, 16); make_pressable(r, SEL); c.row[i] = r;
+        c.rowT[i] = make_label(r, "", F16, TEXT); lv_label_set_long_mode(c.rowT[i], LV_LABEL_LONG_DOT); lv_obj_set_size(c.rowT[i], 400, 20); lv_obj_align(c.rowT[i], LV_ALIGN_LEFT_MID, 18, -11);
+        c.rowH[i] = make_label(r, "", F14, MUTED); lv_label_set_long_mode(c.rowH[i], LV_LABEL_LONG_DOT); lv_obj_set_size(c.rowH[i], 400, 18); lv_obj_align(c.rowH[i], LV_ALIGN_LEFT_MID, 18, 12);
+        lv_obj_t* ch = make_label(r, LV_SYMBOL_RIGHT, F16, DIM); lv_obj_align(ch, LV_ALIGN_RIGHT_MID, -16, 0);
+        lv_obj_add_event_cb(r, row_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    }
+    c.addCard = make_card(c.list, 0, 0, 464, 64, 16);
+    c.addBtn = pill_button(c.addCard, LV_SYMBOL_PLUS "  Add function", 220, ACC, 44); lv_obj_center(c.addBtn);
+    lv_obj_add_event_cb(c.addBtn, add_click, LV_EVENT_CLICKED, nullptr);
+
+    // ── szerkesztő ──
+    c.edit = make_plain(c.page, 0, 50, SCR_W, CONTENT_H - 50); lv_obj_add_flag(c.edit, LV_OBJ_FLAG_HIDDEN);
+    c.eList = make_list(c.edit, 0, CONTENT_H - 50);
+    static const NumSpec sCh   = { 1, 16, 1, 0, "", "Trigger channel" };
+    static const NumSpec sLvl  = { -100, 100, 5, 0, "%", "Trigger level" };
+    static const NumSpec sOvCh = { 1, 16, 1, 0, "", "Override channel" };
+    static const NumSpec sOvP  = { -100, 100, 5, 0, "%", "Override value" };
+    static const NumSpec sTi   = { 1, 4, 1, 0, "", "Timer number" };
+    static const NumSpec sTMin = { 0, 99, 1, 0, "min", "Set minutes" };
+    static const NumSpec sTSec = { 0, 59, 1, 0, "s", "Set seconds" };
+    static const NumSpec sVMin = { 0, 30, 1, 0, "", "Volume at min" };
+    static const NumSpec sVMax = { 0, 30, 1, 0, "", "Volume at max" };
+    lv_obj_t* r;
+    r = row_card(c.eList, "Trigger source", "A controller input or a channel"); c.srcCard = r;
+    c.src = choice_field_create(r, "Trigger source", SRC_OPTS, 4, 0, cb_src, nullptr); row_right(c.src);
+    r = row_card(c.eList, "Panel pin", "System > Panel I/O"); c.pinCard = r;
+    c.pinF = choice_field_create(r, "SF panel pin", pio_opts(), LINK_PANEL_PINS, 0, cb_pin, nullptr); row_right(c.pinF);
+    r = row_card(c.eList, "Virtual button", "On the home screen"); c.virtCard = r;
+    c.virtF = choice_field_create(r, "SF virtual button", home_virt_opts(), LINK_MAX_VIRT, 0, cb_virt, nullptr); row_right(c.virtF);
+    r = row_card(c.eList, "Trigger", "", &c.trigHint); c.trigCard = r;
+    c.clrBtn = pill_button(r, LV_SYMBOL_CLOSE, 52, 0); row_right(c.clrBtn); lv_obj_add_event_cb(c.clrBtn, clr_click, LV_EVENT_CLICKED, nullptr);
+    c.learnBtn = pill_button(r, LV_SYMBOL_PLAY "  Learn", 112, ACC); lv_obj_align(c.learnBtn, LV_ALIGN_RIGHT_MID, -70, 0); lv_obj_add_event_cb(c.learnBtn, learn_click, LV_EVENT_CLICKED, nullptr);
+    r = row_card(c.eList, "Channel", "Which channel's output to watch"); c.chCard = r;
+    c.chF = num_field_create(r, sCh, 1, cb_ch, nullptr); row_right(c.chF);
+    r = row_card(c.eList, "Fires when", "Button state that triggers it"); c.fbCard = r;
+    c.fb = choice_field_create(r, "Fires when", BTN_OPTS, 2, 0, cb_fb, nullptr); row_right(c.fb);
+    r = row_card(c.eList, "Fires when ", "Side of the level that triggers it"); c.flCard = r;
+    c.fl = choice_field_create(r, "Fires when (level)", LVL_OPTS, 2, 0, cb_fl, nullptr); row_right(c.fl);
+    r = row_card(c.eList, "Level", "Threshold, percent of full travel"); c.lvlCard = r;
+    c.lvl = num_field_create(r, sLvl, 0, cb_lvl, nullptr); row_right(c.lvl);
+    r = row_card(c.eList, "Function", "What this row does"); c.fnCard = r;
+    c.fn = choice_field_create(r, "Function", FUNC_OPTS, NFUNC, 1, cb_fn, nullptr); row_right(c.fn);
+    r = row_card(c.eList, "Override channel", "Channel to force"); c.ovChCard = r;
+    c.ovCh = num_field_create(r, sOvCh, 1, cb_ovch, nullptr); row_right(c.ovCh);
+    r = row_card(c.eList, "Dual rate channel", "Uses its rate 2 while active"); c.drCard = r;
+    c.drCh = choice_field_create(r, "Dual rate channel", DR_CH_OPTS, LINK_NUM_CHANNELS + 1, 0, cb_drch, nullptr); row_right(c.drCh);
+    c.drNote = make_label(c.eList, "", F14, MUTED); lv_obj_set_width(c.drNote, 452); lv_obj_set_style_pad_left(c.drNote, 6, 0);
+    lv_label_set_long_mode(c.drNote, LV_LABEL_LONG_WRAP);
+    r = row_card(c.eList, "Override value", "Held while the condition holds"); c.ovPctCard = r;
+    c.ovPct = num_field_create(r, sOvP, 0, cb_ovpct, nullptr); row_right(c.ovPct);
+    r = row_card(c.eList, "Sound track", "Pick a file from the SD card"); c.sndCard = r;
+    c.snd = sound_field_create(r, "Sound track", 0, cb_snd, nullptr); row_right(c.snd);
+    r = row_card(c.eList, "Timer", "Which timer (1-4)"); c.tiCard = r;
+    c.ti = num_field_create(r, sTi, 1, cb_ti, nullptr); row_right(c.ti);
+    r = row_card(c.eList, "Set to (minutes)", "Timer value to assign"); c.tmCard = r;
+    c.tmin = num_field_create(r, sTMin, 5, cb_tmin, nullptr); row_right(c.tmin);
+    r = row_card(c.eList, "Set to (seconds)", nullptr); c.tsCard = r;
+    c.tsec = num_field_create(r, sTSec, 30, cb_tsec, nullptr); row_right(c.tsec);
+    r = row_card(c.eList, "Volume at minimum", "Axis at its lowest position"); c.vminCard = r;
+    c.vmin = num_field_create(r, sVMin, 0, cb_vmin, nullptr); row_right(c.vmin);
+    r = row_card(c.eList, "Volume at maximum", "Axis at its highest position"); c.vmaxCard = r;
+    c.vmax = num_field_create(r, sVMax, 30, cb_vmax, nullptr); row_right(c.vmax);
+    r = row_card(c.eList, "Delete function", "Remove this row"); c.delCard = r;
+    c.delBtn = pill_button(r, LV_SYMBOL_TRASH "  Delete", 132, BAD); row_right(c.delBtn); lv_obj_add_event_cb(c.delBtn, del_click, LV_EVENT_CLICKED, nullptr);
+}
+
+void sf_refresh() {
+    if (!c.open) return;
+    char t[64], h[64];
+    if (c.sel < 0) {
+        int n = 0;
+        for (int i = 0; i < LINK_MAX_SF; i++) {
+            const WireSF& f = c.m->sf[i]; bool used = f.type != SF_NONE; if (used) n++;
+            vis(c.row[i], used);
+            if (used) { set_text_if_changed(c.rowT[i], sf_trigger_text(f, t, sizeof t)); snprintf(h, sizeof h, LV_SYMBOL_RIGHT "  %s", sf_function_text(f, t, sizeof t)); set_text_if_changed(c.rowH[i], h); }
+        }
+        vis(c.emptyCard, n == 0); vis(c.addCard, n < LINK_MAX_SF);
+        snprintf(t, sizeof t, "%d / %d", n, LINK_MAX_SF); set_text_if_changed(c.count, t);
+        return;
+    }
+    const WireSF& f = c.m->sf[c.sel];
+    bool isCh = f.trig_type == SRC_CHANNEL, isPin = f.trig_type == SRC_PBTN, isVirt = f.trig_type == SRC_VIRT || isPin, isBtn = f.trig_type == SRC_BUTTON || isVirt, isAx = f.trig_type == SRC_AXIS, vol = f.type == SF_VOLUME;
+    uint32_t sig = (f.type) | (f.trig_type << 8) | (isCh << 12);
+    if (sig != c.sig) {                                                  // a láthatóság csak szerkezet-változáskor számolódik újra
+        c.sig = sig;
+        vis(c.trigCard, (!isCh && !isVirt) || (vol && isVirt)); vis(c.chCard, isCh); vis(c.virtCard, isVirt && !isPin); vis(c.pinCard, isPin);
+        vis(c.fbCard, isBtn && !vol); vis(c.flCard, (isAx || isCh) && !vol); vis(c.lvlCard, (isAx || isCh) && !vol);
+        vis(c.ovChCard, f.type == SF_OVERRIDE); vis(c.ovPctCard, f.type == SF_OVERRIDE);
+        vis(c.drCard, f.type == SF_DUAL_RATE); vis(c.drNote, f.type == SF_DUAL_RATE);
+        vis(c.sndCard, f.type == SF_PLAY_SOUND);
+        vis(c.tiCard, f.type == SF_TIMER_SET || f.type == SF_TIMER_RUN || f.type == SF_TIMER_START || f.type == SF_TIMER_STOP || f.type == SF_TIMER_RESET);
+        vis(c.tmCard, f.type == SF_TIMER_SET); vis(c.tsCard, f.type == SF_TIMER_SET);
+        vis(c.vminCard, vol); vis(c.vmaxCard, vol);
+    }
+    if (!choice_field_busy(c.src)) choice_field_set(c.src, src_idx(f.trig_type));
+    home_virt_opts();
+    pio_opts();
+    if (isPin && !choice_field_busy(c.pinF)) choice_field_set(c.pinF, f.trig_index < LINK_PANEL_PINS ? f.trig_index : 0);
+    if (isVirt && !isPin && !choice_field_busy(c.virtF)) choice_field_set(c.virtF, f.trig_index < LINK_MAX_VIRT ? f.trig_index : 0);
+    if (isAx) snprintf(t, sizeof t, "Axis %d", f.trig_index + 1); else if (isBtn) snprintf(t, sizeof t, "Button %d", f.trig_index + 1); else snprintf(t, sizeof t, "Not set - tap Learn");
+    if (vol && isBtn) snprintf(t, sizeof t, "%s  -  Volume needs an axis!", isVirt ? "Virtual" : "Button");
+    set_text_if_changed(c.trigHint, t);
+    lv_obj_set_style_text_color(c.trigHint, col(vol && isBtn ? BAD : MUTED), 0);
+    if (!num_field_busy(c.chF)) num_field_set(c.chF, f.trig_index + 1);
+    if (!choice_field_busy(c.fb)) choice_field_set(c.fb, f.fire_active ? 0 : 1);
+    if (!choice_field_busy(c.fl)) choice_field_set(c.fl, fires_above(f) ? 0 : 1);
+    if (!num_field_busy(c.lvl)) { int p = isCh ? f.trig_threshold : axis_pct(f.trig_threshold); num_field_set(c.lvl, p); }
+    if (!choice_field_busy(c.fn)) choice_field_set(c.fn, pick_index(f.type));
+    if (!num_field_busy(c.ovCh)) num_field_set(c.ovCh, f.override_ch + 1);
+    if (!num_field_busy(c.ovPct)) num_field_set(c.ovPct, f.override_pct);
+    if (f.type == SF_DUAL_RATE) {
+        if (!choice_field_busy(c.drCh)) choice_field_set(c.drCh, dr_idx(f.override_ch));
+        int on = 0, k = 0; char list[48] = "";                            // a célcsatornák közül melyiken van dual rate
+        for (int i = 0; i < LINK_NUM_CHANNELS; i++) {
+            if (f.override_ch < LINK_DR_ALL && i != f.override_ch) continue;
+            if (!c.m->ch[i].dr_on) continue;
+            on++; if (k < (int)sizeof list - 8) k += snprintf(list + k, sizeof list - k, "%sCH%d", k ? ", " : "", i + 1);
+        }
+        char nt[128];
+        if (on && f.override_ch >= LINK_DR_ALL) snprintf(nt, sizeof nt, "While active, these channels use their rate 2: %s.", list);
+        else if (on) snprintf(nt, sizeof nt, "While active, CH%d uses its rate 2 (weight, expo or curve).", f.override_ch + 1);
+        else snprintf(nt, sizeof nt, "Turn on Dual rate in the channel first (Channels > CH%s > Dual rate).", f.override_ch >= LINK_DR_ALL ? "" : DR_CH_OPTS[f.override_ch + 1] + 2);
+        set_text_if_changed(c.drNote, nt); lv_obj_set_style_text_color(c.drNote, col(on ? MUTED : WARN), 0);
+    }
+    if (!sound_field_busy(c.snd)) sound_field_set(c.snd, f.sound_track);
+    if (!num_field_busy(c.ti)) num_field_set(c.ti, f.timer_idx + 1);
+    if (!num_field_busy(c.tmin)) num_field_set(c.tmin, f.timer_set_s / 60);
+    if (!num_field_busy(c.tsec)) num_field_set(c.tsec, f.timer_set_s % 60);
+    if (!num_field_busy(c.vmin)) num_field_set(c.vmin, f.vol_min);
+    if (!num_field_busy(c.vmax)) num_field_set(c.vmax, f.vol_max);
+}
+
+void sf_open() { c.open = true; vis(c.page, true); show_list(); }
+void sf_close() { if (!c.open) return; c.open = false; c.sel = -1; vis(c.page, false); }
+bool sf_is_open() { return c.open; }
+
+lv_obj_t* sf_page() { return c.page; }
+lv_obj_t* sf_dbg_back() { return c.back; }
+lv_obj_t* sf_dbg_add() { return c.addBtn; }
+lv_obj_t* sf_dbg_row(int slot) { return c.row[slot]; }
+lv_obj_t* sf_dbg_learn() { return c.learnBtn; }
+lv_obj_t* sf_dbg_delete() { return c.delBtn; }
+bool      sf_dbg_in_edit() { return c.sel >= 0; }
+int       sf_dbg_selected() { return c.sel; }
+
+} // namespace ui

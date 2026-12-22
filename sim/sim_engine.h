@@ -1,0 +1,23 @@
+#pragma once
+#include <stdint.h>
+struct LinkIO;
+// A valódi AnyTx-motor hoston, szimulált ELRS-modullal és USB gamepaddal (engine_hal_sim.cpp).
+void sim_engine_begin(LinkIO* io, const char* fsdir);   // a fsdir mappát törli, majd engine_setup()
+void sim_engine_reboot(LinkIO* io);                      // újraindítás a mentett beállításokkal
+void sim_engine_step();                                 // 1 ms-onként hívandó
+void sim_pad_plug(bool on);
+void sim_pad_axis(int i, int16_t v);
+void sim_pad_buttons(uint16_t b);
+void sim_elrs_present(bool on);
+void sim_telem_enable(bool on);          // a szimulált vevő / FC telemetriát küld (akku, GPS, baro, helyzet, FC-mód)
+void sim_telem_batt(uint16_t dv);        // a szimulált akkufeszültség, 0,1 V
+void sim_pio_set(int gpio, int v);
+void sim_ads_set(int ch, int v);                         // ADS1115 A0..A3 mért értéke (0..32767)
+void sim_ads_present(bool on, uint8_t addr = 0x48);      // válaszol-e az ADS1115 a buszon
+void sim_joy_plug(bool pc);                              // USB joystick mód: a PC-be dugva / kihúzva
+bool sim_joy_started();
+const struct JoyReport& sim_joy_report();
+uint32_t sim_joy_reports();
+uint32_t sim_elrs_rc_frames();
+int  sim_reboots();
+extern uint32_t sim_ms;

@@ -1,0 +1,7 @@
+.pio/
+sim/shots/
+sim/ui_sim
+*.o
+*.d
+__pycache__/
+.vscode/

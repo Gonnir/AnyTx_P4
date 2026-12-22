@@ -1,0 +1,93 @@
+#pragma once
+// ═══════════════════════════════════════════════════════════════════════════════
+//  AnyTx motor – hardver-absztrakció
+//
+//  Az RP2040-es változatban a motor közvetlenül a pico-SDK-t hívta (gpio_set_inover, SerialPIO,
+//  watchdog_hw, add_alarm_in_us ...). Az ESP32-P4-es portban ezek mögé egy vékony réteg került:
+//    - hal_esp32.cpp     a valódi megvalósítás (ESP-IDF UART, gptimer, task watchdog, RTC-memória)
+//    - sim/engine_hal_sim.cpp  hoston futó megvalósítás a szimulátorhoz és a tesztekhez
+//  A motor logikája (keverő, CRSF, Engine, LinkServer, Companion) mindkettővel ugyanaz a kód.
+// ═══════════════════════════════════════════════════════════════════════════════
+#include <stdint.h>
+#include <stddef.h>
+#include "config.h"          // JoyReport
+
+// ── CRSF vonal az ELRS modul felé ───────────────────────────────────────────────
+// Félduplex (egy vezetékes JR modul) esetén a TX lábat csak adás idejére hajtjuk, utána nagyimpedanciás
+// bemenet lesz gyenge felhúzással/lehúzással (a nyugalmi szint a polaritástól függ).
+struct CrsfPort {
+    virtual ~CrsfPort() {}
+    // single_pin: adás és vétel ugyanazon a lábon (PIN_CRSF_TX), a PIN_CRSF_RX nincs használva.
+    virtual void   begin(uint32_t baud, bool single_pin) = 0;
+    virtual void   setInvert(bool tx_invert, bool rx_invert) = 0;
+    virtual void   driveTx(bool drive, bool idle_low) = 0;   // drive=false: elengedi a vonalat (idle_low: lehúzás)
+    virtual size_t write(const uint8_t* d, size_t n) = 0;
+    virtual void   flush() = 0;                               // megvárja, amíg az utolsó bit is kiment
+    virtual int    available() = 0;
+    virtual int    read() = 0;                                // -1, ha nincs bájt
+};
+
+// ── Kiegészítő soros bemenet (SBUS / CRSF aux / második RP2040 pot-gomb csomagja) ──
+enum class AuxFormat : uint8_t { NONE = 0, SBUS_8E2_INV, UART_8N1 };
+struct AuxPort {
+    virtual ~AuxPort() {}
+    virtual void begin(uint32_t baud, AuxFormat fmt) = 0;
+    virtual void end() = 0;
+    virtual int  available() = 0;
+    virtual int  read() = 0;
+};
+
+CrsfPort& hal_crsf_port();
+AuxPort&  hal_aux_port();
+
+// ── PPM bemenet: felfutó él megszakítás, a ppm_isr()-t hívja ──────────────────────
+void hal_ppm_in_begin(int pin, void (*isr)());
+
+// ── PPM kimenet: hardveres időzítő, a PPMOut::tick() ütemezi (ppm_out.h) ─────────
+// A callback mikroszekundumban adja vissza, mikor jöjjön a következő hívás (0 = állj).
+void hal_ppm_timer_start(uint32_t first_us, uint32_t (*cb)(void*), void* arg);
+void hal_ppm_timer_stop();
+void hal_ppm_pin_begin(int pin);
+void hal_ppm_pin_write(int pin, bool level);
+
+// ── USB joystick (OutputMode::USB_JOY): HID-eszköz a nagysebességű USB-C porton ─────────────
+bool hal_joy_begin();                                   // egyszer, induláskor (a USB host helyett)
+void hal_joy_send(const JoyReport& r);                  // a legutóbbi állapot; a küldés saját taszkban, nem blokkol
+bool hal_joy_mounted();                                 // a PC felismerte (enumerálta) és nincs felfüggesztve
+
+
+// Rövid kritikus szakasz (a PPM-megszakítás és a motor közös adataihoz; mindkét magon biztonságos).
+void hal_crit_enter();
+void hal_crit_exit();
+void hal_crit_enter_isr();
+void hal_crit_exit_isr();
+// Memóriakorlát a magok közötti seqlock-hoz (RP2040-en "dmb" volt).
+#define HAL_DMB() __sync_synchronize()
+
+// ── Panel I/O (a JP1 szabad lábai): egy láb = egy gomb vagy egy tengely ───────────────
+// func: 0 = kikapcsolva (bemenet, húzás nélkül), 1 = digitális bemenet (felhúzó; pull_down: lehúzó), 2 = analóg (ADC)
+void hal_pio_setup(int gpio, uint8_t func, bool pull_down);
+int  hal_pio_read(int gpio, uint8_t func);                // digitális: 0/1 szint, analóg: 0..4095, hiba: -1
+// ADS1115 az I2C-buszon (saját háttértaszk méri a bekapcsolt csatornákat sorban, 860 minta/s).
+void    hal_ads_config(uint8_t chmask);                   // bit i = A(i) mérése; 0 = ki
+int     hal_ads_read(uint8_t ch);                         // legutóbbi mérés 0..32767; -1 = nincs (ki / nem található)
+uint8_t hal_ads_addr();                                   // 0 = ki, 1 = nem található, 0x48..0x4B = ezen a címen
+
+// ── Egyéb ───────────────────────────────────────────────────────────────────────
+void     hal_led(uint8_t r, uint8_t g, uint8_t b);      // opcionális WS2812 (PIN_LED < 0: semmi)
+void     hal_wdt_begin(uint32_t timeout_ms);              // a motor taszkját figyeli
+void     hal_wdt_feed();
+uint32_t hal_random32();
+void     hal_reboot();                                    // azonnali újraindítás (szándékos)
+
+// Újraindítás-őr (lásd reboot_guard.h): túléli a szoftveres / watchdog-újraindítást, a tápelvételt nem.
+struct HalBootInfo { bool crashed; };                      // az előző futás összeomlással (watchdog/panic) ért véget
+HalBootInfo hal_boot_info();
+uint32_t*   hal_noinit_words();                            // 4 db 32 bites, újraindítást túlélő szó ([3] szabad)
+
+// ── Fájlrendszer: a motor beállításai és profiljai (ESP32-n LittleFS, hoston egy mappa) ──
+// Ha van SD-kártya, ott tároljuk (/sdcard/anytx), különben a belső flash LittleFS-partícióján.
+const char* hal_fs_root();                                 // pl. "/sdcard/anytx" - ehhez fűzzük a "/settings.bin"-t
+bool        hal_fs_mount();
+void        hal_fs_set_sd(bool present);                   // a motor indítása előtt hívandó (main.cpp)
+bool        hal_fs_on_sd();                                // a beállítások a kártyán vannak
