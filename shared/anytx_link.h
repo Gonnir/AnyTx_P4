@@ -23,7 +23,7 @@
 #include <stddef.h>
 #include <string.h>
 
-#define ANYTX_LINK_VERSION      11  // 11: szervó-végkitérés (WireChannel.lim_*, subtrim, slow_*), telemetria (MSG_TELEM); 10: 10: dual rate (WireChannel.dr_*, WireFast.dr_active, SF_DUAL_RATE); 9: a saját Bluetooth-kimenet kivéve (out 0..2, CMD 9 szabad); 8: Bluetooth kimenet (out 3, WireSlow.out_state, CMD_BT_FORGET); 7: 7: profilonkénti kimenet (WireProfileMeta.out_sel), WireSlow.out_mode = a futó kimenet; 6: ADS1115 (11 panel-hely, WireFast.ads_addr); 2: virtuális gombok (MSG_VIRT, SRC_VIRT, virtuális trim-gombok); 3: virtuális tengelyek (SRC_VAXIS); 4: 16 virtuális gomb; 5: panel I/O (SRC_PAXIS/PBTN, CS_PANELIO)
+#define ANYTX_LINK_VERSION      13  // 13: szabad keverősorok (CS_MIXL), SF_SAY_VALUE; 12: logikai kapcsolók (CS_LOGIC, SRC_LOGIC, WireFast.ls_state); 11: szervó-végkitérés (WireChannel.lim_*, subtrim, slow_*), telemetria (MSG_TELEM); 10: 10: dual rate (WireChannel.dr_*, WireFast.dr_active, SF_DUAL_RATE); 9: a saját Bluetooth-kimenet kivéve (out 0..2, CMD 9 szabad); 8: Bluetooth kimenet (out 3, WireSlow.out_state, CMD_BT_FORGET); 7: 7: profilonkénti kimenet (WireProfileMeta.out_sel), WireSlow.out_mode = a futó kimenet; 6: ADS1115 (11 panel-hely, WireFast.ads_addr); 2: virtuális gombok (MSG_VIRT, SRC_VIRT, virtuális trim-gombok); 3: virtuális tengelyek (SRC_VAXIS); 4: 16 virtuális gomb; 5: panel I/O (SRC_PAXIS/PBTN, CS_PANELIO)
 #define ANYTX_LINK_BAUD         921600
 #define ANYTX_LINK_SOF          0xA5
 #define ANYTX_LINK_MAX_PAYLOAD  255
@@ -99,6 +99,8 @@ enum CfgSection : uint8_t {
     CS_PROFILE = 7,   // index 0            WireProfileMeta
     CS_PANELIO = 8,   // index 0..10        WirePanelPin (0..6: a JP1 lábai, 7..10: ADS1115 A0..A3; globális)
     CS_TALARM  = 9,   // index 0..3         WireTAlarm (shared/telem.h): telemetria-riasztások, profilonként
+    CS_LOGIC   = 10,  // index 0..15        WireLogic (shared/logic.h): logikai kapcsolók, profilonként
+    CS_MIXL    = 11,  // index 0..15        WireMixLine (shared/mixes.h): szabad keverősorok, profilonként
 };
 
 enum LinkEvent : uint8_t {
@@ -130,7 +132,7 @@ enum LinkCmd : uint8_t {
 };
 
 // A mix-forrás és a Special Function trigger típusa (az RP SourceType-jával azonos számozás)
-enum LinkSrc : uint8_t { SRC_NONE = 0, SRC_AXIS = 1, SRC_BUTTON = 2, SRC_CHANNEL = 3, SRC_VIRT = 4, SRC_VAXIS = 5, SRC_PAXIS = 6, SRC_PBTN = 7 };   // SRC_PAXIS / SRC_PBTN: a panel JP1-ére kötött potméter / gomb (index = láb sorszáma)   // SRC_VAXIS: a kijelző virtuális tengelyei (VAxis1-8: csúszka / 6 állású kapcsoló)   // SRC_VIRT: a kijelző virtuális gombjai (Virt1-16)
+enum LinkSrc : uint8_t { SRC_NONE = 0, SRC_AXIS = 1, SRC_BUTTON = 2, SRC_CHANNEL = 3, SRC_VIRT = 4, SRC_VAXIS = 5, SRC_PAXIS = 6, SRC_PBTN = 7, SRC_LOGIC = 8 };   // SRC_PAXIS / SRC_PBTN: a panel JP1-ére kötött potméter / gomb (index = láb sorszáma)   // SRC_VAXIS: a kijelző virtuális tengelyei (VAxis1-8: csúszka / 6 állású kapcsoló)   // SRC_VIRT: a kijelző virtuális gombjai (Virt1-16)
 #define LINK_MAX_VIRT   16
 #define LINK_MAX_VAXIS  8
 #define LINK_TRIM_VIRT0 0x40   // trim_up/trim_dn: 0x40..0x4F = Virt1..Virt16
@@ -145,7 +147,7 @@ enum LinkTarget : uint8_t { TGT_LOW = 0, TGT_MID = 1, TGT_HIGH = 2 };
 enum LinkBtnMode : uint8_t { BTN_MOMENTARY = 0, BTN_STICKY = 1 };
 #define LINK_TRIM_BTN_NONE 0xFF
 // Special Function típusok (az RP SFType számozásával azonos; a mentett értékek miatt sosem rendezhető át)
-enum LinkSf : uint8_t { SF_NONE = 0, SF_OVERRIDE = 1, SF_PLAY_SOUND, SF_TIMER_SET, SF_TIMER_START, SF_TIMER_STOP, SF_TIMER_RESET, SF_VOLUME, SF_TIMER_RUN, SF_DUAL_RATE };
+enum LinkSf : uint8_t { SF_NONE = 0, SF_OVERRIDE = 1, SF_PLAY_SOUND, SF_TIMER_SET, SF_TIMER_START, SF_TIMER_STOP, SF_TIMER_RESET, SF_VOLUME, SF_TIMER_RUN, SF_DUAL_RATE, SF_SAY_VALUE };   // SF_SAY_VALUE: override_ch = TS_* szenzor, timer_set_s = ismétlés (s, 0 = egyszer)
 #define LINK_DR_ALL 16
 // EV_BEEP fajtái (a csipogás mintáját a kijelző oldala állítja elő; a beállítások ott szűrnek)
 enum LinkBeep : uint8_t { BEEP_TRIM = 1, BEEP_TRIM_CENTER = 2, BEEP_TRIM_LIMIT = 3, BEEP_COUNTDOWN = 4, BEEP_ALERT = 5, BEEP_TEST = 6 };   // SF_DUAL_RATE: override_ch = 0..15 one channel, 16 = every channel
@@ -163,6 +165,8 @@ enum LinkFlags : uint8_t {
 
 // ─── Vezetékformátum (packed, little-endian) ─────────────────────────────────
 #include "telem.h"
+#include "logic.h"
+#include "mixes.h"
 
 #pragma pack(push, 1)
 
@@ -183,7 +187,7 @@ struct WireAck {
     uint8_t  code;             // LinkErr
 };
 
-struct WireFast {              // 120 bájt
+struct WireFast {              // 122 bájt
     uint16_t ch[LINK_NUM_CHANNELS];     // CRSF egység 172..1811, override-ok után
     int16_t  axes[LINK_MAX_AXES];       // normalizált bemenet, -32768..32767
     uint32_t buttons;
@@ -196,6 +200,7 @@ struct WireFast {              // 120 bájt
     uint8_t  pio_on;                    // az aktív profil használja-e
     uint8_t  ads_addr;                  // ADS1115: 0 = nincs használva, 1 = nem található, 0x48..0x4B = megvan ezen a címen
     uint16_t dr_active;                 // bit i = CH i+1 éppen a második rate-jét használja (dual rate)
+    uint16_t ls_state;                  // bit i = L(i+1) logikai kapcsoló be
 };
 
 struct WireLink {
@@ -323,7 +328,7 @@ struct WireElrsWrite { uint8_t field_id, kind; int32_t value; char str[48]; };  
 
 #pragma pack(pop)
 
-static_assert(sizeof(WireFast)     == 120, "WireFast");
+static_assert(sizeof(WireFast)     == 122, "WireFast");
 static_assert(sizeof(WirePanelPin) == 9, "WirePanelPin");
 static_assert(sizeof(WireChannel)  == 45, "WireChannel");
 static_assert(sizeof(WireSF)       == 16, "WireSF");

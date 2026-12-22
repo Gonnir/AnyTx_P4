@@ -716,13 +716,32 @@ static int32_t applyCurve(int32_t v, const int8_t* pts) {
     return (int32_t)(y * 32768.0f);
 }
 
+// Keverősor-forrás: kapcsoló (gomb, virtuális gomb, panelgomb, logikai kapcsoló) és analóg érték (-32768..32767)
+static bool mixSwitch(uint8_t t, uint8_t i, const InputState& in) {
+    switch (t) {
+        case LSO_BUTTON: return i < in.num_buttons && ((in.buttons >> i) & 1u);
+        case LSO_VIRT:   return i < MAX_VIRT_BUTTONS && ((in.virt >> i) & 1u);
+        case LSO_PBTN:   return in.panel_on && i < PANEL_IO_PINS && ((in.pbtn >> i) & 1u);
+        case LSO_LOGIC:  return i < LS_MAX && ((in.logic >> i) & 1u);
+        default:         return false;
+    }
+}
+static int32_t mixAnalog(uint8_t t, uint8_t i, const InputState& in) {
+    switch (t) {
+        case LSO_AXIS:  return i < in.num_axes ? in.axes[i] : 0;
+        case LSO_VAXIS: return i < MAX_VIRT_AXES ? in.vaxes[i] : 0;
+        case LSO_PAXIS: return (in.panel_on && i < PANEL_SLOTS) ? in.pax[i] : 0;
+        default:        return 0;
+    }
+}
+
 // ─── MIXER ───────────────────────────────────────────────────────────────────
 // Order: base + mix slots -> curve or expo -> weight -> trim -> CRSF units.
 void ChannelMixer::mix(const ChannelConfig cfg[CRSF_NUM_CHANNELS],
                         const InputState&  in,
                         uint16_t           out[CRSF_NUM_CHANNELS],
                         const ChannelRate2* rate2, uint16_t rate2_mask,
-                        const ChannelOut* chout) {
+                        const ChannelOut* chout, const WireMixLine* mixl) {
     uint16_t r2act = 0;
     const uint32_t now = millis();
     uint32_t dt = _slow_have ? now - _slow_ms : 0; if (dt > 100) dt = 100;   // a long stall must not jump
@@ -734,6 +753,7 @@ void ChannelMixer::mix(const ChannelConfig cfg[CRSF_NUM_CHANNELS],
     if (in.connected) _seen_link = true;
     _fs = _seen_link && ((!in.connected) || in.failsafe);
 
+    int32_t pre[CRSF_NUM_CHANNELS] = {}; uint16_t live = 0;     // a csatornák értéke a szervó-réteg előtt
     for (int i = 0; i < CRSF_NUM_CHANNELS; i++) {
         const ChannelConfig& c = cfg[i];
 
@@ -771,6 +791,9 @@ void ChannelMixer::mix(const ChannelConfig cfg[CRSF_NUM_CHANNELS],
             } else if (m.type == SourceType::VAXIS) {
                 if (m.index >= MAX_VIRT_AXES) continue;
                 v += ((int32_t)in.vaxes[m.index] * m.weight) / 100;
+            } else if (m.type == SourceType::LOGIC) {
+                if (m.index >= LS_MAX || !((in.logic >> m.index) & 1u)) continue;   // be: a cél-érték, mint egy gomb
+                v += ((mixTargetValue(m.target) - base) * m.weight) / 100;
             } else if (m.type == SourceType::VIRT) {
                 if (m.index >= MAX_VIRT_BUTTONS) continue;
                 bool on = (m.btn_mode == ButtonMode::STICKY)
@@ -800,7 +823,32 @@ void ChannelMixer::mix(const ChannelConfig cfg[CRSF_NUM_CHANNELS],
             v = (v * c.weight) / 100;          // channel travel, sign reverses
         }
         v += ((int32_t)c.trim * 32768) / 100;  // centre offset, not scaled by weight
-        v = constrain(v, -32768, 32767);
+        pre[i] = constrain(v, -32768, 32767);
+        live |= (uint16_t)(1u << i);
+    }
+
+    // ── Szabad keverősorok: a csatornák saját értéke után, sorrendben; a csatorna-forrás a keverés előtti érték ──
+    if (mixl) {
+        int32_t base[CRSF_NUM_CHANNELS]; memcpy(base, pre, sizeof base);
+        for (uint8_t k = 0; k < MIXL_MAX; k++) {
+            const WireMixLine& m = mixl[k];
+            if (m.src_type == LSO_NONE || m.dest >= CRSF_NUM_CHANNELS || !((live >> m.dest) & 1u)) continue;
+            if (m.sw_type != LSO_NONE && mixSwitch(m.sw_type, m.sw_idx, in) == ((m.flags & MIXL_SW_INV) != 0)) continue;
+            int32_t sv;
+            if (m.src_type == MIXL_SRC_MAX) sv = 32767;
+            else if (m.src_type == LSO_CHANNEL) sv = m.src_idx < CRSF_NUM_CHANNELS ? base[m.src_idx] : 0;
+            else if (ls_op_bool(m.src_type)) sv = mixSwitch(m.src_type, m.src_idx, in) ? 32767 : -32768;   // kapcsoló: -100 / +100 %
+            else sv = mixAnalog(m.src_type, m.src_idx, in);
+            int32_t add = (sv * m.weight) / 100 + ((int32_t)m.offset * 32768) / 100;
+            int32_t& d = pre[m.dest];
+            d = (m.flags & MIXL_REPLACE) ? add : d + add;
+            d = constrain(d, -32768, 32767);
+        }
+    }
+
+    for (int i = 0; i < CRSF_NUM_CHANNELS; i++) {
+        if (!((live >> i) & 1u)) continue;                 // failsafe: már beírva
+        int32_t v = pre[i];
         if (chout) {
             // Servo layer: subtrim, then the travel limits, then slow. Subtrim is a fixed centre shift in
             // tenths of a percent; min/max clip whatever the mix does; slow limits the speed of the output

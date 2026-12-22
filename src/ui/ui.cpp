@@ -10,6 +10,10 @@
 #include "sf.h"
 #include "sound.h"
 #include "telem.h"
+#include "logic.h"
+#include "findmodel.h"
+#include "mixes.h"
+#include "gpslog.h"
 #include "profiles.h"
 #include "elrs.h"
 #include "output.h"
@@ -56,20 +60,20 @@ struct Edit  {
 };
 struct Sub { lv_obj_t *page = nullptr, *list = nullptr, *title = nullptr, *back = nullptr, *ret = nullptr; };   // almenü: saját oldal, vissza gombbal
 struct Sett {
-    lv_obj_t *themeSel, *fx, *wifiRow, *wifiBtn, *wifiHint, *dispOpen, *dispHint, *batOpen, *batHint, *batNow, *batCells, *batWarn, *batCrit, *batCal, *bright, *dimMin, *dimLvl, *dimLvlRow;
+    lv_obj_t *themeSel, *fx, *wifiRow, *wifiBtn, *wifiHint, *dispOpen, *dispHint, *batOpen, *batHint, *batNow, *batCells, *batWarn, *batCrit, *batCal, *bright, *dimMin, *dimLvl, *dimLvlRow, *logOpen, *logHint, *logMode, *logLs, *logLsRow, *logPer, *logNow, *findBtn, *findHint;
     lv_obj_t *modelOpen, *modelSetHint, *sndHint;
     lv_obj_t *safetyRow, *usbRow, *safetyHint, *safetyOpen, *usbOpen, *deviceOpen, *thrChRow, *inactMinRow, *volRow, *storeHint, *modelHint;
-    lv_obj_t *page, *pageModel, *pageSys, *homeBtn, *pioBtn, *pioUse, *profOut, *mode, *outBtn, *modelId, *padPort, *rawHid, *diagBtn, *stall, *restartBtn, *safeBtn, *resetBtn, *loss, *grace, *thr, *thrCh, *inact, *inactMin, *calBtn, *wizBtn, *capBtn, *tmBtn, *sfBtn, *telBtn, *sndBtn, *profBtn, *elrsBtn;
+    lv_obj_t *page, *pageModel, *pageSys, *homeBtn, *pioBtn, *pioUse, *profOut, *mode, *outBtn, *modelId, *padPort, *rawHid, *diagBtn, *stall, *restartBtn, *safeBtn, *resetBtn, *loss, *grace, *thr, *thrCh, *inact, *inactMin, *calBtn, *wizBtn, *capBtn, *tmBtn, *sfBtn, *lsBtn, *mxBtn, *telBtn, *sndBtn, *profBtn, *elrsBtn;
 };
 struct Shell {
     Model* m = nullptr; LinkClient* link = nullptr;
     lv_obj_t *scr, *content, *tabbar, *tabBtn[TAB_COUNT], *tabInd[TAB_COUNT], *tabIcon[TAB_COUNT], *tabTxt[TAB_COUNT];
     lv_obj_t *pill, *pillDot, *pillTxt, *prof, *lqBars[4], *lqTxt, *saveBtn, *overlay, *ovTxt, *ovSub, *ovSpin, *batLbl = nullptr;
     bool batHave = false; uint32_t batMv = 0; uint8_t batLevel = 0, batShownLevel = 255; uint32_t batToastMs = 0; int batShownPct = -1; bool lqHidden = false;
-    int tab = TAB_HOME; bool inEdit = false, inCurve = false, inSrc = false, inCal = false, inTimers = false, inSf = false, inSound = false, inTelem = false, inProfiles = false, inElrs = false, inOutput = false, inDiag = false, inWireless = false, inWizard = false, inHomeCfg = false, inPio = false; uint32_t seenRev = 0xFFFFFFFF;
+    int tab = TAB_HOME; bool inEdit = false, inCurve = false, inSrc = false, inCal = false, inTimers = false, inSf = false, inSound = false, inTelem = false, inLogic = false, inMixes = false, inFind = false, inProfiles = false, inElrs = false, inOutput = false, inDiag = false, inWireless = false, inWizard = false, inHomeCfg = false, inPio = false; uint32_t seenRev = 0xFFFFFFFF;
     int pillState = -1; bool saveShown = false;
     Chans chans; Edit edit; Sett sett;
-    Sub subRate, subTrim, subFs, subServo, subModel, subSafety, subUsb, subDevice, subDisplay, subBattery; Sub* subOpen = nullptr;
+    Sub subRate, subTrim, subFs, subServo, subModel, subSafety, subUsb, subDevice, subDisplay, subBattery, subLog; Sub* subOpen = nullptr;
     PanelPrefs* prefs = nullptr; void (*prefsChanged)() = nullptr;
     WifiCtl* wifi = nullptr; uint32_t wifiHintMs = 0; void (*restartFn)() = nullptr;
     char storage[64] = "";
@@ -115,6 +119,7 @@ static void refresh_channels() {                    // a források összefoglal�
         }
         if (!t[0]) snprintf(t, sizeof t, "No source");
         if (c.dr_on) { size_t l = strlen(t); if (l > sizeof t - 8) l = sizeof t - 8; snprintf(t + l, sizeof t - l, "  -  DR"); }
+        if (int nm = mixl_count_to(*g.m, i)) { size_t l = strlen(t); if (l > sizeof t - 10) l = sizeof t - 10; snprintf(t + l, sizeof t - l, "  -  +%d mix", nm); }
         set_text_if_changed(g.chans.hint[i], t);
     }
 }
@@ -486,6 +491,9 @@ static void open_wireless();
 static void open_diag();
 static void open_sound();
 static void open_telem();
+static void open_logic();
+static void open_mixes();
+static void open_find();
 static void open_sf();
 static void sf_back();
 static void open_pio();
@@ -515,6 +523,7 @@ static void build_settings(lv_obj_t* parent) {
     build_sub(g.subDevice, parent, "Device", s.pageSys);
     build_sub(g.subDisplay, parent, "Display", s.pageSys);
     build_sub(g.subBattery, parent, "Battery", s.pageSys);
+    build_sub(g.subLog, parent, "Flight log", s.pageSys);
     lv_obj_t* listM = make_list(s.pageModel, 0, CONTENT_H);
     lv_obj_t* listS = make_list(s.pageSys, 0, CONTENT_H);
     lv_obj_t* list = listM;
@@ -542,10 +551,14 @@ static void build_settings(lv_obj_t* parent) {
     lv_obj_set_width(s.modelSetHint, 290); lv_label_set_long_mode(s.modelSetHint, LV_LABEL_LONG_DOT);
     sec("Controls");
     open_row("Calibration", "Range, centre, deadband", &s.calBtn, open_cal);
+    open_row("Logic switches", "Conditions to use as switches", &s.lsBtn, open_logic);
+    open_row("Mixes", "Extra mixing between channels", &s.mxBtn, open_mixes);
     open_row("Special functions", "Switch-driven actions", &s.sfBtn, open_sf);
     open_row("Timers", "Countdown / count-up", &s.tmBtn, open_timers);
     sec("Telemetry and screen");
     open_row("Telemetry", "Sensors and alarms", &s.telBtn, open_telem);
+    r = open_row("Find model", "", &s.findBtn, open_find);                       // az utolsó GPS-pozíció QR-kóddal
+    s.findHint = lv_obj_get_child(r, 1); lv_obj_set_width(s.findHint, 290); lv_label_set_long_mode(s.findHint, LV_LABEL_LONG_DOT);
     open_row("Home screen", "Pages, widgets, virtual controls", &s.homeBtn, open_homecfg);       // profilonként mentődik
 
     // ── Model settings almenü (a profillal mentődik) ──
@@ -582,6 +595,8 @@ static void build_settings(lv_obj_t* parent) {
     sub_row(list, "Display", "", g.subDisplay, &s.dispHint, &s.dispOpen);
     sub_row(list, "Battery", "", g.subBattery, &s.batHint, &s.batOpen);
     sec("System");
+    sub_row(list, "Flight log", "", g.subLog, &s.logHint, &s.logOpen);             // CSV az SD-kártyára (globális)
+    lv_obj_set_width(s.logHint, 290); lv_label_set_long_mode(s.logHint, LV_LABEL_LONG_DOT);
     open_row("Input info", "USB, raw, axes, link", &s.diagBtn, open_diag);
     sub_row(list, "Device", "Storage, restart, safe mode, factory reset", g.subDevice, nullptr, &s.deviceOpen);
 
@@ -655,6 +670,23 @@ static void build_settings(lv_obj_t* parent) {
         s.batCal = num_field_create(r, sBa, 1000, [](int32_t x, void*) { if (!g.prefs) return; g.prefs->bat_cal = (uint16_t)x; prefs_sanitize(*g.prefs); if (g.prefsChanged) g.prefsChanged(); refresh_settings(); }, nullptr); right(s.batCal);
     }
 
+    // ── Flight log almenü ──
+    {   static const char* const LM[] = { "Off", "While telemetry", "While a logic switch" };
+        static const char* const LP[] = { "0.2 s", "0.5 s", "1 s", "2 s", "5 s" };
+        static const uint8_t LPV[] = { 2, 5, 10, 20, 50 };
+        lv_obj_t* ll = g.subLog.list;
+        r = row_card(ll, "Recording", "", &s.logNow); lv_obj_set_width(s.logNow, 440); lv_label_set_long_mode(s.logNow, LV_LABEL_LONG_DOT);
+        r = row_card(ll, "Record", "When to write the log");
+        s.logMode = choice_field_create(r, "Log mode", LM, 3, 1, [](int i, void*) { if (!g.prefs) return; g.prefs->log_mode = (uint8_t)i; prefs_sanitize(*g.prefs); if (g.prefsChanged) g.prefsChanged(); refresh_settings(); }, nullptr); right(s.logMode);
+        r = row_card(ll, "Logic switch", "Logs while it is on"); s.logLsRow = r;
+        s.logLs = choice_field_create(r, "Log logic switch", logic_ls_opts(), LS_MAX, 0, [](int i, void*) { if (!g.prefs) return; g.prefs->log_ls = (uint8_t)i; if (g.prefsChanged) g.prefsChanged(); refresh_settings(); }, nullptr); right(s.logLs);
+        r = row_card(ll, "Interval", "One row every");
+        s.logPer = choice_field_create(r, "Log interval", LP, 5, 2, [](int i, void*) { if (!g.prefs) return; g.prefs->log_period = LPV[i < 5 ? i : 2]; prefs_sanitize(*g.prefs); if (g.prefsChanged) g.prefsChanged(); refresh_settings(); }, nullptr); right(s.logPer);
+        lv_obj_t* n = make_label(ll, "Logs go to the SD card as CSV files (anytx/logs/<model>-001.csv): GPS, battery, altitude, attitude, "
+                                     "link quality, flight mode and all 16 channels. Open them in a spreadsheet or a log viewer.", F14, MUTED);
+        lv_obj_set_width(n, 452); lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_left(n, 6, 0);
+    }
+
     // ── Device almenü ──
     
     lv_obj_t* dl = g.subDevice.list;
@@ -708,6 +740,15 @@ static void refresh_settings() {
         switch_set(s.fx, pp.menu_fx != 0);
         if (!num_field_busy(s.dimMin)) num_field_set(s.dimMin, pp.dim_minutes);
         if (!num_field_busy(s.dimLvl)) num_field_set(s.dimLvl, pp.dim_brightness);
+        {   static const char* const LMS[] = { "Off", "While telemetry", "While L" };
+            static const uint8_t LPV[] = { 2, 5, 10, 20, 50 }; int lp = 2; for (int k = 0; k < 5; k++) if (LPV[k] == pp.log_period) lp = k;
+            if (!choice_field_busy(s.logMode)) choice_field_set(s.logMode, pp.log_mode);
+            logic_ls_opts(); if (!choice_field_busy(s.logLs)) choice_field_set(s.logLs, pp.log_ls);
+            if (!choice_field_busy(s.logPer)) choice_field_set(s.logPer, lp);
+            vis(s.logLsRow, pp.log_mode == 2);
+            char lt[48]; if (pp.log_mode == 2) snprintf(lt, sizeof lt, "While L%u, every %u.%u s", pp.log_ls + 1, pp.log_period / 10, pp.log_period % 10);
+            else if (pp.log_mode == 1) snprintf(lt, sizeof lt, "%s, every %u.%u s", LMS[1], pp.log_period / 10, pp.log_period % 10); else snprintf(lt, sizeof lt, "Off");
+            set_text_if_changed(s.logHint, lt); }
         vis(s.dimLvlRow, pp.dim_minutes > 0);                                        // halvány szint csak bekapcsolt energiatakarékosságnál
         if (pp.dim_minutes) snprintf(d, sizeof d, "Brightness %d%%  -  dims to %d%% after %d min", pp.brightness, pp.dim_brightness < pp.brightness ? pp.dim_brightness : pp.brightness, pp.dim_minutes);
         else snprintf(d, sizeof d, "Brightness %d%%  -  power save off", pp.brightness);
@@ -747,6 +788,12 @@ static void sound_back() { g.inSound = false; refresh_settings(); lv_obj_remove_
 static void open_sound() { g.inSound = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); sound_open(); }
 static void telem_back() { g.inTelem = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_telem() { g.inTelem = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); telem_open(); }
+static void logic_back() { g.inLogic = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
+static void open_logic() { g.inLogic = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); logic_open(); }
+static void mixes_back() { g.inMixes = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
+static void open_mixes() { g.inMixes = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); mixes_open(); }
+static void find_back() { g.inFind = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
+static void open_find() { if (g.tab != TAB_MODEL) goto_tab(TAB_MODEL); g.inFind = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); findmodel_open(); }
 static void profiles_back() { g.inProfiles = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_profiles() { g.inProfiles = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); profiles_open(); }
 static void elrs_back() { g.inElrs = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
@@ -881,9 +928,9 @@ static void show_page(lv_obj_t* page, FxKind k) { lv_obj_remove_flag(page, LV_OB
 void goto_tab(int tab) {
     if (tab < 0 || tab >= TAB_COUNT) return;
     const int prevTab = g.tab;
-    const bool deep = g.inEdit || g.inCurve || g.inSrc || g.subOpen || g.inCal || g.inTimers || g.inSf || g.inSound || g.inTelem || g.inProfiles || g.inElrs || g.inOutput ||
+    const bool deep = g.inEdit || g.inCurve || g.inSrc || g.subOpen || g.inCal || g.inTimers || g.inSf || g.inSound || g.inTelem || g.inLogic || g.inMixes || g.inFind || g.inProfiles || g.inElrs || g.inOutput ||
                       g.inDiag || g.inWireless || g.inWizard || g.inHomeCfg || g.inPio;   // almenüből a saját fülére: "vissza" irány
-    g.tab = tab; g.inEdit = false; g.inCurve = false; g.inSrc = false; g.inCal = false; g.inTimers = false; g.inSf = false; g.inSound = false; g.inTelem = false; g.inProfiles = false; g.inElrs = false; g.inOutput = false; g.inDiag = false; g.inWireless = false; g.inWizard = false; g.inHomeCfg = false; g.inPio = false; sub_close_all(); homecfg_close(); pio_close(); wizard_close(); wireless_close(); curve_close(); mixsrc_close(); cal_close(); timers_close(); sf_close(); sound_close(); telem_close(); profiles_close(); elrs_close(); output_close(); diag_close();
+    g.tab = tab; g.inEdit = false; g.inCurve = false; g.inSrc = false; g.inCal = false; g.inTimers = false; g.inSf = false; g.inSound = false; g.inTelem = false; g.inLogic = false; g.inMixes = false; g.inFind = false; g.inProfiles = false; g.inElrs = false; g.inOutput = false; g.inDiag = false; g.inWireless = false; g.inWizard = false; g.inHomeCfg = false; g.inPio = false; sub_close_all(); homecfg_close(); pio_close(); wizard_close(); wireless_close(); curve_close(); mixsrc_close(); cal_close(); timers_close(); sf_close(); sound_close(); telem_close(); logic_close(); mixes_close(); findmodel_close(); profiles_close(); elrs_close(); output_close(); diag_close();
     lv_obj_add_flag(home_root(), LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g.chans.page, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(g.edit.page, LV_OBJ_FLAG_HIDDEN);  lv_obj_add_flag(g.sett.pageModel, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g.sett.pageSys, LV_OBJ_FLAG_HIDDEN);
     if (tab == TAB_MODEL) g.sett.page = g.sett.pageModel; else if (tab == TAB_SYSTEM) g.sett.page = g.sett.pageSys;   // ide térnek vissza a részképernyők
@@ -1033,7 +1080,7 @@ void init(Model* m, LinkClient* link) {
     else { lv_obj_set_style_bg_color(g.scr, col(BG1), 0); lv_obj_set_style_bg_grad_color(g.scr, col(BG0), 0); lv_obj_set_style_bg_grad_dir(g.scr, LV_GRAD_DIR_VER, 0); }
     lv_obj_remove_flag(g.scr, LV_OBJ_FLAG_SCROLLABLE);
     g.content = make_plain(g.scr, 0, BAR_H, SW, CONTENT_H);
-    home_build(g.content, m, link, open_homecfg); build_channels(g.content); build_edit(g.content);
+    home_build(g.content, m, link, open_homecfg); home_set_find_cb(open_find); build_channels(g.content); build_edit(g.content);
     curve_build(g.content, m, link, curve_back);
     mixsrc_build(g.content, m, link, src_back);
     build_settings(g.content);
@@ -1043,6 +1090,9 @@ void init(Model* m, LinkClient* link) {
     sf_build(g.content, m, link, sf_back);
     sound_build(g.content, m, link, sound_back);
     telem_build(g.content, m, link, telem_back);
+    logic_build(g.content, m, link, logic_back);
+    findmodel_build(g.content, m, find_back);
+    mixes_build(g.content, m, link, mixes_back);
     profiles_build(g.content, m, link, profiles_back);
     elrs_build(g.content, m, link, elrs_back);
     output_build(g.content, m, link, output_back);
@@ -1065,7 +1115,7 @@ void update() {
     if (g.m->rev != g.seenRev) {                                   // a konfiguráció változott: a mezők frissítése
         g.seenRev = g.m->rev;
         if (g.inCurve) curve_refresh(); else if (g.inSrc) { mixsrc_refresh(); } else if (g.inEdit) refresh_edit();
-        else if (g.inCal) cal_refresh(); else if (g.inTimers) timers_refresh(); else if (g.inSf) sf_refresh(); else if (g.inSound) sound_refresh(); else if (g.inTelem) telem_refresh(); else if (g.inProfiles) profiles_refresh(); else if (g.inElrs) elrs_refresh(); else if (g.inOutput) output_refresh(); else if (g.inWireless) wireless_refresh(); else if (g.inDiag) diag_refresh();
+        else if (g.inCal) cal_refresh(); else if (g.inTimers) timers_refresh(); else if (g.inSf) sf_refresh(); else if (g.inSound) sound_refresh(); else if (g.inTelem) telem_refresh(); else if (g.inLogic) logic_refresh(); else if (g.inMixes) mixes_refresh(); else if (g.inProfiles) profiles_refresh(); else if (g.inElrs) elrs_refresh(); else if (g.inOutput) output_refresh(); else if (g.inWireless) wireless_refresh(); else if (g.inDiag) diag_refresh();
         else if (g.inPio) { pio_refresh(); refresh_settings(); }
         else if (is_settings_tab(g.tab)) refresh_settings(); else if (g.tab == TAB_CHANNELS) refresh_channels();
     }
@@ -1079,6 +1129,17 @@ void update() {
     }
     if (g.inElrs) elrs_update();
     if (g.inTelem) telem_update();
+    if (g.inLogic) logic_update();
+    if (g.inFind) findmodel_update();
+    gpslog_tick(*g.m, lv_tick_get());
+    {   static uint32_t fh = 0; uint32_t now = lv_tick_get();             // a Find model sor és a Flight log állapota 1 Hz-en
+        if (g.tab == TAB_MODEL && now - fh >= 1000) { fh = now; char t[64]; const LastPos& p = gpslog_last(); char a[32]; gps_age_text(p, now, a, sizeof a);
+            if (p.valid) { char la[24], lo[24]; snprintf(t, sizeof t, "%s  -  %s, %s", a, gps_coord_text(p.lat, true, la, sizeof la), gps_coord_text(p.lon, false, lo, sizeof lo)); }
+            else snprintf(t, sizeof t, "No GPS position yet");
+            set_text_if_changed(g.sett.findHint, t); lv_obj_set_style_text_color(g.sett.findHint, col(p.live ? OK : MUTED), 0); }
+        if (g.tab == TAB_SYSTEM && now - fh >= 1000) { fh = now; char t[80];
+            if (gpslog_logging()) snprintf(t, sizeof t, "Writing logs/%s, %lu rows", gpslog_file(), (unsigned long)gpslog_lines()); else snprintf(t, sizeof t, "Not recording now");
+            set_text_if_changed(g.sett.logNow, t); } }
     if (g.inCurve) curve_update();
     else if (g.inSrc) mixsrc_update();
     else if (g.inEdit) update_edit();
@@ -1101,7 +1162,7 @@ void onEvent(uint8_t ev, uint16_t arg) {
 }
 
 lv_obj_t* dbg_trim_zero() { return g.edit.trimZero; }
-lv_obj_t* dbg_sub_btn(int id) { switch (id) { case 0: return g.edit.trimOpen; case 1: return g.edit.fsOpen; case 7: return g.edit.svOpen; case 8: return g.edit.rateOpen; case 9: return g.sett.modelOpen; case 2: return g.sett.safetyOpen; case 3: return g.sett.usbOpen; case 5: return g.sett.dispOpen; case 6: return g.sett.batOpen; default: return g.sett.deviceOpen; } }
+lv_obj_t* dbg_sub_btn(int id) { switch (id) { case 0: return g.edit.trimOpen; case 1: return g.edit.fsOpen; case 7: return g.edit.svOpen; case 8: return g.edit.rateOpen; case 9: return g.sett.modelOpen; case 10: return g.sett.logOpen; case 2: return g.sett.safetyOpen; case 3: return g.sett.usbOpen; case 5: return g.sett.dispOpen; case 6: return g.sett.batOpen; default: return g.sett.deviceOpen; } }
 lv_obj_t* dbg_sub_back() { return g.subOpen ? g.subOpen->back : nullptr; }
 lv_obj_t* dbg_switch(int id) { switch (id) { case 0: return g.sett.thr; case 1: return g.sett.inact; default: return sound_dbg_voice(); } }
 bool dbg_sub_open() { return g.subOpen != nullptr; }
@@ -1143,6 +1204,9 @@ lv_obj_t* dbg_timers_button() { return g.sett.tmBtn; }
 lv_obj_t* dbg_sf_button() { return g.sett.sfBtn; }
 lv_obj_t* dbg_sound_button() { return g.sett.sndBtn; }
 lv_obj_t* dbg_telem_button() { return g.sett.telBtn; }
+lv_obj_t* dbg_logic_button() { return g.sett.lsBtn; }
+lv_obj_t* dbg_find_button() { return g.sett.findBtn; }
+lv_obj_t* dbg_mixes_button() { return g.sett.mxBtn; }
 lv_obj_t* dbg_profiles_button() { return g.sett.profBtn; }
 lv_obj_t* dbg_profile_label() { return g.prof; }
 lv_obj_t* dbg_elrs_button() { return g.sett.elrsBtn; }

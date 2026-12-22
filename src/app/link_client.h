@@ -44,6 +44,8 @@ public:
     void setPanelPin(uint8_t i, const WirePanelPin& v) { if (i < LINK_PANEL_SLOTS) { _m.pio[i] = v; bump(); put(CS_PANELIO, i, &v, sizeof v); } }
     void setCal(uint8_t i, const WireCal& v)       { if (i < LINK_MAX_AXES)     { _m.cal[i] = v; bump(); put(CS_CAL,     i, &v, sizeof v); } }
     void setSF(uint8_t i, const WireSF& v)         { if (i < LINK_MAX_SF)       { _m.sf[i]  = v; bump(); put(CS_SF,      i, &v, sizeof v); } }
+    void setMixLine(uint8_t i, const WireMixLine& v) { if (i < MIXL_MAX)        { _m.mixl[i] = v; bump(); put(CS_MIXL, i, &v, sizeof v); } }
+    void setLogic(uint8_t i, const WireLogic& v)   { if (i < LS_MAX)            { _m.ls[i] = v; bump(); put(CS_LOGIC, i, &v, sizeof v); } }
     void setTAlarm(uint8_t i, const WireTAlarm& v) { if (i < TELEM_MAX_ALARMS)  { _m.talarm[i] = v; bump(); put(CS_TALARM, i, &v, sizeof v); } }
     void setTimer(uint8_t i, const WireTimer& v)   { if (i < LINK_MAX_TIMERS)   { _m.tm[i]  = v; bump(); put(CS_TIMER,   i, &v, sizeof v); } }
 
@@ -68,7 +70,7 @@ public:
     uint32_t pending() const { return _qn + (_busy ? 1 : 0); }
 
 private:
-    enum { QMAX = 96, DMAX = 132 };   // a szinkron ~60 kérés: maradjon hely a UI-nak
+    enum { QMAX = 160, DMAX = 132 };  // a szinkron ~100 kérés (logikai kapcsolók, keverősorok is): maradjon hely a UI-nak
     struct Req {
         uint8_t type = 0, len = 0, section = 0, index = 0;
         bool    isGet = false, isSet = false;

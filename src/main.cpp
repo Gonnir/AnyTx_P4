@@ -19,6 +19,7 @@
 #include "app/model.h"
 #include "app/link_client.h"
 #include "audio/sound_index.h"
+#include "ui/gpslog.h"
 #include "ui/ui.h"
 #include "ui/theme.h"
 #include "ui/sound.h"
@@ -149,11 +150,12 @@ static void ui_task(void*) {
     ui::set_wifi(&wifi);
     wifi.setLocalCmd(panel_local_cmd, nullptr);
     ui::theme_apply(prefs.theme);
-    ui::set_restart([] { prefs_save(); delay(150); ESP.restart(); });
+    ui::set_restart([] { prefs_save(); ui::gpslog_flush(); delay(150); ESP.restart(); });
     ui::set_prefs(&prefs, prefs_changed);
     ui::fx_set_grabber(display_grab);              // a menüváltási effekt a DPI framebufferből veszi a régi képet
     homeStore.begin(hal_fs_root()); ui::home_set_store(&homeStore);
     { char d[160]; snprintf(d, sizeof d, "%s/images", hal_fs_root()); mkdir(d, 0775); ui::home_set_image_dir(d); }   // modellképek (SD: /anytx/images)
+    ui::gpslog_begin(hal_fs_root(), &prefs);                                       // utolsó GPS-pozíció + repülési napló (SD: /anytx/logs)
     ui::set_storage_info(sd_present() ? "SD card  -  /anytx  (settings and models)" : "Internal flash  -  no SD card inserted");
     ui::init(&model, &anytx);
     battery_begin();

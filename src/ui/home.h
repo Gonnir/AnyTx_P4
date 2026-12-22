@@ -40,6 +40,7 @@ int       home_dbg_pages();
 int       home_dbg_page();
 void      home_dbg_goto(int p);
 int       home_dbg_overflow(int p);
+void      home_set_find_cb(void (*cb)());   // a GPS-widget koppintása: a Find model oldal
 const char* home_dbg_telem_text(int p, int i, int k);   // a telemetria-widget k. értékének szövege ("": nincs)      // az oldal oszlopának túlnyúlása px-ben (0: görgetés nélkül kifér)
 lv_obj_t* home_dbg_virt(int i);
 lv_obj_t* home_dbg_virt_big(int i);

@@ -47,6 +47,8 @@
 // Képek a modell-kép widgethez (ui/model_image.cpp): PNG (lodepng) és alap JPEG (TJpgDec)
 #define LV_USE_LODEPNG          1
 #define LV_USE_TJPGD            1
+// QR-kód a "Find model" oldalhoz és a GPS-widgethez (az utolsó pozíció térképes linkje)
+#define LV_USE_QRCODE           1
 
 // Nem használt modulok kikapcsolva (flash/RAM)
 #define LV_USE_SNAPSHOT         0

@@ -1,6 +1,8 @@
 #pragma once
 #include <string.h>
 #include <Arduino.h>
+#include "logic.h"     // LS_MAX, WireLogic (shared/logic.h; a telem.h-t is behúzza)
+#include "mixes.h"     // MIXL_MAX, WireMixLine (szabad keverősorok)
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  AnyTx – global configuration
@@ -187,7 +189,7 @@ static inline const char* inputSourceName(InputSource s) {
 // VAXIS: a kijelző virtuális tengelyei (csúszka vagy 6 állású kapcsoló), csak keverő-forrásként. Hozzáfűzve.
 // PAXIS / PBTN: a panel JP1 tüskesorára közvetlenül kötött potméter / gomb (index = a láb sorszáma,
 // PANEL_IO_GPIO[]); csak akkor élnek, ha a betöltött profilban be van kapcsolva (panel_io_on). Hozzáfűzve.
-enum class SourceType : uint8_t { NONE = 0, AXIS, BUTTON, CHANNEL, VIRT, VAXIS, PAXIS, PBTN };
+enum class SourceType : uint8_t { NONE = 0, AXIS, BUTTON, CHANNEL, VIRT, VAXIS, PAXIS, PBTN, LOGIC };   // LOGIC: logikai kapcsoló (shared/logic.h)
 #define MAX_VIRT_BUTTONS 16
 #define MAX_VIRT_AXES    8
 
@@ -268,6 +270,7 @@ static inline bool mixSourceValid(uint8_t type, uint8_t index) {
         case 5: return index < MAX_VIRT_AXES;
         case 6: return index < PANEL_SLOTS;
         case 7: return index < PANEL_IO_PINS;
+        case 8: return index < LS_MAX;          // logikai kapcsoló: be = a cél-érték, mint egy gomb
         default: return false;
     }
 }
@@ -511,6 +514,8 @@ enum class SFType : uint8_t {
                          // stops when it doesn't (appended - values are persisted)
     DUAL_RATE,          // level-based: while the condition holds, the target channel(s) use their
                          // second rate set (ChannelRate2). override_ch = channel, SF_DR_ALL = every channel
+    SAY_VALUE,          // a telemetria-szenzor értékét felolvassa (EdgeTX-hangcsomag): override_ch = szenzor (TS_*),
+                         // timer_set_s = ismétlés másodpercben, amíg a feltétel áll (0 = egyszer, az élre)
     _COUNT
 };
 
@@ -525,6 +530,7 @@ static inline const char* sfTypeName(SFType t) {
         case SFType::VOLUME:           return "Volume";
         case SFType::TIMER_RUN:        return "Run Timer";
         case SFType::DUAL_RATE:        return "Dual rate";
+        case SFType::SAY_VALUE:        return "Say value";
         default:                       return "(pick one)";
     }
 }
@@ -697,6 +703,8 @@ struct AppConfig {
     // Telemetry alarms (shared/telem.h): a sensor below / above a threshold plays a sound or an alert beep.
     // Appended: older files load with none.
     WireTAlarm talarm[TELEM_MAX_ALARMS] = {};
+    WireLogic  ls[LS_MAX] = {};                   // appended: logikai kapcsolók (shared/logic.h), profilonként
+    WireMixLine mixl[MIXL_MAX] = {};              // appended: szabad keverősorok (shared/mixes.h), profilonként
 };
 // ── bool-mezők a fájlból ─────────────────────────────────────────────────────
 // A beállítás- és profilfájlok nyers bájtként (memcpy) töltődnek be. Ha egy bool helyén 0/1-től eltérő bájt áll
@@ -727,6 +735,8 @@ static inline int normConfigBools(AppConfig& c) {
     k += normRate2Bools(c.rate2, CRSF_NUM_CHANNELS);
     sanitizeChOut(c.chout, CRSF_NUM_CHANNELS);
     for (auto& a : c.talarm) if (!talarm_valid(a)) a = WireTAlarm{};
+    for (auto& l : c.ls) if (!ls_valid(l)) l = WireLogic{};
+    for (auto& m : c.mixl) if (!mixl_valid(m)) m = WireMixLine{};
     return k;
 }
 
@@ -777,4 +787,6 @@ struct DeviceProfile {
     ChannelRate2    rate2[CRSF_NUM_CHANNELS];   // appended: dual rate (second rate set per channel)
     ChannelOut      chout[CRSF_NUM_CHANNELS];   // appended: servo limits, subtrim, slow
     WireTAlarm      talarm[TELEM_MAX_ALARMS] = {};  // appended: telemetry alarms
+    WireLogic       ls[LS_MAX] = {};                // appended: logical switches
+    WireMixLine     mixl[MIXL_MAX] = {};            // appended: free mix lines
 };

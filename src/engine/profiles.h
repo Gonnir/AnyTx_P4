@@ -53,7 +53,7 @@ public:
               char* name_out = nullptr, size_t name_out_sz = 0, SpecialFunction* sf = nullptr,
               TimerDef* timers = nullptr, bool* timer_minute_call = nullptr,
               uint16_t* trim_sound_off = nullptr, bool* panel_io_on = nullptr, uint8_t* out_sel = nullptr,
-              ChannelRate2* rate2 = nullptr, ChannelOut* chout = nullptr, WireTAlarm* talarm = nullptr) {
+              ChannelRate2* rate2 = nullptr, ChannelOut* chout = nullptr, WireTAlarm* talarm = nullptr, WireLogic* ls = nullptr, WireMixLine* mixl = nullptr) {
         if (!_ok) return false;
         char path[24];
         makePath(path, sizeof(path), vid, pid);
@@ -101,6 +101,16 @@ public:
             else memset(talarm, 0, sizeof(p.talarm));
             for (uint8_t i = 0; i < TELEM_MAX_ALARMS; i++) if (!talarm_valid(talarm[i])) talarm[i] = WireTAlarm{};
         }
+        if (ls) {                                       // logikai kapcsolók: régi profilnál nincs
+            if (n >= offsetof(DeviceProfile, ls) + sizeof(p.ls)) memcpy(ls, p.ls, sizeof(p.ls));
+            else memset(ls, 0, sizeof(p.ls));
+            for (uint8_t i = 0; i < LS_MAX; i++) if (!ls_valid(ls[i])) ls[i] = WireLogic{};
+        }
+        if (mixl) {                                     // keverősorok: régi profilnál nincs
+            if (n >= offsetof(DeviceProfile, mixl) + sizeof(p.mixl)) memcpy(mixl, p.mixl, sizeof(p.mixl));
+            else memset(mixl, 0, sizeof(p.mixl));
+            for (uint8_t i = 0; i < MIXL_MAX; i++) if (!mixl_valid(mixl[i])) mixl[i] = WireMixLine{};
+        }
         if (name_out && name_out_sz) {
             strncpy(name_out, p.name, name_out_sz - 1);
             name_out[name_out_sz - 1] = 0;
@@ -113,7 +123,7 @@ public:
               const ChannelConfig* channels, const AxisCal* cal, uint8_t model_id = 0,
               const SpecialFunction* sf = nullptr, const TimerDef* timers = nullptr,
               const bool* timer_minute_call = nullptr, uint16_t trim_sound_off = 0, bool panel_io_on = false, uint8_t out_sel = 0,
-              const ChannelRate2* rate2 = nullptr, const ChannelOut* chout = nullptr, const WireTAlarm* talarm = nullptr) {
+              const ChannelRate2* rate2 = nullptr, const ChannelOut* chout = nullptr, const WireTAlarm* talarm = nullptr, const WireLogic* ls = nullptr, const WireMixLine* mixl = nullptr) {
         if (!_ok) return false;
 
         DeviceProfile p = {};
@@ -134,6 +144,8 @@ public:
         if (rate2) memcpy(p.rate2, rate2, sizeof(p.rate2));
         if (chout) memcpy(p.chout, chout, sizeof(p.chout));
         if (talarm) memcpy(p.talarm, talarm, sizeof(p.talarm));
+        if (ls) memcpy(p.ls, ls, sizeof(p.ls));
+        if (mixl) memcpy(p.mixl, mixl, sizeof(p.mixl));
 
         char path[24];
         makePath(path, sizeof(path), vid, pid);

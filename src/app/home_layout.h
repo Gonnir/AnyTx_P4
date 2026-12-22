@@ -44,6 +44,7 @@ enum HomeWidget : uint8_t {
     HW_TIMER_HUGE,   // időzítő nagyon nagy számokkal (messziről is olvasható)
     HW_IMAGE,        // választott kép az SD images mappájából (egy nagy gomb méretében), mellette a preset neve (ui/model_image.h)
     HW_TELEM,        // 1-3 telemetria-szenzor egy sorban (wstart = 1. TS_* szenzor, tsens = 2. és 3.; 0: nincs; shared/telem.h)
+    HW_GPS,          // a modell utolsó GPS-pozíciója QR-kóddal (ui/gpslog.h), 2 egység
     HW_COUNT
 };
 inline bool home_is_virt(uint8_t t) { return t == HW_VIRT || t == HW_VIRT_BIG; }
@@ -54,7 +55,7 @@ inline const char* home_widget_name(uint8_t w) {
                                              "Virtual buttons", "Model info", "Big virtual buttons",
                                              "Virtual axis 1", "Virtual axis 2", "Virtual axis 3", "Virtual axis 4",
                                              "Virtual axis 5", "Virtual axis 6", "Virtual axis 7", "Virtual axis 8",
-                                             "Timer (compact)", "Timer (large)", "Model image", "Telemetry" };
+                                             "Timer (compact)", "Timer (large)", "Model image", "Telemetry", "Model position" };
     return w < HW_COUNT ? N[w] : "?";
 }
 
@@ -229,7 +230,7 @@ inline int home_widget_units(const HomeLayout& l, int p, int i, int trimCount) {
     uint8_t t = l.w[p][i];
     switch (t) {
         case HW_NONE: return 0;
-        case HW_GIMBALS: case HW_TIMER: case HW_TIMER_HUGE: case HW_LINK: case HW_CH_ALL: case HW_IMAGE: return 2;
+        case HW_GIMBALS: case HW_TIMER: case HW_TIMER_HUGE: case HW_LINK: case HW_CH_ALL: case HW_IMAGE: case HW_GPS: return 2;
         case HW_TRIMS: return trimCount <= 4 ? 1 : 2;
         case HW_VIRT: case HW_VIRT_BIG: {
             int f, c; home_virt_range(l, p, i, &f, &c); if (c > 8) c = 8;

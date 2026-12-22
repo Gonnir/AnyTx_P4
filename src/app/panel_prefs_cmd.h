@@ -41,6 +41,7 @@ inline PanelCmdResult panel_prefs_cmd(PanelPrefs& p, const char* line, char* out
         n = put(out, cap, n, "u.fx=%ld\n", p.menu_fx);
         n = put(out, cap, n, "u.beep=%ld,%ld,%ld,%ld\n", p.beep_on, p.beep_level, p.beep_trim, p.beep_countdown);
         n = put(out, cap, n, "u.beepfb=%ld\n", p.beep_fallback);
+        n = put(out, cap, n, "u.log=%ld,%ld,%ld\n", p.log_mode, p.log_ls, p.log_period);
         n = put(out, cap, n, "OK\n");
     } else if (!strncmp(line, "USET ", 5)) {
         r.handled = true;
@@ -59,6 +60,8 @@ inline PanelCmdResult panel_prefs_cmd(PanelPrefs& p, const char* line, char* out
         else if (!strcmp(key, "u.beep") && c == 4 && a[0] >= 0 && a[0] <= 1 && a[1] >= 0 && a[1] <= 100 && a[2] >= 0 && a[2] <= 1 && a[3] >= 0 && a[3] <= 30) {
             q.beep_on = (uint8_t)a[0]; q.beep_level = (uint8_t)a[1]; q.beep_trim = (uint8_t)a[2]; q.beep_countdown = (uint8_t)a[3]; }
         else if (!strcmp(key, "u.beepfb") && c == 1 && (a[0] == 0 || a[0] == 1)) q.beep_fallback = (uint8_t)a[0];
+        else if (!strcmp(key, "u.log") && c == 3 && a[0] >= 0 && a[0] <= 2 && a[1] >= 0 && a[1] <= 15 && (a[2] == 2 || a[2] == 5 || a[2] == 10 || a[2] == 20 || a[2] == 50)) {
+            q.log_mode = (uint8_t)a[0]; q.log_ls = (uint8_t)a[1]; q.log_period = (uint8_t)a[2]; }
         else ok = false;
         if (!ok) n = put(out, cap, n, "ERR bad key or value\n");
         else {

@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "../audio/edgetx_ids.h"
+#include "say.h"
 #include "anytx_link.h"
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -51,6 +52,8 @@ void Engine::checkSoundTriggers(const InputState& in) {
             active = (in.virt >> t.index) & 1u;
         } else if (t.type == SourceType::PBTN && t.index < PANEL_IO_PINS) {
             active = in.panel_on && ((in.pbtn >> t.index) & 1u);
+        } else if (t.type == SourceType::LOGIC && t.index < LS_MAX) {
+            active = (in.logic >> t.index) & 1u;
         } else if (t.type == SourceType::PAXIS && t.index < PANEL_SLOTS) {
             int16_t v = in.panel_on ? in.pax[t.index] : 0;
             active = in.panel_on && (t.rising ? (v >= t.threshold) : (v <= t.threshold));
@@ -141,6 +144,8 @@ bool Engine::sfTriggerActive(const SpecialFunction& f, const InputState& in, con
         return (in.virt >> f.trig_index) & 1u;
     if (f.trig_type == SourceType::PBTN && f.trig_index < PANEL_IO_PINS)
         return in.panel_on && ((in.pbtn >> f.trig_index) & 1u);
+    if (f.trig_type == SourceType::LOGIC && f.trig_index < LS_MAX)
+        return (in.logic >> f.trig_index) & 1u;
     if (f.trig_type == SourceType::PAXIS && f.trig_index < PANEL_SLOTS) {
         if (!in.panel_on) return false;
         int16_t v = in.pax[f.trig_index];
@@ -195,6 +200,13 @@ void Engine::tickSpecialFunctions(const InputState& in) {
             continue;
         }
 
+        // Say value: az élre felolvas, és ha van ismétlés, amíg a feltétel áll, annyi másodpercenként újra
+        if (f.type == SFType::SAY_VALUE) {
+            bool met = sfConditionMet(f, in);
+            if (met && (!_sf_was[i] || (f.timer_set_s && _now - _say_at[i] >= (uint32_t)f.timer_set_s * 1000u))) { sayTelem(f.override_ch); _say_at[i] = _now; }
+            _sf_was[i] = met;
+            continue;
+        }
         if (f.type == SFType::NONE || f.type == SFType::OVERRIDE_CHANNEL || f.type == SFType::DUAL_RATE) { _sf_was[i] = false; continue; }   // szintalapúak: lásd lent
 
         bool met  = sfConditionMet(f, in);
@@ -361,6 +373,7 @@ void Engine::captureFailsafe(uint8_t first, uint8_t count) {
 void Engine::update(const uint16_t ch_out[CRSF_NUM_CHANNELS], const InputState& in, uint32_t now) {
     _live = ch_out;
     _in   = in;
+    _now  = now;
 
     // A Model ID-t minden alkalommal újra elküldjük, amikor a modul (újra) felbukkan: egy resetelt
     // modul 0-s Model ID-val tér vissza, amíg nem kap újat (ugyanaz az ok, mint az EdgeTX-nél).
@@ -411,6 +424,21 @@ void Engine::update(const uint16_t ch_out[CRSF_NUM_CHANNELS], const InputState& 
 // Egy riasztás akkor szól, ha a szenzor friss és a feltétel 1 s-ig folyamatosan teljesül; amíg fennáll,
 // 15 s-onként ismétlődik. Nincs friss adat (pl. a vevő elveszett): nem szól, és újraindul a figyelés
 // (a kapcsolatvesztést a saját eseménye jelzi).
+void Engine::sayTelem(uint8_t sensor) {
+    if (!_voice || !_crsf) return;
+    WireTelem t = _crsf->telemetry(_now); int32_t v;
+    if (!telem_get(t, sensor, &v)) { _voice->play(ETX_TELEM_LOST); return; }       // nincs friss adat: "telemetry lost"
+    uint16_t seq[SAY_MAX]; int n = say_value(sensor, v, seq, SAY_MAX);
+    for (int k = 0; k < n; k++) _voice->play(seq[k]);
+}
+
+void Engine::updateLogic(InputState& in, const uint16_t* prev, uint32_t now) {
+    LsInputs x; x.in = &in; x.chv = prev;
+    WireTelem t{}; if (_crsf) { t = _crsf->telemetry(now); x.tm = &t; }
+    int32_t tv[MAX_TIMERS]; for (uint8_t i = 0; i < MAX_TIMERS; i++) tv[i] = _timer_rt[i].value_s; x.timer = tv;
+    in.logic = _lsev.update(_cfg->cfg.ls, x, now);
+}
+
 void Engine::checkTelemAlarms(uint32_t now) {
     WireTelem t = _crsf->telemetry(now);
     for (uint8_t i = 0; i < TELEM_MAX_ALARMS; i++) {
@@ -459,8 +487,9 @@ void Engine::adoptProfile(uint16_t vid, uint16_t pid) {
 bool Engine::loadProfile(uint16_t vid, uint16_t pid, bool send_model_id, bool persist) {
     if (!_prof) return false;
     char nm[PROFILE_NAME_LEN] = {};
+    _lsev.reset();                                    // a logikai kapcsolók állapota (késleltetés, sticky) a profilé
     if (!_prof->load(vid, pid, _cfg->cfg.channels, _cfg->cfg.cal, &_cfg->cfg.model_id, nm, sizeof(nm),
-                     _cfg->cfg.sf, _cfg->cfg.timers, _cfg->cfg.timer_minute_call, &_cfg->cfg.trim_sound_off, &_cfg->cfg.panel_io_on, &_cfg->cfg.profile_out, _cfg->cfg.rate2, _cfg->cfg.chout, _cfg->cfg.talarm))
+                     _cfg->cfg.sf, _cfg->cfg.timers, _cfg->cfg.timer_minute_call, &_cfg->cfg.trim_sound_off, &_cfg->cfg.panel_io_on, &_cfg->cfg.profile_out, _cfg->cfg.rate2, _cfg->cfg.chout, _cfg->cfg.talarm, _cfg->cfg.ls, _cfg->cfg.mixl))
         return false;
     resetTimers();
     if (persist) _cfg->markDirty();
@@ -482,7 +511,7 @@ SaveResult Engine::saveActiveProfile() {
     else return SaveResult::NO_TARGET;
     if (!_prof->exists(vid, pid) && _pcount >= MAX_PROFILES) return SaveResult::FULL;
     bool ok = _prof->save(vid, pid, keep, _cfg->cfg.channels, _cfg->cfg.cal, _cfg->cfg.model_id,
-                          _cfg->cfg.sf, _cfg->cfg.timers, _cfg->cfg.timer_minute_call, _cfg->cfg.trim_sound_off, _cfg->cfg.panel_io_on, _cfg->cfg.profile_out, _cfg->cfg.rate2, _cfg->cfg.chout, _cfg->cfg.talarm);
+                          _cfg->cfg.sf, _cfg->cfg.timers, _cfg->cfg.timer_minute_call, _cfg->cfg.trim_sound_off, _cfg->cfg.panel_io_on, _cfg->cfg.profile_out, _cfg->cfg.rate2, _cfg->cfg.chout, _cfg->cfg.talarm, _cfg->cfg.ls, _cfg->cfg.mixl);
     if (!ok) return SaveResult::FAILED;
     refreshProfiles();
     adoptProfile(vid, pid);
@@ -518,7 +547,7 @@ SaveResult Engine::saveNewProfile(const char* name) {
     char nm[PROFILE_NAME_LEN];
     if (!sanitizeName(name, nm, sizeof nm)) snprintf(nm, sizeof nm, "Slot %d", slot + 1);
     if (!_prof->save(SLOT_PROFILE_VID, slot, nm, _cfg->cfg.channels, _cfg->cfg.cal, _cfg->cfg.model_id,
-                     _cfg->cfg.sf, _cfg->cfg.timers, _cfg->cfg.timer_minute_call, _cfg->cfg.trim_sound_off, _cfg->cfg.panel_io_on, _cfg->cfg.profile_out, _cfg->cfg.rate2, _cfg->cfg.chout, _cfg->cfg.talarm))
+                     _cfg->cfg.sf, _cfg->cfg.timers, _cfg->cfg.timer_minute_call, _cfg->cfg.trim_sound_off, _cfg->cfg.panel_io_on, _cfg->cfg.profile_out, _cfg->cfg.rate2, _cfg->cfg.chout, _cfg->cfg.talarm, _cfg->cfg.ls, _cfg->cfg.mixl))
         return SaveResult::FAILED;
     refreshProfiles();
     setActiveProfile(SLOT_PROFILE_VID, slot, nm);   // innentől ezen a slotton vagyunk

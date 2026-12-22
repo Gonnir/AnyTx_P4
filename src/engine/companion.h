@@ -70,6 +70,8 @@ struct CompView {
     ChannelRate2*    r2;      // dual rate: a csatornák második rate-készlete
     ChannelOut*      co;      // szervó: végkitérés, subtrim, lassítás
     WireTAlarm*      ta;      // telemetria-riasztások
+    WireLogic*       ls;      // logikai kapcsolók
+    WireMixLine*     mx;      // szabad keverősorok
 };
 
 // A szöveges csatorna elvont felülete: a CRSF-UART (USB-soros adapter) vagy a panel tunnelje.
@@ -191,6 +193,8 @@ private:
     ChannelRate2    _pr2[CRSF_NUM_CHANNELS];
     ChannelOut      _pco[CRSF_NUM_CHANNELS];
     WireTAlarm      _pta[TELEM_MAX_ALARMS];
+    WireLogic       _pls[LS_MAX];
+    WireMixLine     _pmx[MIXL_MAX];
     char            _pname[PROFILE_NAME_LEN] = {};
     uint16_t        _pvid = 0, _ppid = 0;
     bool            _staging = false;
@@ -250,9 +254,9 @@ private:
 
     CompView liveView() {
         AppConfig& c = _cfg->cfg;
-        return { c.channels, c.cal, &c.model_id, c.sf, c.timers, c.timer_minute_call, &c.trim_sound_off, &c.panel_io_on, &c.profile_out, c.rate2, c.chout, c.talarm };
+        return { c.channels, c.cal, &c.model_id, c.sf, c.timers, c.timer_minute_call, &c.trim_sound_off, &c.panel_io_on, &c.profile_out, c.rate2, c.chout, c.talarm, c.ls, c.mixl };
     }
-    CompView stageView() { return { _pch, _pcal, &_pmid, _psf, _ptm, _ptmc, &_ptso, &_ppio, &_pout, _pr2, _pco, _pta }; }
+    CompView stageView() { return { _pch, _pcal, &_pmid, _psf, _ptm, _ptmc, &_ptso, &_ppio, &_pout, _pr2, _pco, _pta, _pls, _pmx }; }
 
     void stageDefaults() {
         ConfigManager::setChannelDefaults(_pch, _cfg->cfg.mode);
@@ -261,6 +265,8 @@ private:
         for (auto& r : _pr2)  r = ChannelRate2{};
         for (auto& o : _pco)  o = ChannelOut{};
         for (auto& a : _pta)  a = WireTAlarm{};
+        for (auto& l : _pls)  l = WireLogic{};
+        for (auto& x : _pmx)  x = WireMixLine{};
         for (uint8_t i = 0; i < MAX_TIMERS; i++) { _ptm[i] = TimerDef{}; _ptmc[i] = true; }
         _pmid = 0; _ptso = 0; _ppio = false; _pout = 0;
     }
@@ -300,6 +306,15 @@ private:
         for (uint8_t i = 0; i < TELEM_MAX_ALARMS; i++) {     // telemetria-riasztás: szenzor, fölé (1) / alá (0), küszöb (fix tizedes), hang (0 = csipogás)
             const WireTAlarm& t = v.ta[i];
             line("ta.%u=%u,%u,%ld,%u", i, t.sensor, t.above, (long)t.value, t.track);
+        }
+        for (uint8_t i = 0; i < LS_MAX; i++) {               // logikai kapcsoló: függvény, a, b, tagadás, ÉS, x, x2, késleltetés, időtartam
+            const WireLogic& l = v.ls[i];
+            line("ls.%u=%u,%u,%u,%u,%u,%u,%u,%u,%ld,%d,%u,%u", i, l.func, l.a_type, l.a_idx, l.b_type, l.b_idx, l.neg,
+                 l.and_type, l.and_idx, (long)l.x, (int)l.x2, l.delay, l.duration);
+        }
+        for (uint8_t i = 0; i < MIXL_MAX; i++) {             // keverősor: cél, forrás, súly, eltolás, kapcsoló, jelzők
+            const WireMixLine& m = v.mx[i];
+            line("mx.%u=%u,%u,%u,%d,%d,%u,%u,%u", i, m.dest, m.src_type, m.src_idx, m.weight, m.offset, m.sw_type, m.sw_idx, m.flags);
         }
         for (uint8_t i = 0; i < MAX_TIMERS; i++)
             line("tm.%u=%d,%d,%u,%d", i, v.tm[i].enabled, (int)v.tm[i].kind, v.tm[i].start_s, v.tmc[i]);
@@ -353,7 +368,7 @@ private:
             if (e[0] == '.' && e[1] == 's' && e[2] >= '0' && e[2] < '0' + MAX_MIX_SOURCES && !e[3]) {
                 if (parseList(val, a, 5) != 5) return false;
                 MixSource& m = c.src[e[2] - '0'];
-                m.type = (SourceType)cl(a[0], 0, 7);  m.index = cl(a[1], 0, 31);
+                m.type = (SourceType)cl(a[0], 0, 8);  m.index = cl(a[1], 0, 31);
                 if (!mixSourceValid((uint8_t)m.type, m.index)) { m.type = SourceType::NONE; m.index = 0; }
                 m.weight = cl(a[2], -100, 100);       m.target = (MixTarget)cl(a[3], 0, 2);
                 m.btn_mode = (ButtonMode)cl(a[4], 0, 1);
@@ -373,14 +388,15 @@ private:
             if (i < 0 || i >= MAX_SPECIAL_FUNCS || parseList(val, a, 13) != 13) return false;
             SpecialFunction& f = v.sf[i];
             f.type = (SFType)cl(a[0], 0, (long)SFType::_COUNT - 1);
-            f.trig_type = (SourceType)cl(a[1], 0, 7);   f.trig_index = cl(a[2], 0, 31);
-            if (f.trig_type == SourceType::VAXIS || !panelSrcIndexOk(f.trig_type, f.trig_index))
+            f.trig_type = (SourceType)cl(a[1], 0, 8);   f.trig_index = cl(a[2], 0, 31);
+            if (f.trig_type == SourceType::VAXIS || !panelSrcIndexOk(f.trig_type, f.trig_index) || (f.trig_type == SourceType::LOGIC && f.trig_index >= LS_MAX))
                 { f.trig_type = SourceType::NONE; f.trig_index = 0; }
             f.trig_threshold = cl(a[3], -32768, 32767); f.trig_rising = a[4] != 0;
-            f.fire_active = a[5] != 0;                  f.override_ch = cl(a[6], 0, f.type == SFType::DUAL_RATE ? SF_DR_ALL : CRSF_NUM_CHANNELS - 1);
+            f.fire_active = a[5] != 0;                  f.override_ch = cl(a[6], 0, f.type == SFType::DUAL_RATE ? SF_DR_ALL : f.type == SFType::SAY_VALUE ? TS_COUNT - 1 : CRSF_NUM_CHANNELS - 1);
             f.override_pct = cl(a[7], -100, 100);       f.sound_track = cl(a[8], 0, 3000);
             f.timer_idx = cl(a[9], 0, MAX_TIMERS - 1);  f.timer_set_s = cl(a[10], 0, 5999);
             f.vol_min = cl(a[11], 0, 30);               f.vol_max = cl(a[12], 0, 30);
+            if (f.type == SFType::SAY_VALUE && (f.override_ch == TS_NONE || !TELEM_SENSORS[f.override_ch].numeric || f.timer_set_s > 600)) return false;
             return true;
         }
         if (!strncmp(key, "ta.", 3)) {
@@ -389,6 +405,31 @@ private:
             WireTAlarm t; t.sensor = (uint8_t)cl(a[0], 0, TS_COUNT - 1); t.above = a[1] != 0; t.value = (int32_t)a[2]; t.track = (uint16_t)cl(a[3], 0, 3000);
             if (!talarm_valid(t)) return false;
             v.ta[i] = t;
+            return true;
+        }
+        if (!strncmp(key, "mx.", 3)) {
+            long i = atol(key + 3);
+            if (i < 0 || i >= MIXL_MAX || parseList(val, a, 8) != 8) return false;
+            WireMixLine m{};
+            m.dest = (uint8_t)cl(a[0], 0, 255); m.src_type = (uint8_t)cl(a[1], 0, 255); m.src_idx = (uint8_t)cl(a[2], 0, 255);
+            m.weight = (int8_t)cl(a[3], -128, 127); m.offset = (int8_t)cl(a[4], -128, 127);
+            m.sw_type = (uint8_t)cl(a[5], 0, 255); m.sw_idx = (uint8_t)cl(a[6], 0, 255); m.flags = (uint8_t)cl(a[7], 0, 255);
+            if (!mixl_valid(m)) return false;
+            if (m.src_type == LSO_NONE) m = WireMixLine{};
+            v.mx[i] = m;
+            return true;
+        }
+        if (!strncmp(key, "ls.", 3)) {
+            long i = atol(key + 3);
+            if (i < 0 || i >= LS_MAX || parseList(val, a, 12) != 12) return false;
+            WireLogic l{};
+            l.func = (uint8_t)cl(a[0], 0, 255); l.a_type = (uint8_t)cl(a[1], 0, 255); l.a_idx = (uint8_t)cl(a[2], 0, 255);
+            l.b_type = (uint8_t)cl(a[3], 0, 255); l.b_idx = (uint8_t)cl(a[4], 0, 255); l.neg = (uint8_t)cl(a[5], 0, 255);
+            l.and_type = (uint8_t)cl(a[6], 0, 255); l.and_idx = (uint8_t)cl(a[7], 0, 255);
+            l.x = (int32_t)cl(a[8], -1000000, 1000000); l.x2 = (int16_t)cl(a[9], -32768, 32767);
+            l.delay = (uint8_t)cl(a[10], 0, 250); l.duration = (uint8_t)cl(a[11], 0, 250);
+            if (!ls_valid(l)) return false;
+            v.ls[i] = l;
             return true;
         }
         if (!strncmp(key, "tm.", 3)) {
@@ -462,8 +503,8 @@ private:
             long i = atol(key + 7);
             if (i < 0 || i >= MAX_SOUND_TRIGGERS || parseList(val, a, 5) != 5) return false;
             SoundTrigger& t = c.sound.triggers[i];
-            t.type = (SourceType)cl(a[0], 0, 7); t.index = cl(a[1], 0, 31);
-            if (t.type == SourceType::CHANNEL || t.type == SourceType::VAXIS || !panelSrcIndexOk(t.type, t.index))
+            t.type = (SourceType)cl(a[0], 0, 8); t.index = cl(a[1], 0, 31);
+            if (t.type == SourceType::CHANNEL || t.type == SourceType::VAXIS || !panelSrcIndexOk(t.type, t.index) || (t.type == SourceType::LOGIC && t.index >= LS_MAX))
                 { t.type = SourceType::NONE; t.index = 0; }
             t.threshold = cl(a[2], -32768, 32767); t.rising = a[3] != 0; t.track = cl(a[4], 0, 3000);
             return true;
@@ -545,7 +586,7 @@ private:
         if (!strcmp(cmd, "PGET")) {
             if (!parseId(arg, vid, pid, nullptr)) { err("format"); return; }
             stageDefaults(); _pname[0] = 0;
-            if (!_prof->load(vid, pid, _pch, _pcal, &_pmid, _pname, sizeof(_pname), _psf, _ptm, _ptmc, &_ptso, &_ppio, &_pout, _pr2, _pco, _pta))
+            if (!_prof->load(vid, pid, _pch, _pcal, &_pmid, _pname, sizeof(_pname), _psf, _ptm, _ptmc, &_ptso, &_ppio, &_pout, _pr2, _pco, _pta, _pls, _pmx))
                 { err("not found"); return; }
             line("name=%s", _pname);
             dumpView(stageView()); ok(); return;
@@ -572,7 +613,7 @@ private:
         if (!strcmp(cmd, "PEND")) {
             if (!_staging) { err("no PBEGIN"); return; }
             _staging = false;
-            if (!_prof->save(_pvid, _ppid, _pname, _pch, _pcal, _pmid, _psf, _ptm, _ptmc, _ptso, _ppio, _pout, _pr2, _pco, _pta)) { err("storage write failed (SD card / flash)"); return; }
+            if (!_prof->save(_pvid, _ppid, _pname, _pch, _pcal, _pmid, _psf, _ptm, _ptmc, _ptso, _ppio, _pout, _pr2, _pco, _pta, _pls, _pmx)) { err("storage write failed (SD card / flash)"); return; }
             uint16_t av, ap;
             bool is_active = _ui->activeProfile(av, ap) && av == _pvid && ap == _ppid;
             _ui->companionProfilesChanged();

@@ -233,8 +233,10 @@ void engine_loop() {
         }
     }
 
+    // logikai kapcsolók: a keverés előtt, az előző ciklus kimenetével (g_ch még azt tartja)
+    g_engine.updateLogic(in, g_ch, millis());
     // dual rate: the Dual rate functions' channel triggers see the previous cycle's output (g_ch still holds it)
-    g_mixer.mix(g_cfg.cfg.channels, in, g_ch, g_cfg.cfg.rate2, g_engine.dualRateMask(in, g_ch), g_cfg.cfg.chout);
+    g_mixer.mix(g_cfg.cfg.channels, in, g_ch, g_cfg.cfg.rate2, g_engine.dualRateMask(in, g_ch), g_cfg.cfg.chout, g_cfg.cfg.mixl);
     g_engine.applyOverrides(g_ch, in);
 
     // ── Indulási gázbiztonság ───────────────────────────────────────────────

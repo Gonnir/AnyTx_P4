@@ -5,6 +5,7 @@
 #include "profiles.h"
 #include "crsf.h"
 #include "input.h"
+#include "logic_eval.h"
 #include "voice.h"
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -49,6 +50,9 @@ public:
 
     uint16_t overriddenChannelMask() const;
     const TimerRT& timerRT(uint8_t i) const { return _timer_rt[i < MAX_TIMERS ? i : 0]; }
+    // Logikai kapcsolók: ciklusonként a keverés előtt; prev = az előző ciklus kimenete. Az eredmény az in.logic-ba kerül.
+    void     updateLogic(InputState& in, const uint16_t* prev, uint32_t now);
+    uint16_t logicState() const { return _lsev.state(); }
 
     // ── Timerek ───────────────────────────────────────────────────────────────
     // Minden timert a konfigurált induló értékre állít és megállít.
@@ -114,9 +118,13 @@ private:
     TimerRT  _timer_rt[MAX_TIMERS];
     uint32_t _timer_last_ms = 0;
     bool     _sf_was[MAX_SPECIAL_FUNCS] = {};
+    uint32_t _say_at[MAX_SPECIAL_FUNCS] = {};   // Say value: az utolsó felolvasás ideje (ismétléshez)
+    uint32_t _now = 0;
+    void     sayTelem(uint8_t sensor);
     bool     _trig_was[MAX_SOUND_TRIGGERS] = {};
     struct TAlarmRT { uint32_t since = 0, last = 0; } _ta[TELEM_MAX_ALARMS];   // telemetria-riasztások állapota
     void checkTelemAlarms(uint32_t now);
+    LogicEval _lsev;
 
     bool     _voice_link_was = false, _voice_thr_warn_was = false, _link_was_found = false, _link_ever = false;
     uint8_t  _voice_sig_tier = 0;      // 0 jó, 1 gyenge, 2 kritikus

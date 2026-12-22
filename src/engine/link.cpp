@@ -87,7 +87,8 @@ void fromWire(SpecialFunction& f, const WireSF& w) {
 }
 
 bool validSf(const WireSF& w) {
-    if (w.type >= (uint8_t)SFType::_COUNT || w.trig_type > (uint8_t)SourceType::PBTN || w.trig_type == (uint8_t)SourceType::VAXIS) return false;
+    if (w.type >= (uint8_t)SFType::_COUNT || w.trig_type > (uint8_t)SourceType::LOGIC || w.trig_type == (uint8_t)SourceType::VAXIS) return false;
+    if (w.trig_type == (uint8_t)SourceType::LOGIC && w.trig_index >= LS_MAX) return false;
     if (!panelSrcIndexOk((SourceType)w.trig_type, w.trig_index)) return false;
     if (w.trig_type == (uint8_t)SourceType::VIRT && w.trig_index >= MAX_VIRT_BUTTONS) return false;
     if (!is_bool01(w.trig_rising) || !is_bool01(w.fire_active)) return false;
@@ -98,7 +99,8 @@ bool validSf(const WireSF& w) {
     if (!in_range(w.override_pct, -100, 100)) return false;
     if (w.type == (uint8_t)SFType::OVERRIDE_CHANNEL && w.override_ch >= CRSF_NUM_CHANNELS) return false;
     if (w.type == (uint8_t)SFType::DUAL_RATE && w.override_ch > SF_DR_ALL) return false;
-    if (w.type >= (uint8_t)SFType::TIMER_SET && w.type != (uint8_t)SFType::VOLUME && w.type != (uint8_t)SFType::DUAL_RATE && w.timer_idx >= MAX_TIMERS) return false;
+    if (w.type == (uint8_t)SFType::SAY_VALUE && (w.override_ch >= TS_COUNT || !TELEM_SENSORS[w.override_ch].numeric || w.override_ch == TS_NONE || w.timer_set_s > 600)) return false;
+    if (w.type >= (uint8_t)SFType::TIMER_SET && w.type != (uint8_t)SFType::VOLUME && w.type != (uint8_t)SFType::DUAL_RATE && w.type != (uint8_t)SFType::SAY_VALUE && w.timer_idx >= MAX_TIMERS) return false;
     if (w.type == (uint8_t)SFType::TIMER_SET && w.timer_set_s > 5999) return false;
     if (w.type == (uint8_t)SFType::VOLUME && (w.vol_min > 30 || w.vol_max > 30)) return false;
     return true;
@@ -320,6 +322,7 @@ void LinkServer::sendFast() {
     }
     f.pio_btn = _in.pbtn_live; f.pio_on = _in.panel_on; f.ads_addr = _in.ads_addr;
     f.dr_active = _mixer ? _mixer->rate2Active() : 0;
+    f.ls_state = _in.logic;
     put(MSG_FAST, _seq_out++, &f, sizeof f, true);
 }
 
@@ -483,6 +486,8 @@ void LinkServer::sendCfg(uint8_t sec, uint8_t idx, uint8_t seq) {
         case CS_CAL:     { WireCal w = { c.cal[idx].min, c.cal[idx].center, c.cal[idx].max, c.cal[idx].deadband }; n = sizeof w; memcpy(buf + 2, &w, n); break; }
         case CS_SF:      { WireSF w = toWire(c.sf[idx]); n = sizeof w; memcpy(buf + 2, &w, n); break; }
         case CS_TALARM:  { if (idx >= TELEM_MAX_ALARMS) return; n = sizeof(WireTAlarm); memcpy(buf + 2, &c.talarm[idx], n); break; }
+        case CS_LOGIC:   { if (idx >= LS_MAX) return; n = sizeof(WireLogic); memcpy(buf + 2, &c.ls[idx], n); break; }
+        case CS_MIXL:    { if (idx >= MIXL_MAX) return; n = sizeof(WireMixLine); memcpy(buf + 2, &c.mixl[idx], n); break; }
         case CS_TIMER:   { WireTimer w = { c.timers[idx].enabled, (uint8_t)c.timers[idx].kind, c.timers[idx].start_s, c.timer_minute_call[idx] }; n = sizeof w; memcpy(buf + 2, &w, n); break; }
         case CS_SOUND:   { WireSound w = toWireSound(c); n = sizeof w; memcpy(buf + 2, &w, n); break; }
         case CS_PROFILE: { WireProfileMeta w = { c.model_id, c.trim_sound_off, (uint8_t)c.panel_io_on, c.profile_out }; n = sizeof w; memcpy(buf + 2, &w, n); break; }
@@ -504,6 +509,8 @@ uint8_t LinkServer::cfgGet(const LinkFrame& f) {
         case CS_PANELIO: max_idx = PANEL_SLOTS; break;
         case CS_SF:      max_idx = LINK_MAX_SF; break;
         case CS_TALARM:  max_idx = TELEM_MAX_ALARMS; break;
+        case CS_LOGIC:   max_idx = LS_MAX; break;
+        case CS_MIXL:    max_idx = MIXL_MAX; break;
         case CS_TIMER:   max_idx = LINK_MAX_TIMERS; break;
         default: return ERR_UNKNOWN;
     }
@@ -526,6 +533,10 @@ uint8_t LinkServer::cfgSet(const LinkFrame& f) {
         case CS_SF:      { if (n != sizeof(WireSF))          return ERR_SIZE; if (idx >= LINK_MAX_SF)       return ERR_RANGE; WireSF w;      memcpy(&w, d, sizeof w); return setSf(idx, w); }
         case CS_TALARM:  { if (n != sizeof(WireTAlarm))      return ERR_SIZE; if (idx >= TELEM_MAX_ALARMS)  return ERR_RANGE; WireTAlarm w;  memcpy(&w, d, sizeof w);
                            if (!talarm_valid(w)) return ERR_RANGE; _cfg->cfg.talarm[idx] = w; _cfg->markDirty(); return ERR_NONE; }
+        case CS_LOGIC:   { if (n != sizeof(WireLogic))       return ERR_SIZE; if (idx >= LS_MAX)            return ERR_RANGE; WireLogic w;   memcpy(&w, d, sizeof w);
+                           if (!ls_valid(w)) return ERR_RANGE; _cfg->cfg.ls[idx] = w; _cfg->markDirty(); return ERR_NONE; }
+        case CS_MIXL:    { if (n != sizeof(WireMixLine))     return ERR_SIZE; if (idx >= MIXL_MAX)          return ERR_RANGE; WireMixLine w; memcpy(&w, d, sizeof w);
+                           if (!mixl_valid(w)) return ERR_RANGE; if (w.src_type == LSO_NONE) w = WireMixLine{}; _cfg->cfg.mixl[idx] = w; _cfg->markDirty(); return ERR_NONE; }
         case CS_TIMER:   { if (n != sizeof(WireTimer))       return ERR_SIZE; if (idx >= LINK_MAX_TIMERS)   return ERR_RANGE; WireTimer w;   memcpy(&w, d, sizeof w); return setTimer(idx, w); }
         case CS_SOUND:   { if (n != sizeof(WireSound))       return ERR_SIZE; WireSound w;       memcpy(&w, d, sizeof w); return setSound(w); }
         case CS_PROFILE: { if (n != sizeof(WireProfileMeta)) return ERR_SIZE; WireProfileMeta w; memcpy(&w, d, sizeof w); return setProfileMeta(w); }
@@ -621,7 +632,7 @@ uint8_t LinkServer::setSound(const WireSound& w) {
     if (!is_bool01(w.enabled) || w.volume > 30) return ERR_RANGE;
     for (uint8_t i = 0; i < LINK_MAX_TRIGGERS; i++) {
         const WireSoundTrig& t = w.triggers[i];
-        if (t.type > (uint8_t)SourceType::PBTN || t.type == (uint8_t)SourceType::CHANNEL || t.type == (uint8_t)SourceType::VAXIS || !is_bool01(t.rising)) return ERR_RANGE;
+        if (t.type > (uint8_t)SourceType::LOGIC || (t.type == (uint8_t)SourceType::LOGIC && t.index >= LS_MAX) || t.type == (uint8_t)SourceType::CHANNEL || t.type == (uint8_t)SourceType::VAXIS || !is_bool01(t.rising)) return ERR_RANGE;
         if (!panelSrcIndexOk((SourceType)t.type, t.index)) return ERR_RANGE;
         if (t.type == (uint8_t)SourceType::VIRT && t.index >= MAX_VIRT_BUTTONS) return ERR_RANGE;
         if (t.type == (uint8_t)SourceType::AXIS   && t.index >= MAX_INPUT_AXES)    return ERR_RANGE;

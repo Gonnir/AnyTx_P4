@@ -15,7 +15,7 @@ int main() {
     PanelCmdResult r;
     std::string g = run(p, "UGET", &r);
     CHECK(r.handled && !r.changed);
-    CHECK(g == "u.bright=70\nu.dim=10,3\nu.theme=2\nu.bat=2,3600,3400,1012\nu.batsnd=77,78\nu.fx=1\nu.beep=1,60,1,10\nu.beepfb=1\nOK\n");
+    CHECK(g == "u.bright=70\nu.dim=10,3\nu.theme=2\nu.bat=2,3600,3400,1012\nu.batsnd=77,78\nu.fx=1\nu.beep=1,60,1,10\nu.beepfb=1\nu.log=1,0,10\nOK\n");
 
     // visszaállítás egy másik (gyári) panelre: a mentés minden sora visszaírva ugyanazt adja
     PanelPrefs q; bool any = false;

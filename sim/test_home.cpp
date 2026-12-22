@@ -51,7 +51,7 @@ int main() {
     HomeLayout ax; ax.vax_kind[0] = VAX_SW6; ax.vax_value[0] = 13; ax.vax_kind[1] = VAX_SPRING; ax.vax_value[1] = 70; ax.vax_kind[2] = 9; home_sanitize(ax);
     CHECK(ax.vax_value[0] == 20); CHECK(ax.vax_value[1] == 0); CHECK(ax.vax_kind[2] == VAX_SLIDER);
     CHECK(vax_sw6_value(0) == -100 && vax_sw6_value(5) == 100 && vax_sw6_pos(-60) == 1 && vax_sw6_pos(100) == 5);
-    CHECK(strcmp(home_widget_name(HW_VAX1 + 2), "Virtual axis 3") == 0 && HW_COUNT == HW_TELEM + 1 && strcmp(home_widget_name(HW_TIMER_HUGE), "Timer (large)") == 0);
+    CHECK(strcmp(home_widget_name(HW_VAX1 + 2), "Virtual axis 3") == 0 && HW_COUNT == HW_GPS + 1 && strcmp(home_widget_name(HW_TIMER_HUGE), "Timer (large)") == 0);
 
     // képes widgetek: saját képhely, megosztott hely szétválasztása, hibás név, régi (rövidebb) v3-as fájl
     {   HomeLayout im; im.w[0][0] = HW_IMAGE; im.w[0][1] = HW_IMAGE; im.w[0][2] = HW_TIMER;

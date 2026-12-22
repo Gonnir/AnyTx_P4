@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include "hal.h"
 #include "config.h"
+#include "mixes.h"
 #include "hid_parser.h"
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -54,6 +55,7 @@ struct InputState {
     int16_t     pval[PANEL_SLOTS]           = {};    // feldolgozott érték a panel_on-tól függetlenül (beállításhoz)
     uint16_t    pbtn_live                   = 0;     // a gombok állapota a panel_on-tól függetlenül (beállításhoz)
     uint8_t     ads_addr                    = 0;     // ADS1115: 0 ki, 1 nem található, 0x48..0x4B megvan
+    uint16_t    logic                       = 0;     // bit i = L(i+1) logikai kapcsoló be (a motor tölti ki, a keverés előtt)
 };
 
 // PPM ISR globals
@@ -186,7 +188,8 @@ public:
              const InputState&   in,
              uint16_t            out[CRSF_NUM_CHANNELS],
              const ChannelRate2* rate2 = nullptr, uint16_t rate2_mask = 0,
-             const ChannelOut* chout = nullptr);   // servo layer: subtrim, min/max, slow (nullptr: none)
+             const ChannelOut* chout = nullptr,    // servo layer: subtrim, min/max, slow (nullptr: none)
+             const WireMixLine* mixl = nullptr);   // szabad keverősorok (shared/mixes.h), a szervó-réteg előtt
     uint16_t rate2Active() const { return _r2_active; }   // the channels that used their second rate last time
 
     // True while the input link is considered lost

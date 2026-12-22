@@ -201,14 +201,14 @@ Alul négy fül:
   A görbeszerkesztő nagy, ujjal húzható grafikonnal dolgozik, és oda tér vissza, ahonnan nyílt.
 - **Model** – ami a modellel/profillal együtt mentődik:
   - *Active model*: Profiles, Setup wizard, **Model settings** (kimenet, Model ID, panelgombok be/ki);
-  - *Controls*: Calibration, Special functions, Timers;
-  - *Telemetry and screen*: Telemetry, Home screen.
+  - *Controls*: Calibration, Logic switches, Mixes, Special functions, Timers;
+  - *Telemetry and screen*: Telemetry, Find model, Home screen.
 - **System** – ami a készüléké:
   - *Radio link*: ELRS Setup (élő paraméterfa a modulból), Output setup, Wireless;
   - *Input*: Input device, USB options, Panel I/O;
   - *Sound and alerts*: **Sound setup** (hang, hangerő, Events, Triggers, Beeps), Safety;
   - *Display and power*: Display, Battery;
-  - *System*: Input info, Device (tárhely, újraindítás, safe mode, gyári visszaállítás).
+  - *System*: Flight log, Input info, Device (tárhely, újraindítás, safe mode, gyári visszaállítás).
 - A Sound setup a System fülre került, mert a hangbeállítás a készüléké, nem profilonkénti. A System fülön
   korábban külön is ott volt a hang kapcsolója és hangereje, ez a duplikáció megszűnt. A Beeps sorai saját
   oldalra kerültek, az akku-riasztások hangjai pedig az Events lista végére.
@@ -317,8 +317,78 @@ ezeket feldolgozza:
   - A régebbi elrendezés-fájlokban csak az első érték van meg, a másik kettő üres.
 - Webes szerkesztő: a *Special functions* lap alján, a *Telemetry alarms* részben. Companion-kulcs:
   `ta.N=szenzor,felett(0/1),küszöb,hangsáv`. A küszöb a szenzor tizedeseivel egész szám, például 105 = 10,5 V.
-- A belső link-protokoll verziója 11 lett. A motor és a kijelző ugyanabban a firmware-ben van, ezért ez csak a
+- A belső link-protokoll verziója 13 (12: logikai kapcsolók, 13: keverősorok és Say value). A motor és a kijelző ugyanabban a firmware-ben van, ezért ez csak a
   fejlesztésnél számít.
+
+### Logikai kapcsolók (Model › Controls › Logic switches)
+
+16 feltétel (L1–L16), amelyek kapcsolóként használhatók. Választható speciális funkció triggereként, hang-triggerként,
+csatornaforrásként (be = a cél-érték, mint egy gomb), keverősor feltételeként, és a repülési napló indítójaként is.
+
+| Függvény | Jelentés |
+|---|---|
+| a > x, a < x | analóg forrás egy értékhez képest |
+| \|a\| > x, \|a\| < x | ugyanez abszolút értékkel |
+| a > b, a < b | két analóg forrás egymáshoz képest |
+| a AND b, a OR b, a XOR b | két kapcsoló-forrás, mindkettő tagadható |
+| Sticky | az *a* bekapcsolja, a *b* kikapcsolja; a kikapcsoló az erősebb |
+| Timer | *x* ideig be, *x2* ideig ki, ismétlődve, amíg az ÉS-feltétel áll |
+
+- **Analóg forrás:** bemeneti tengely, csatornakimenet, virtuális tengely, panelpot (%), telemetria-szenzor (a
+  szenzor egységében, pl. 10,5 V), időzítő (másodperc).
+- **Kapcsoló-forrás:** bemeneti gomb, virtuális gomb, panelgomb, másik logikai kapcsoló.
+- **ÉS-feltétel:** minden kapcsolóhoz adható egy további feltétel (tagadható).
+- **Delay:** ennyi ideig kell fennállnia a feltételnek a bekapcsoláshoz; kikapcsolni azonnal kapcsol.
+- **Duration:** a bekapcsolás után csak ennyi ideig marad be (impulzus). Újra csak akkor jön, ha a feltétel
+  előbb megszűnik.
+- A kiértékelés a motorban fut, ciklusonként egyszer, a keverés előtt. Egy kapcsoló a kisebb sorszámúakat frissen,
+  a nagyobbakat az előző ciklusból látja.
+- A listában zöld pötty jelzi a bekapcsolt állapotot, a szerkesztőben „Now: ON / off”.
+- Webes szerkesztő: *Special functions* lap, *Logic switches* rész (`ls.N` kulcs).
+
+### Szabad keverők (Model › Controls › Mixes)
+
+16 keverősor. Mindegyik egy forrást súllyal és eltolással **hozzáad** egy csatornához, vagy **lecseréli** annak
+értékét, opcionálisan egy kapcsolóhoz kötve (tagadható).
+- **Forrás:** fix 100 %, bemeneti tengely, csatorna, virtuális tengely, panelpot, vagy egy gomb / logikai
+  kapcsoló (−100 / +100 %).
+- **Sorrend:** a sorok a csatorna saját forrásai, görbéje, súlya és trimje után futnak, sorrendben, a
+  szervó-réteg (subtrim, végkitérés, lassítás) előtt.
+- **Csatorna mint forrás:** a csatorna keverés előtti értéke számít, így két sor nem hivatkozhat körbe.
+- **Példák:** csűrő a fékszárny-csatornába, gáz a magassági kormányba, vagy fix eltolás egy kapcsolóra.
+- A Channels listában a „+N mix” jelzi, hány sor keveri az adott csatornát.
+- Webes szerkesztő: *Channels* lap alja, *Mixes* rész (`mx.N` kulcs).
+
+### Telemetria felolvasása (speciális funkció: Say value)
+
+- A kiválasztott szenzor értékét az EdgeTX hangcsomag szám- és mértékegység-fájljaiból mondja be, pl.
+  „eleven point eight volts” vagy „one thousand two hundred thirty-four milliamp-hours”.
+- **Repeat every:** amíg a trigger áll, ennyi másodpercenként ismétli (0 = csak egyszer, az élre).
+- Friss adat nélkül „telemetry lost” szól.
+- A hangsor egymás után játszódik le (a sor 12 elem hosszú).
+
+### Repülési napló (System › Flight log)
+
+- **Record:** *Off*, *While telemetry* (amíg a vevő vagy az FC adatot küld) vagy *While a logic switch* (pl.
+  élesítéskor).
+- **Interval:** 0,2 / 0,5 / 1 / 2 / 5 s.
+- **Fájl:** `anytx/logs/<modell>-001.csv`, minden rögzítés új sorszámot kap.
+- **Oszlopok:** idő, GPS-pozíció, sebesség, irány, műholdak, akku (V, A, mAh, %), magasság, emelkedés, pitch / roll
+  / yaw, légsebesség, LQ / RSSI / SNR, repülési mód, mind a 16 csatorna (%).
+- Rövid, 5 s-nál rövidebb kimaradás nem bontja két fájlra a naplót.
+
+### Find model (Model › Telemetry and screen › Find model) és a Model position widget
+
+- **Utolsó pozíció:** az utolsó érvényes GPS-pozíciót (műholdakkal, nem 0,0) a kijelző folyamatosan tárolja. Akkor
+  is megvan, ha a widget nincs kint.
+- **Mentés:** az `anytx/lastpos.txt` fájlba kerül, ha 10 s-nál régebben mentett és változott, és azonnal, amikor a
+  jel elvész. Így újraindítás után is megmarad.
+- **Az oldal tartalma:** koordináták, kor („Live”, „35 s ago”, „Before the last restart”), GPS-magasság,
+  műholdak, sebesség.
+- **QR-kód:** `https://maps.google.com/?q=<lat>,<lon>` linket tartalmaz. A telefon kamerájával beolvasva térképen
+  nyílik meg a pozíció.
+- **Model position widget:** 2 egység, balra a koordináták és a kor, jobbra a QR-kód. Koppintásra a Find model
+  oldalt nyitja.
 
 ### Beállító varázsló (Model › Setup wizard)
 
@@ -401,7 +471,7 @@ kitölti (lapozó pöttyökkel együtt is). Minden widget egész számú egység
 | Méret | Widgetek |
 |---|---|
 | 1 egység | Timer (slim), All timers, Link summary, Channels 1–8 / 5–12 / 9–16, Model info, Telemetry, Virtual axis, Trims (legfeljebb 4 trim), Virtual buttons (egy sor, 1–4 gomb), üres gomb-widget |
-| 2 egység | Gimbals, Timer, Timer (huge), Link stats, Channels (all 16), Model image, Trims (5–8 trim), Virtual buttons (két sor, 5–8 gomb), Big virtual buttons (soronként) |
+| 2 egység | Model position (GPS + QR), Gimbals, Timer, Timer (huge), Link stats, Channels (all 16), Model image, Trims (5–8 trim), Virtual buttons (két sor, 5–8 gomb), Big virtual buttons (soronként) |
 | 4 egység | Big virtual buttons, 3–4 gomb (2 × 2) |
 
 - Az alapoldal (Gimbals 2 + Timer 2 + Link stats 2 + Channels 5–12 1) pont 7 egység.

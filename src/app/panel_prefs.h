@@ -24,6 +24,10 @@ struct PanelPrefs {
     uint8_t  beep_trim     = 1;     // trim-csipogás (magasság a helyzet szerint, külön jelzés középen és a végeken)
     uint8_t  beep_countdown = 10;   // visszaszámlálás: ennyi mp-től csipog lejárás előtt (0 = ki, 5, 10, 20, 30)
     uint8_t  beep_fallback = 1;     // ha egy hangfájl hiányzik (vagy nincs SD-kártya): riasztó csipogás helyette
+    // repülési napló SD-re (CSV, /anytx/logs): mikor ír, és milyen sűrűn
+    uint8_t  log_mode      = 1;     // 0 = ki, 1 = amíg friss telemetria jön, 2 = amíg a log_ls logikai kapcsoló be van
+    uint8_t  log_ls        = 0;     // 0..15 = L1..L16 (log_mode 2)
+    uint8_t  log_period    = 10;    // 0,1 s egységben: 2, 5, 10, 20 vagy 50
 };
 // Megszólalhat-e egy motor felől jött csipogás (EV_BEEP) a beállítások szerint.
 inline bool beep_allowed(const PanelPrefs& p, uint8_t kind, uint8_t param) {
@@ -49,7 +53,7 @@ inline bool prefs_equal(const PanelPrefs& a, const PanelPrefs& b) {
            a.bat_cells == b.bat_cells && a.bat_warn_mv == b.bat_warn_mv && a.bat_crit_mv == b.bat_crit_mv && a.bat_snd_low == b.bat_snd_low &&
            a.bat_snd_crit == b.bat_snd_crit && a.bat_cal == b.bat_cal && a.menu_fx == b.menu_fx && a.snd_defaults == b.snd_defaults &&
            a.beep_on == b.beep_on && a.beep_level == b.beep_level && a.beep_trim == b.beep_trim && a.beep_countdown == b.beep_countdown &&
-           a.beep_fallback == b.beep_fallback;
+           a.beep_fallback == b.beep_fallback && a.log_mode == b.log_mode && a.log_ls == b.log_ls && a.log_period == b.log_period;
 }
 
 inline uint8_t prefs_clamp(uint8_t v, uint8_t lo, uint8_t hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -66,6 +70,8 @@ inline void prefs_sanitize(PanelPrefs& p) {
     if (p.menu_fx > 1) p.menu_fx = 1;
     if (p.beep_on > 1) p.beep_on = 1; if (p.beep_trim > 1) p.beep_trim = 1; if (p.beep_fallback > 1) p.beep_fallback = 1;
     p.beep_level = prefs_clamp(p.beep_level, 10, 100);
+    if (p.log_mode > 2) p.log_mode = 1; if (p.log_ls > 15) p.log_ls = 0;
+    { const uint8_t ok[] = { 2, 5, 10, 20, 50 }; uint8_t best = 10; for (uint8_t v : ok) if (v == p.log_period) best = v; p.log_period = best; }
     { const uint8_t ok[] = { 0, 5, 10, 20, 30 }; uint8_t best = 10; for (uint8_t v : ok) if (v == p.beep_countdown) best = v; p.beep_countdown = best; }
 }
 

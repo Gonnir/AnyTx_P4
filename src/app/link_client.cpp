@@ -80,12 +80,14 @@ void LinkClient::elrsWrite(const WireElrsWrite& w) {
 void LinkClient::startSync() {
     _qn = 0; _busy = false; _hold = false;            // a régi kérések az előző munkamenetéi
     _m.ok_global = _m.ok_sound = _m.ok_prof = false;
-    _m.ok_tm = 0; _m.ok_sf = _m.ok_cal = _m.ok_ch = 0; _m.ok_pio = 0; _m.ok_talarm = 0;
+    _m.ok_tm = 0; _m.ok_sf = _m.ok_cal = _m.ok_ch = 0; _m.ok_pio = 0; _m.ok_talarm = 0; _m.ok_ls = 0; _m.ok_mixl = 0;
     _m.synced = false;
     get(CS_GLOBAL, 0); get(CS_SOUND, 0); get(CS_PROFILE, 0);
     for (uint8_t i = 0; i < LINK_MAX_TIMERS; i++)   get(CS_TIMER,   i);
     for (uint8_t i = 0; i < LINK_MAX_SF; i++)       get(CS_SF,      i);
     for (uint8_t i = 0; i < TELEM_MAX_ALARMS; i++)  get(CS_TALARM,  i);
+    for (uint8_t i = 0; i < LS_MAX; i++)            get(CS_LOGIC,   i);
+    for (uint8_t i = 0; i < MIXL_MAX; i++)          get(CS_MIXL,    i);
     for (uint8_t i = 0; i < LINK_NUM_CHANNELS; i++) get(CS_CHANNEL, i);
     for (uint8_t i = 0; i < LINK_MAX_AXES; i++)     get(CS_CAL,     i);
     for (uint8_t i = 0; i < LINK_PANEL_SLOTS; i++)  get(CS_PANELIO, i);
@@ -108,6 +110,8 @@ const void* LinkClient::cacheFor(uint8_t s, uint8_t i, size_t& sz) {
         case CS_TIMER:   if (i < LINK_MAX_TIMERS)   { sz = sizeof _m.tm[0];  return &_m.tm[i]; }  break;
         case CS_SF:      if (i < LINK_MAX_SF)       { sz = sizeof _m.sf[0];  return &_m.sf[i]; }  break;
         case CS_TALARM:  if (i < TELEM_MAX_ALARMS)  { sz = sizeof _m.talarm[0]; return &_m.talarm[i]; } break;
+        case CS_LOGIC:   if (i < LS_MAX)            { sz = sizeof _m.ls[0]; return &_m.ls[i]; } break;
+        case CS_MIXL:    if (i < MIXL_MAX)          { sz = sizeof _m.mixl[0]; return &_m.mixl[i]; } break;
         case CS_CAL:     if (i < LINK_MAX_AXES)     { sz = sizeof _m.cal[0]; return &_m.cal[i]; } break;
         case CS_PANELIO: if (i < LINK_PANEL_SLOTS)  { sz = sizeof _m.pio[0]; return &_m.pio[i]; } break;
         case CS_CHANNEL: if (i < LINK_NUM_CHANNELS) { sz = sizeof _m.ch[0];  return &_m.ch[i]; }  break;
@@ -124,6 +128,8 @@ void LinkClient::applyCfg(uint8_t s, uint8_t i, const uint8_t* d, uint8_t n) {
         case CS_TIMER:   if (i < LINK_MAX_TIMERS)   { TAKE(_m.tm[i],  _m.ok_tm  |= (1u << i)); } break;
         case CS_SF:      if (i < LINK_MAX_SF)       { TAKE(_m.sf[i],  _m.ok_sf  |= (1u << i)); } break;
         case CS_TALARM:  if (i < TELEM_MAX_ALARMS)  { TAKE(_m.talarm[i], _m.ok_talarm |= (uint8_t)(1u << i)); } break;
+        case CS_LOGIC:   if (i < LS_MAX)            { TAKE(_m.ls[i], _m.ok_ls |= (uint16_t)(1u << i)); } break;
+        case CS_MIXL:    if (i < MIXL_MAX)          { TAKE(_m.mixl[i], _m.ok_mixl |= (uint16_t)(1u << i)); } break;
         case CS_CHANNEL: if (i < LINK_NUM_CHANNELS) { TAKE(_m.ch[i],  _m.ok_ch  |= (1u << i)); } break;
         case CS_CAL:     if (i < LINK_MAX_AXES)     { TAKE(_m.cal[i], _m.ok_cal |= (1u << i)); } break;
         case CS_PANELIO: if (i < LINK_PANEL_SLOTS)  { TAKE(_m.pio[i], _m.ok_pio |= (uint16_t)(1u << i)); } break;

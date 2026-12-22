@@ -40,7 +40,7 @@ void task(void*) {
     static Mp3Player& mp3 = *new (heap_caps_malloc(sizeof(Mp3Player), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) Mp3Player;
     static ToneGen tone;                               // hanggenerátor: a fájl fölé keverve (src/audio/tone.h)
     AudioStream* dec = nullptr; bool playing = false;
-    uint16_t pend[4]; uint8_t pn = 0;                  // várakozó sávok: a perc-bemondás "szám + percek" párja ide kerül
+    uint16_t pend[12]; uint8_t pn = 0;                  // várakozó sávok: a perc-bemondás "szám + percek" párja ide kerül
     auto start = [&](uint16_t track) -> bool {
         const char* name = g_idx ? g_idx->find(track) : nullptr;
         if (!name) {
@@ -67,7 +67,7 @@ void task(void*) {
             wait = 0;
             if (c.t == C_BEEP) { if (g_beepLevel) tone.pattern((uint8_t)(c.track >> 8), (uint8_t)c.track); continue; }   // a fájlt nem állítja le
             if (c.t == C_QUEUE) {                       // sorba: csak ha éppen szól valami, különben indul
-                if (playing) { if (pn < 4) pend[pn++] = c.track; }
+                if (playing) { if (pn < 12) pend[pn++] = c.track; }
                 else start(c.track);
                 continue;
             }
@@ -120,7 +120,7 @@ void audio_begin(const SoundIndex* idx, const char* dir) {
     pinMode(PIN_PA_EN, OUTPUT); digitalWrite(PIN_PA_EN, LOW);   // az erősítő csak a kodek után kapcsol be (nincs pattanás)
 
     g_idx = idx; snprintf(g_dir, sizeof g_dir, "%s", dir);
-    g_q = xQueueCreate(8, sizeof(Cmd));
+    g_q = xQueueCreate(16, sizeof(Cmd));   // egy felolvasott érték akár 6-7 sáv
 
     i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     cc.dma_desc_num = 6; cc.dma_frame_num = FR; cc.auto_clear = true;   // üresjáratban a DMA nullákat ad: csend, nincs zaj

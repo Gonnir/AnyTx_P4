@@ -1,4 +1,6 @@
 #include "home.h"
+#include "gpslog.h"
+#include "findmodel.h"
 #include "model_image.h"
 #include "fx.h"
 #include "theme.h"
@@ -40,12 +42,13 @@ struct WInst {
     lv_obj_t *imgCard = nullptr, *imgObj = nullptr, *imgHint = nullptr, *imgName = nullptr; char imgFile[HOME_IMG_NAME] = "";
     // telemetria
     uint8_t ts[3] = {}; int tn = 0; lv_obj_t *tlName[3] = {}, *tlVal[3] = {};
+    lv_obj_t *gpQr = nullptr, *gpLat = nullptr, *gpLon = nullptr, *gpAge = nullptr, *gpInfo = nullptr; uint32_t gpAt = 0;
     // virtuális tengely
     int vx = -1; lv_obj_t *vxSlider = nullptr, *vxVal = nullptr, *vxBtn[6] = {}, *vxLbl[6] = {};
 };
 
 struct HomeCtx {
-    Model* m = nullptr; LinkClient* link = nullptr; void (*openEditor)() = nullptr;
+    Model* m = nullptr; LinkClient* link = nullptr; void (*openEditor)() = nullptr; void (*openFind)() = nullptr;
     HomeLayout own; HomeLayout* L = &own; HomeStore* store = nullptr;
     lv_obj_t *root = nullptr, *tv = nullptr, *dots = nullptr, *dot[HOME_MAX_PAGES] = {};
     lv_obj_t *tile[HOME_MAX_PAGES] = {}, *col[HOME_MAX_PAGES] = {};
@@ -616,6 +619,30 @@ static void build_telem(WInst& w, lv_obj_t* c, int p, int i) {
         if (k) { lv_obj_t* ln = make_plain(card, x, 14, 1, 58); lv_obj_set_style_bg_opa(ln, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(ln, col(LINE), 0); }
     }
 }
+// A modell utolsó GPS-pozíciója: balra a koordináták és a kor, jobbra QR-kód a térképes linkkel. Koppintás: Find model oldal.
+static void build_gps(WInst& w, lv_obj_t* c) {
+    w.root = wroot(c, 2, true); lv_obj_t* card = w.root;
+    const int QS = home_units_px(2) - 16;
+    cap(card, "MODEL POSITION", 16, 12);
+    w.gpLat = make_label(card, "--", F24, TEXT); lv_obj_set_pos(w.gpLat, 16, 40);
+    w.gpLon = make_label(card, "", F24, TEXT); lv_obj_set_pos(w.gpLon, 16, 72);
+    w.gpAge = make_label(card, "", F16, MUTED); lv_obj_set_pos(w.gpAge, 16, 112);
+    w.gpInfo = make_label(card, "", F14, DIM); lv_obj_set_width(w.gpInfo, WW - QS - 40); lv_label_set_long_mode(w.gpInfo, LV_LABEL_LONG_DOT); lv_obj_set_pos(w.gpInfo, 16, 140);
+    w.gpQr = gps_qr_create(card, QS); lv_obj_align(w.gpQr, LV_ALIGN_RIGHT_MID, -8, 0);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(card, [](lv_event_t*) { if (h.openFind) h.openFind(); }, LV_EVENT_CLICKED, nullptr);
+    w.gpAt = 0;
+}
+static void update_gps(WInst& w) {
+    uint32_t now = lv_tick_get(); if (w.gpAt && now - w.gpAt < 500) return; w.gpAt = now ? now : 1;
+    const LastPos& p = gpslog_last(); char b[48];
+    if (p.valid) { set_text_if_changed(w.gpLat, gps_coord_text(p.lat, true, b, sizeof b)); set_text_if_changed(w.gpLon, gps_coord_text(p.lon, false, b, sizeof b));
+                   snprintf(b, sizeof b, "%u sats, %d m", p.sats, p.galt_m); set_text_if_changed(w.gpInfo, b); }
+    else { set_text_if_changed(w.gpLat, "No position"); set_text_if_changed(w.gpLon, ""); set_text_if_changed(w.gpInfo, "Needs GPS telemetry"); }
+    gps_age_text(p, now, b, sizeof b); set_text_if_changed(w.gpAge, b);
+    lv_obj_set_style_text_color(w.gpAge, col(p.live ? OK : (p.valid ? WARN : MUTED)), 0);
+    gps_qr_set(w.gpQr, p.lat, p.lon, p.valid);
+}
 static void update_telem(WInst& w, const Model& m) {
     for (int k = 0; k < w.tn; k++) {
         uint8_t sn = w.ts[k]; char b[40];
@@ -695,6 +722,7 @@ static void do_rebuild() {
                 case HW_MODEL:    build_model(w, c); break;
                 case HW_IMAGE:    build_image(w, c, p, i); break;
                 case HW_TELEM:    build_telem(w, c, p, i); break;
+                case HW_GPS:      build_gps(w, c); break;
                 case HW_VAX1: case HW_VAX1 + 1: case HW_VAX1 + 2: case HW_VAX1 + 3:
                 case HW_VAX1 + 4: case HW_VAX1 + 5: case HW_VAX1 + 6: case HW_VAX8: build_vax(w, c, w.type - HW_VAX1); break;
                 default: w.type = HW_NONE; break;
@@ -737,6 +765,7 @@ const char* const* home_virt_opts() {
     for (int i = 0; i < HOME_VIRT_MAX; i++) { virt_label(i, txt[i], sizeof txt[i]); opts[i] = txt[i]; }
     return opts;
 }
+void home_set_find_cb(void (*cb)()) { h.openFind = cb; }
 void home_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*openEditor)()) {
     h.m = m; h.link = link; h.openEditor = openEditor;
     h.root = make_plain(parent, 0, 0, SW, CONTENT_H);
@@ -807,6 +836,7 @@ void home_update() {
                 case HW_MODEL:    update_model(w, m); break;
                 case HW_IMAGE:    update_image(w, m); break;
                 case HW_TELEM:    update_telem(w, m); break;
+                case HW_GPS:      update_gps(w); break;
                 default: break;
             }
             if (h.dirty) return;
@@ -889,7 +919,7 @@ const char* const VMODE_TITLES[HOME_VIRT_MAX] = { "Virt 1 mode", "Virt 2 mode", 
 const char* wOpts[HW_COUNT - 1];
 // A "Add widget" lista sorrendje (az időzítők, a csatornák és a virtuális vezérlők együtt)
 const uint8_t ADD_ORDER[HW_COUNT - 1] = { HW_GIMBALS, HW_TRIMS, HW_TIMER, HW_TIMER_SLIM, HW_TIMER_HUGE, HW_TIMERS, HW_LINK, HW_LINK_BAR,
-                                          HW_CH1_8, HW_CH5_12, HW_CH9_16, HW_CH_ALL, HW_MODEL, HW_IMAGE, HW_TELEM, HW_VIRT, HW_VIRT_BIG,
+                                          HW_CH1_8, HW_CH5_12, HW_CH9_16, HW_CH_ALL, HW_MODEL, HW_IMAGE, HW_TELEM, HW_GPS, HW_VIRT, HW_VIRT_BIG,
                                           HW_VAX1, HW_VAX1 + 1, HW_VAX1 + 2, HW_VAX1 + 3, HW_VAX1 + 4, HW_VAX1 + 5, HW_VAX1 + 6, HW_VAX8 };
 
 lv_obj_t* sec(const char* t) { lv_obj_t* l = make_title(cf.list, t, F14, ACC); lv_obj_set_style_pad_top(l, 10, 0); lv_obj_set_style_pad_left(l, 6, 0); return l; }

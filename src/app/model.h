@@ -34,12 +34,15 @@ struct Model {
     WireCal         cal[LINK_MAX_AXES]    = {};
     WireChannel     ch[LINK_NUM_CHANNELS] = {};
     WirePanelPin    pio[LINK_PANEL_SLOTS] = {};
+    WireMixLine     mixl[MIXL_MAX] = {};             // szabad keverősorok (profilonként)
+    WireLogic       ls[LS_MAX] = {};                 // logikai kapcsolók (profilonként); az állapotuk: fast.ls_state
     WireTAlarm      talarm[TELEM_MAX_ALARMS] = {};   // telemetria-riasztások (profilonként)      // a panel JP1-lábai (0..6) és az ADS1115 A0..A3 (7..10) funkciója (globális)
     bool ok_global = false, ok_sound = false, ok_prof = false;
     uint8_t  ok_tm = 0;
     uint16_t ok_sf = 0, ok_cal = 0, ok_ch = 0;
     uint16_t ok_pio = 0;
     uint8_t  ok_talarm = 0;
+    uint16_t ok_ls = 0, ok_mixl = 0;
     uint32_t rev = 0;                // minden cache-változáskor nő: a UI ebből tudja, mikor frissítsen
 
     // ── profilok / ELRS ──

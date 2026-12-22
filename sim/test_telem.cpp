@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <string>
 #include "telem.h"
+#include "../src/engine/say.h"
+#include <vector>
 static int fails = 0, checks = 0;
 #define CHECK(x) do { checks++; if (!(x)) { fails++; printf("FAIL %d: %s\n", __LINE__, #x); } } while (0)
 static std::string F(const WireTelem& t, uint8_t s) { char b[48]; telem_format(t, s, b, sizeof b); return b; }
@@ -29,6 +31,19 @@ int main(int argc, char** argv) {
     CHECK(talarm_valid(WireTAlarm{TS_VOLT, 0, 0, 105})); CHECK(talarm_valid(WireTAlarm{TS_RSSI, 0, 12, -100}));
     CHECK(!talarm_valid(WireTAlarm{TS_VOLT, 2, 0, 105})); CHECK(!talarm_valid(WireTAlarm{TS_COUNT, 0, 0, 0}));
     CHECK(!talarm_valid(WireTAlarm{TS_FMODE, 0, 0, 0})); CHECK(!talarm_valid(WireTAlarm{TS_BATPCT, 0, 0, 101})); CHECK(!talarm_valid(WireTAlarm{TS_RSSI, 1, 0, 5}));
+    // felolvasás: EdgeTX-sávok
+    auto S = [](uint8_t sn, int32_t v) { uint16_t o[SAY_MAX]; int n = say_value(sn, v, o, SAY_MAX); return std::vector<uint16_t>(o, o + n); };
+    CHECK((S(TS_VOLT, 118) == std::vector<uint16_t>{ 12, 1182, 1115 }));           // eleven point eight volts
+    CHECK((S(TS_VOLT, 10) == std::vector<uint16_t>{ 2, 1114 }));                   // one volt
+    CHECK((S(TS_USED, 1234) == std::vector<uint16_t>{ 2, 1110, 1102, 35, 1141 })); // one thousand two hundred thirty-four mAh
+    CHECK((S(TS_VSPD, -15) == std::vector<uint16_t>{ 1112, 2, 1179, 1123 }));      // minus one point five m/s
+    CHECK((S(TS_BATPCT, 100) == std::vector<uint16_t>{ 1101, 1139 }));             // one hundred percent
+    CHECK((S(TS_SATS, 0) == std::vector<uint16_t>{ 1 }));                          // zero (no unit)
+    CHECK((S(TS_GALT, 15000) == std::vector<uint16_t>{ 16, 1110, 1131 }));         // fifteen thousand meters
+    CHECK((S(TS_ALT, 1205) == std::vector<uint16_t>{ 1101, 21, 1179, 1131 }));     // 120.5 m
+    CHECK((S(TS_RSSI, -98) == std::vector<uint16_t>{ 1112, 99, 1453 }));
+    CHECK(S(TS_FMODE, 0).empty() && S(TS_GPS, 0).empty() && S(TS_NONE, 5).empty());
+    { uint16_t o[3]; CHECK(say_value(TS_USED, 1234, o, 3) == 3); }                // rövid pufferbe nem ír túl
     // a webes táblázat ugyanaz-e (név, egység, tizedes, szám, tartomány)
     if (argc > 2 && !strcmp(argv[1], "--web")) {
         FILE* f = fopen(argv[2], "rb"); CHECK(f);

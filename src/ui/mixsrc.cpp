@@ -5,14 +5,15 @@
 #include "learn.h"
 #include "home.h"
 #include "pio.h"
+#include "logic.h"
 #include <stdio.h>
 #include <string.h>
 
 namespace ui {
 
-static const char* const TYPE_OPTS[]   = { "None", "Axis", "Button", "Virtual button", "Virtual axis", "Panel pot", "Panel button" };
-static const uint8_t TYPE_OF[7] = { SRC_NONE, SRC_AXIS, SRC_BUTTON, SRC_VIRT, SRC_VAXIS, SRC_PAXIS, SRC_PBTN };   // választó-index -> forrástípus
-static int type_idx(uint8_t t) { for (int i = 0; i < 7; i++) if (TYPE_OF[i] == t) return i; return 0; }
+static const char* const TYPE_OPTS[]   = { "None", "Axis", "Button", "Virtual button", "Virtual axis", "Panel pot", "Panel button", "Logic switch" };
+static const uint8_t TYPE_OF[8] = { SRC_NONE, SRC_AXIS, SRC_BUTTON, SRC_VIRT, SRC_VAXIS, SRC_PAXIS, SRC_PBTN, SRC_LOGIC };   // választó-index -> forrástípus
+static int type_idx(uint8_t t) { for (int i = 0; i < 8; i++) if (TYPE_OF[i] == t) return i; return 0; }
 static const char* const TARGET_OPTS[] = { "Low", "Middle", "High" };
 static const char* const BMODE_OPTS[]  = { "Momentary", "Sticky" };
 
@@ -20,7 +21,7 @@ namespace {
 struct Ctx {
     Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
     lv_obj_t *page = nullptr, *title = nullptr, *bar = nullptr, *val = nullptr, *back = nullptr, *list = nullptr;
-    lv_obj_t *typeCard = nullptr, *learnCard = nullptr, *axisCard = nullptr, *btnCard = nullptr, *virtCard = nullptr, *virtF = nullptr, *vaxCard = nullptr, *vaxF = nullptr, *pioCard = nullptr, *pioF = nullptr, *pioWarn = nullptr, *paxCard = nullptr, *paxF = nullptr, *paxWarn = nullptr, *wCard = nullptr, *tgtCard = nullptr, *modeCard = nullptr, *clearCard = nullptr;
+    lv_obj_t *typeCard = nullptr, *learnCard = nullptr, *axisCard = nullptr, *btnCard = nullptr, *virtCard = nullptr, *virtF = nullptr, *vaxCard = nullptr, *vaxF = nullptr, *pioCard = nullptr, *pioF = nullptr, *pioWarn = nullptr, *paxCard = nullptr, *paxF = nullptr, *paxWarn = nullptr, *lsCard = nullptr, *lsF = nullptr, *wCard = nullptr, *tgtCard = nullptr, *modeCard = nullptr, *clearCard = nullptr;
     lv_obj_t *type = nullptr, *learnBtn = nullptr, *learnHint = nullptr, *axisF = nullptr, *btnF = nullptr, *weight = nullptr, *target = nullptr, *mode = nullptr, *clearBtn = nullptr;
     int ch = 0, slot = 0; bool open = false; int lastType = -1;
 } c;
@@ -31,16 +32,19 @@ template <typename F> void mutate(F f) { WireChannel w = c.m->ch[c.ch]; f(w.src[
 void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
 void layout_visibility(int type) {
-    bool btnLike = type == SRC_BUTTON || type == SRC_VIRT || type == SRC_PBTN;
+    bool btnLike = type == SRC_BUTTON || type == SRC_VIRT || type == SRC_PBTN || type == SRC_LOGIC;
+    vis(c.lsCard, type == SRC_LOGIC);
     vis(c.axisCard, type == SRC_AXIS); vis(c.btnCard, type == SRC_BUTTON); vis(c.virtCard, type == SRC_VIRT); vis(c.vaxCard, type == SRC_VAXIS);
     vis(c.pioCard, type == SRC_PBTN); vis(c.paxCard, type == SRC_PAXIS);
-    vis(c.wCard, type != SRC_NONE); vis(c.tgtCard, btnLike); vis(c.modeCard, btnLike);
+    vis(c.wCard, type != SRC_NONE); vis(c.tgtCard, btnLike); vis(c.modeCard, btnLike && type != SRC_LOGIC);   // a logikai kapcsolónak nincs sticky módja (arra a Sticky függvény való)
     vis(c.clearCard, type != SRC_NONE);
 }
 
 void cb_type(int i, void*) {
     mutate([&](WireMix& s) {
-        s.type = TYPE_OF[i < 7 ? i : 0];
+        s.type = TYPE_OF[i < 8 ? i : 0];
+        if (s.type == SRC_LOGIC && s.index >= LS_MAX) s.index = 0;
+        if (s.type == SRC_LOGIC) s.btn_mode = BTN_MOMENTARY;
         uint8_t lim = s.type == SRC_PAXIS ? LINK_PANEL_SLOTS : LINK_PANEL_PINS;      // potméter: JP1-láb vagy ADS-bemenet
         if ((s.type == SRC_PAXIS || s.type == SRC_PBTN) && s.index >= lim) s.index = 0;
         if (s.type == SRC_PAXIS || s.type == SRC_PBTN) {                  // az első megfelelő funkciójú láb
@@ -87,13 +91,14 @@ const char* src_label(const WireMix& s, char* b, size_t n) {
     else if (s.type == SRC_VIRT)   virt_label(s.index, b, n);
     else if (s.type == SRC_VAXIS)  vax_label(s.index, b, n);
     else if (s.type == SRC_PAXIS || s.type == SRC_PBTN) pio_src_label(s.index, s.type == SRC_PAXIS, b, n);
+    else if (s.type == SRC_LOGIC)  snprintf(b, n, "Logic L%d", s.index + 1);
     else                           snprintf(b, n, "Not assigned");
     return b;
 }
 const char* src_summary(const WireMix& s, char* b, size_t n) {
     char l[24]; src_label(s, l, sizeof l);
     if (s.type == SRC_AXIS || s.type == SRC_VAXIS || s.type == SRC_PAXIS) snprintf(b, n, "%s  -  weight %+d%%", l, s.weight);
-    else if (s.type == SRC_BUTTON || s.type == SRC_VIRT || s.type == SRC_PBTN) snprintf(b, n, "%s  -  to %s%s", l, TARGET_OPTS[s.target > 2 ? 2 : s.target], s.btn_mode == BTN_STICKY ? ", sticky" : "");
+    else if (s.type == SRC_BUTTON || s.type == SRC_VIRT || s.type == SRC_PBTN || s.type == SRC_LOGIC) snprintf(b, n, "%s  -  to %s%s", l, TARGET_OPTS[s.target > 2 ? 2 : s.target], s.btn_mode == BTN_STICKY ? ", sticky" : "");
     else                           snprintf(b, n, "Tap to assign an input");
     return b;
 }
@@ -112,7 +117,7 @@ void mixsrc_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()
     static const NumSpec sWt = { -100, 100, 1, 0, "%", "Source weight" };
     lv_obj_t* r;
     r = row_card(c.list, "Input type", "What drives this channel"); c.typeCard = r;
-    c.type = choice_field_create(r, "Input type", TYPE_OPTS, 7, 0, cb_type, nullptr); row_right(c.type);
+    c.type = choice_field_create(r, "Input type", TYPE_OPTS, 8, 0, cb_type, nullptr); row_right(c.type);
     r = row_card(c.list, "Learn input", "", &c.learnHint); c.learnCard = r;
     c.learnBtn = pill_button(r, LV_SYMBOL_PLAY "  Learn", 132, ACC); row_right(c.learnBtn);
     lv_obj_add_event_cb(c.learnBtn, learn_click, LV_EVENT_CLICKED, nullptr);
@@ -128,6 +133,8 @@ void mixsrc_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()
     c.pioF = choice_field_create(r, "Panel pin", pio_opts(), LINK_PANEL_PINS, 0, cb_pio, nullptr); row_right(c.pioF);
     r = row_card(c.list, "Panel pot", "", &c.paxWarn); c.paxCard = r;                 // JP1 IO49-52 vagy ADS1115 A0-A3
     c.paxF = choice_field_create(r, "Panel pot", pio_opts(), LINK_PANEL_SLOTS, 0, cb_pio, nullptr); row_right(c.paxF);
+    r = row_card(c.list, "Logic switch", "Model > Logic switches"); c.lsCard = r;
+    c.lsF = choice_field_create(r, "Mix logic switch", logic_ls_opts(), LS_MAX, 0, cb_virt, nullptr); row_right(c.lsF);
     r = row_card(c.list, "Weight", "Negative = reversed"); c.wCard = r;
     c.weight = num_field_create(r, sWt, 100, cb_weight, nullptr); row_right(c.weight);
     r = row_card(c.list, "Pushes toward", "Where the button drives the channel"); c.tgtCard = r;
@@ -143,11 +150,13 @@ void mixsrc_refresh() {
     if (!c.open) return;
     const WireMix& s = cur(); char b[40];
     snprintf(b, sizeof b, "CH%d - Source %d", c.ch + 1, c.slot + 1); set_title(c.title, b);
-    int t = (s.type <= SRC_BUTTON || (s.type >= SRC_VIRT && s.type <= SRC_PBTN)) ? s.type : SRC_NONE;
+    int t = (s.type <= SRC_BUTTON || (s.type >= SRC_VIRT && s.type <= SRC_LOGIC)) ? s.type : SRC_NONE;
     if (t != c.lastType) { c.lastType = t; layout_visibility(t); }
     if (!choice_field_busy(c.type)) choice_field_set(c.type, type_idx((uint8_t)t));
     home_virt_opts();                                                     // a nevek frissítése (a szerkesztőben átnevezhetők)
     if (t == SRC_VIRT && !choice_field_busy(c.virtF)) choice_field_set(c.virtF, s.index < LINK_MAX_VIRT ? s.index : 0);
+    logic_ls_opts();
+    if (t == SRC_LOGIC && !choice_field_busy(c.lsF)) choice_field_set(c.lsF, s.index < LS_MAX ? s.index : 0);
     home_vax_opts();
     if (t == SRC_VAXIS && !choice_field_busy(c.vaxF)) choice_field_set(c.vaxF, s.index < LINK_MAX_VAXIS ? s.index : 0);
     pio_opts();

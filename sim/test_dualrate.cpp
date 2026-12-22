@@ -23,7 +23,7 @@ int main() {
     ChannelRate2 def;
     CHECK(!def.on && def.weight == 100 && def.expo == 0 && !def.curve_on && def.curve[0] == -100 && def.curve[4] == 100);
     AppConfig c; CHECK(!c.rate2[5].on && c.rate2[5].weight == 100);
-    CHECK(SFType::DUAL_RATE == (SFType)9 && (int)SFType::_COUNT == 10 && SF_DR_ALL == CRSF_NUM_CHANNELS);
+    CHECK(SFType::DUAL_RATE == (SFType)9 && (int)SFType::_COUNT == 11 && SFType::SAY_VALUE == (SFType)10 && SF_DR_ALL == CRSF_NUM_CHANNELS);
     CHECK(!strcmp(sfTypeName(SFType::DUAL_RATE), "Dual rate"));
     // a rate2 a fájl végén: a korábbi mezők helye nem mozdult
     CHECK(offsetof(AppConfig, rate2) > offsetof(AppConfig, profile_out));
@@ -78,6 +78,34 @@ int main() {
         CHECK(ps.save(0xFFF0, 4, "BADTA", ch, cal, 0, nullptr, nullptr, nullptr, 0, false, 0, r2, co, ta));
         CHECK(ps.load(0xFFF0, 4, ch, cal, nullptr, nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, back, cb, tb));
         CHECK(tb[1].sensor == TS_NONE && tb[0].sensor == TS_VOLT);
+        // logikai kapcsolók: mentés / betöltés, régi profil (nincs ls) -> üres, hibás -> törölve
+        WireLogic ls[LS_MAX] = {}; ls[0].func = LS_A_LT_X; ls[0].a_type = LSO_TELEM; ls[0].a_idx = TS_VOLT; ls[0].x = 105; ls[0].delay = 20;
+        ls[5].func = LS_AND; ls[5].a_type = LSO_BUTTON; ls[5].a_idx = 1; ls[5].b_type = LSO_LOGIC; ls[5].b_idx = 0; ls[5].neg = LS_NEG_B;
+        ls[7].func = LS_A_GT_X; ls[7].a_type = LSO_AXIS; ls[7].x = 500;          // hibás: x > 100 %
+        CHECK(ps.save(0xFFF0, 5, "LS", ch, cal, 0, nullptr, nullptr, nullptr, 0, false, 0, r2, co, ta, ls));
+        WireLogic lb[LS_MAX]; for (auto& l : lb) { l = WireLogic{}; l.func = LS_TIMER; l.x = l.x2 = 3; }
+        CHECK(ps.load(0xFFF0, 5, ch, cal, nullptr, nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, back, cb, tb, lb));
+        CHECK(lb[0].func == LS_A_LT_X && lb[0].x == 105 && lb[0].delay == 20 && lb[5].neg == LS_NEG_B && lb[5].b_type == LSO_LOGIC);
+        CHECK(lb[7].func == LS_NONE && lb[3].func == LS_NONE);
+        snprintf(path, sizeof path, "%s/p/FFF00005", g_root.c_str());
+        CHECK(truncate(path, (off_t)offsetof(DeviceProfile, ls)) == 0);
+        lb[0].func = LS_TIMER;
+        CHECK(ps.load(0xFFF0, 5, ch, cal, nullptr, nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, back, cb, tb, lb));
+        CHECK(lb[0].func == LS_NONE && tb[0].sensor == TS_VOLT);
+        // keverősorok
+        WireMixLine mx[MIXL_MAX] = {}; mx[0] = WireMixLine{ 7, LSO_CHANNEL, 0, 50, -10, LSO_LOGIC, 2, MIXL_SW_INV };
+        mx[3] = WireMixLine{ 20, LSO_AXIS, 0, 50, 0, 0, 0, 0 };                  // hibás cél
+        CHECK(ps.save(0xFFF0, 6, "MX", ch, cal, 0, nullptr, nullptr, nullptr, 0, false, 0, r2, co, ta, ls, mx));
+        WireMixLine mb[MIXL_MAX]; for (auto& m : mb) m = WireMixLine{ 1, MIXL_SRC_MAX, 0, 10, 0, 0, 0, 0 };
+        CHECK(ps.load(0xFFF0, 6, ch, cal, nullptr, nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, back, cb, tb, lb, mb));
+        CHECK(mb[0].dest == 7 && mb[0].src_type == LSO_CHANNEL && mb[0].weight == 50 && mb[0].offset == -10 && mb[0].sw_type == LSO_LOGIC && mb[0].flags == MIXL_SW_INV);
+        CHECK(mb[3].src_type == LSO_NONE && mb[5].src_type == LSO_NONE);
+        snprintf(path, sizeof path, "%s/p/FFF00006", g_root.c_str());
+        CHECK(truncate(path, (off_t)offsetof(DeviceProfile, mixl)) == 0);
+        mb[0].src_type = MIXL_SRC_MAX;
+        CHECK(ps.load(0xFFF0, 6, ch, cal, nullptr, nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, back, cb, tb, lb, mb));
+        CHECK(mb[0].src_type == LSO_NONE);
+        CHECK(!mixl_valid(WireMixLine{ 0, LSO_TELEM, 1, 50, 0, 0, 0, 0 }) && !mixl_valid(WireMixLine{ 0, LSO_AXIS, 0, 50, 0, LSO_AXIS, 0, 0 }) && mixl_valid(WireMixLine{ 0, MIXL_SRC_MAX, 0, -100, 100, LSO_VIRT, 15, 3 }));
     }
 
     char cmd[160]; snprintf(cmd, sizeof cmd, "rm -rf %s", g_root.c_str()); if (system(cmd)) {}

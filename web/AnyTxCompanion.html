@@ -185,7 +185,7 @@ svg.curve{width:100%;height:auto;aspect-ratio:200/120;background:var(--well);bor
    Everything is a flat key=value dictionary, exactly as the firmware sends it:
      global keys     mode out inv hd single autopol hidport raw stall
                      ppm thr loss snd snd.ev snd.tg.N inact
-     profile keys    mid tso ch.N ch.N.cv ch.N.sK ch.N.dr ch.N.dcv ch.N.out ta.N cal.N sf.N tm.N
+     profile keys    mid tso ch.N ch.N.cv ch.N.sK ch.N.dr ch.N.dcv ch.N.out ta.N ls.N mx.N cal.N sf.N tm.N
    ═══════════════════════════════════════════════════════════════════════════ */
 const $ = (s, r = document) => r.querySelector(s);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -205,14 +205,14 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 
 /* ─── constants mirrored from config.h ─────────────────────────────────── */
 const GLOBAL_KEYS = /^(mode|out|inv|hd|single|autopol|hidport|raw|stall|ppm|thr|loss|snd|snd\.ev|snd\.tg\.\d+|inact|pin\.\d+)$/;
-const isProfileKey = k => /^(mid|tso|pio|pout|ch\.|cal\.|sf\.|tm\.|ta\.)/.test(k);
+const isProfileKey = k => /^(mid|tso|pio|pout|ch\.|cal\.|sf\.|tm\.|ta\.|ls\.|mx\.)/.test(k);
 const RESTART_KEYS = new Set(['mode', 'out', 'inv', 'hd', 'single', 'autopol', 'hidport']);
 const MAX_PROFILES = 16, NAME_LEN = 13, SLOT_VID = 0xFFF0;
 const NCH = 16, NAX = 16, NSF = 12, NTM = 4, NTG = 6, NMIX = 3;
 const DEVICE_MODES = ['USB Input', 'SBUS In', 'PPM In', 'CRSF Aux In', 'Pot/Btn UART'];
 // Forrástípusok (a firmware SourceType számozása; a 3 = Channel csak SF-trigger)
-const MIX_TYPES = ['None', 'Axis', 'Button', 'Virtual button', 'Virtual axis', 'Panel pot', 'Panel button'], MIX_VALS = [0, 1, 2, 4, 5, 6, 7];
-const SND_TYPES = ['None', 'Axis', 'Button', 'Virtual button', 'Panel pot', 'Panel button'], SND_VALS = [0, 1, 2, 4, 6, 7];
+const MIX_TYPES = ['None', 'Axis', 'Button', 'Virtual button', 'Virtual axis', 'Panel pot', 'Panel button', 'Logic switch'], MIX_VALS = [0, 1, 2, 4, 5, 6, 7, 8];
+const SND_TYPES = ['None', 'Axis', 'Button', 'Virtual button', 'Panel pot', 'Panel button', 'Logic switch'], SND_VALS = [0, 1, 2, 4, 6, 7, 8];
 // panel-helyek: 0..6 a JP1 lábai (gomb / IO49-52 potméter is), 7..10 az I2C-s ADS1115 A0..A3 (csak potméter)
 const NVIRT = 16, NVAX = 8, NPIN = 7, NSLOT = 11, PIN_GPIO = [28, 29, 34, 49, 50, 51, 52];
 const slotName = i => i < NPIN ? `IO${PIN_GPIO[i]}` : `ADS A${i - NPIN}`;
@@ -240,9 +240,9 @@ const TELEM = [
 // a riasztás alap-küszöbe szenzorváltáskor (mint a kijelzőn)
 const TDEF = { 1: 105, 3: 1800, 4: 20, 5: 1200, 9: 6, 15: 50, 16: -100 };
 const tdef = id => TDEF[id] ?? (TELEM[id].lo > 0 ? TELEM[id].lo : (TELEM[id].hi < 0 ? TELEM[id].hi : 0));
-const SF_TYPES = ['(empty)', 'Override Channel', 'Play Sound', 'Set Timer', 'Start Timer', 'Stop Timer', 'Reset Timer', 'Volume', 'Run Timer', 'Dual rate'];
+const SF_TYPES = ['(empty)', 'Override Channel', 'Play Sound', 'Set Timer', 'Start Timer', 'Stop Timer', 'Reset Timer', 'Volume', 'Run Timer', 'Dual rate', 'Say value'];
 const DR_ALL = 16;   // Dual rate: every channel
-const TRIG_TYPES = ['None', 'Axis', 'Button', 'Channel', 'Virtual button', 'Panel pot', 'Panel button'], TRIG_VALS = [0, 1, 2, 3, 4, 6, 7];
+const TRIG_TYPES = ['None', 'Axis', 'Button', 'Channel', 'Virtual button', 'Panel pot', 'Panel button', 'Logic switch'], TRIG_VALS = [0, 1, 2, 3, 4, 6, 7, 8];
 const EVENTS = ['Startup', 'Link up', 'Link lost', 'Throttle warning', 'Signal low', 'Signal critical', 'Trim max', 'Trim min',
                 'Trim centre', 'Inactivity', 'Minute (singular)', 'Minutes (plural)', 'Timer over'];
 const SF_ORDER = [0, 1, 2, 3, 4, 5, 6, 7, 8]; // the firmware menu reorders these; the page keeps enum order
@@ -718,6 +718,42 @@ function trackCtl(key, i) {
 const AXES = range(NAX).map(i => 'Axis ' + (i + 1));
 const BTNS = range(32).map(i => 'Button ' + (i + 1));
 const CHS = range(NCH).map(i => 'CH' + (i + 1));
+const NLS = 16, LSN = range(NLS).map(i => 'L' + (i + 1));
+const NMX = 16, MX_SRC = [[0, 'None (line off)'], [11, 'Fixed 100%'], [1, 'Input axis'], [3, 'Channel (before mixes)'], [5, 'Virtual axis'], [6, 'Panel pot'], [2, 'Input button'], [4, 'Virtual button'], [7, 'Panel button'], [8, 'Logic switch']];
+const MX_SW = [[0, 'Always'], [2, 'Input button'], [4, 'Virtual button'], [7, 'Panel button'], [8, 'Logic switch']];
+// logikai kapcsolók (shared/logic.h): függvények, operandus-fajták, javítás szerkesztés után
+const LS_FN = ['None', 'a > x', 'a < x', '|a| > x', '|a| < x', 'a > b', 'a < b', 'a AND b', 'a OR b', 'a XOR b', 'Sticky (a on, b off)', 'Timer (on / off)'];
+const LS_AN = [[1, 'Input axis'], [3, 'Channel output'], [5, 'Virtual axis'], [6, 'Panel pot'], [9, 'Telemetry'], [10, 'Timer']];
+const LS_BO = [[2, 'Input button'], [4, 'Virtual button'], [7, 'Panel button'], [8, 'Logic switch']];
+const lsCmpX = f => f >= 1 && f <= 4, lsCmpB = f => f === 5 || f === 6, lsBool2 = f => f >= 7 && f <= 10;
+function lsItems(t) {
+  if (t === 9) { const n = TELEM.map((x, id) => ({ ...x, id })).filter(x => x.num); return [n.map(x => x.name), n.map(x => x.id)]; }
+  const m = { 1: [AXES, NAX], 2: [BTNS, 32], 3: [CHS, NCH], 4: [VIRTS, NVIRT], 5: [VAXES, NVAX], 6: [POTS(), NSLOT], 7: [PINS(), NPIN], 8: [LSN, NLS], 10: [['Timer 1', 'Timer 2', 'Timer 3', 'Timer 4'], 4] }[t];
+  return m ? [m[0], range(m[1])] : [[], []];
+}
+const lsAnOk = (t, i) => LS_AN.some(x => x[0] === t) && lsItems(t)[1].includes(i);
+const lsBoOk = (t, i) => LS_BO.some(x => x[0] === t) && lsItems(t)[1].includes(i);
+function lsXRange(t, i) { if (t === 9) return [TELEM[i].lo, TELEM[i].hi]; if (t === 10) return [-5999, 5999]; return [-100, 100]; }
+function lsFix(a) {                       // [func, at, ai, bt, bi, neg, andT, andI, x, x2, delay, dur]
+  const f = a[0];
+  if (!f) return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  if (lsCmpX(f) || lsCmpB(f)) {
+    if (!lsAnOk(a[1], a[2])) { a[1] = 1; a[2] = 0; }
+    if (lsCmpB(f)) { if (!lsAnOk(a[3], a[4])) { a[3] = 1; a[4] = 1; } } else { a[3] = 0; a[4] = 0; }
+    let [lo, hi] = lsXRange(a[1], a[2]); if (f === 3 || f === 4) lo = 0;
+    a[8] = Math.min(hi, Math.max(lo, a[8])); a[9] = 0; a[5] &= 4;
+  } else if (lsBool2(f)) {
+    if (!lsBoOk(a[1], a[2])) { a[1] = 2; a[2] = 0; }
+    if (!lsBoOk(a[3], a[4])) { a[3] = 2; a[4] = 1; }
+    a[8] = 0; a[9] = 0;
+  } else if (f === 11) {
+    a[1] = a[2] = a[3] = a[4] = 0; a[5] &= 4; a[10] = a[11] = 0;
+    if (!(a[8] >= 1 && a[8] <= 2500)) a[8] = 5; if (!(a[9] >= 1 && a[9] <= 2500)) a[9] = 5;
+  }
+  if (a[6] && !lsBoOk(a[6], a[7])) { a[6] = 0; a[7] = 0; }
+  if (!a[6]) { a[7] = 0; a[5] &= 3; }
+  return a;
+}
 
 /* ─── panes ────────────────────────────────────────────────────────────── */
 const PANES = {
@@ -857,7 +893,7 @@ function paneChannels() {
       const row = h('div', { class: 'srcrow' }, h('b', null, 'Source ' + (k + 1)), F('Type', ctl(sk, 0, { t: 'sel', opts: MIX_TYPES, vals: MIX_VALS, none: 0, re: true })));
       if (m[0]) {
         const axisLike = m[0] === 1 || m[0] === 5 || m[0] === 6;
-        const list = { 1: [AXES, NAX, 'Axis'], 2: [BTNS, 32, 'Button'], 4: [VIRTS, NVIRT, 'Virtual button'], 5: [VAXES, NVAX, 'Virtual axis'], 6: [POTS(), NSLOT, 'Panel pot'], 7: [PINS(), NPIN, 'Panel pin'] }[m[0]];
+        const list = { 1: [AXES, NAX, 'Axis'], 2: [BTNS, 32, 'Button'], 4: [VIRTS, NVIRT, 'Virtual button'], 5: [VAXES, NVAX, 'Virtual axis'], 6: [POTS(), NSLOT, 'Panel pot'], 7: [PINS(), NPIN, 'Panel pin'], 8: [LSN, NLS, 'Logic switch'] }[m[0]];
         if (list) row.append(F(list[2], ctl(sk, 1, { t: 'sel', opts: list[0], vals: range(list[1]) })));
         row.append(F(axisLike ? 'Weight % (negative reverses)' : 'Weight %', ctl(sk, 2, { t: 'num', min: -100, max: 100 })));
         if (!axisLike) row.append(F('Pushes toward', ctl(sk, 3, { t: 'sel', opts: TARGETS })), F('Mode', ctl(sk, 4, { t: 'sel', opts: ['Momentary', 'Sticky (latches)'] })));
@@ -875,6 +911,12 @@ function paneChannels() {
         F('Trim − button', ctl(key, 8, { t: 'sel', opts: TRIM_OPTS(), vals: TRIM_VALS, none: 255 })),
         F('Trim step %', ctl(key, 9, { t: 'num', min: 1, max: 25 }))));
     root.append(card);
+  }
+  // szabad keverősorok (shared/mixes.h): a csatornák saját értéke után, a szervó-határok előtt
+  if (has('mx.0')) {
+    root.append(h('h3', { style: 'margin-top:18px' }, 'Mixes'),
+      h('div', { class: 'note' }, 'Each line adds a source to a channel (or replaces it), after the channel’s own sources, curve, weight and trim, and before the servo limits. A channel used as a source gives its value before these mixes. Switches as a source give −100 / +100 %.'));
+    for (let i = 0; i < NMX; i++) root.append(mxCard(i));
   }
   return root;
 }
@@ -909,6 +951,60 @@ function paneCalib() {
 }
 
 const pctOf = raw => Math.round(raw / 327.67), rawOf = p => Math.round(p * 327.67);
+function lsCard(i) {
+  const k = `ls.${i}`, a = L(k), f = a[0];
+  const set = fn => { const b = L(k).slice(); fn(b); S.cur[k] = lsFix(b).join(','); markDirty(); renderPane(); };
+  const sel = (opts, vals, cur, on) => { const s = h('select', { onchange: e => on(+e.target.value) }, opts.map((o, j) => h('option', { value: vals[j] }, o))); s.value = String(cur); return s; };
+  const num = (cur, lo, hi, on) => h('input', { type: 'number', min: lo, max: hi, value: cur, onchange: e => on(Math.min(hi, Math.max(lo, Math.round(+e.target.value || 0)))) });
+  const chk = (cur, on) => h('input', { type: 'checkbox', checked: !!cur, onchange: e => on(e.target.checked) });
+  const card = h('div', { class: 'card' }, h('h3', null, LSN[i], f ? h('button', { class: 'btn sm bad', onclick: () => set(b => { b[0] = 0; }) }, 'Clear') : null));
+  const g = h('div', { class: 'grid' });
+  g.append(F('Function', sel(LS_FN, range(LS_FN.length), f, v => set(b => { if (!b[0] && lsCmpX(v)) { b[1] = 1; b[2] = 0; b[8] = 0; } b[0] = v; }))));
+  const op = (ti, ii, analog, label, neg) => {
+    const kinds = analog ? LS_AN : LS_BO, t = a[ti];
+    const ko = (ti === 6 ? [[0, 'None']] : []).concat(kinds);
+    g.append(F(label + ' source', sel(ko.map(x => x[1]), ko.map(x => x[0]), t, v => set(b => { if (b[ti] !== v) { b[ti] = v; b[ii] = v === 9 ? 1 : 0; if (ti === 1 && v === 9) b[8] = 105; } }))));
+    if (!t) return;
+    const [io, iv] = lsItems(t);
+    g.append(F(label, sel(io, iv, a[ii], v => set(b => { b[ii] = v; if (ti === 1 && t === 9) { const [lo, hi] = lsXRange(9, v); b[8] = lo > 0 ? lo : (hi < 0 ? hi : 0); } }))));
+    if (neg) g.append(F('Invert ' + label, chk(a[5] & neg, on => set(b => { b[5] = on ? (b[5] | neg) : (b[5] & ~neg); }))));
+  };
+  if (f) {
+    const an = lsCmpX(f) || lsCmpB(f);
+    if (f !== 11) op(1, 2, an, 'a', an ? 0 : 1);
+    if (lsCmpB(f) || lsBool2(f)) op(3, 4, an, 'b', an ? 0 : 2);
+    if (lsCmpX(f)) {
+      let [lo, hi] = lsXRange(a[1], a[2]); if (f === 3 || f === 4) lo = 0;
+      const unit = a[1] === 9 ? (TELEM[a[2]].unit || 'value') + (TELEM[a[2]].dec ? ' ×10' : '') : a[1] === 10 ? 's' : '%';
+      g.append(F(`x (${unit})`, num(a[8], lo, hi, v => set(b => { b[8] = v; }))));
+    }
+    if (f === 11) g.append(F('On time (0.1 s)', num(a[8], 1, 2500, v => set(b => { b[8] = v; }))), F('Off time (0.1 s)', num(a[9], 1, 2500, v => set(b => { b[9] = v; }))));
+    op(6, 7, false, 'AND switch', 4);
+    if (f !== 11) g.append(F('Delay (0.1 s)', num(a[10], 0, 250, v => set(b => { b[10] = v; }))), F('Duration (0.1 s, 0 = while true)', num(a[11], 0, 250, v => set(b => { b[11] = v; }))));
+  }
+  card.append(g);
+  return card;
+}
+function mxCard(i) {
+  const k = `mx.${i}`, a = L(k);              // [dest, src_type, src_idx, weight, offset, sw_type, sw_idx, flags]
+  const set = fn => { const b = L(k).slice(); fn(b); if (!b[1]) b.fill(0); if (!b[5]) { b[6] = 0; b[7] &= 2; } S.cur[k] = b.join(','); markDirty(); renderPane(); };
+  const sel = (opts, vals, cur, on) => { const s = h('select', { onchange: e => on(+e.target.value) }, opts.map((o, j) => h('option', { value: vals[j] }, o))); s.value = String(cur); return s; };
+  const num = (cur, lo, hi, on) => h('input', { type: 'number', min: lo, max: hi, value: cur, onchange: e => on(Math.min(hi, Math.max(lo, Math.round(+e.target.value || 0)))) });
+  const card = h('div', { class: 'card' }, h('h3', null, 'Mix ' + (i + 1), a[1] ? h('button', { class: 'btn sm bad', onclick: () => set(b => { b[1] = 0; }) }, 'Clear') : null));
+  const g = h('div', { class: 'grid' });
+  g.append(F('Source', sel(MX_SRC.map(x => x[1]), MX_SRC.map(x => x[0]), a[1], v => set(b => { if (b[1] !== v) { const off = !b[1]; b[1] = v; b[2] = 0; if (off) { b[0] = 0; b[3] = 100; b[4] = 0; b[5] = 0; b[7] = 0; } } }))));
+  if (a[1]) {
+    if (a[1] !== 11) { const [io, iv] = lsItems(a[1]); g.append(F('Source item', sel(io, iv, a[2], v => set(b => { b[2] = v; })))); }
+    g.append(F('Into channel', sel(CHS, range(NCH), a[0], v => set(b => { b[0] = v; }))),
+      F('Weight %', num(a[3], -100, 100, v => set(b => { b[3] = v; }))), F('Offset %', num(a[4], -100, 100, v => set(b => { b[4] = v; }))),
+      F('Mode', sel(['Add to the channel', 'Replace the channel'], [0, 2], a[7] & 2, v => set(b => { b[7] = (b[7] & 1) | v; }))),
+      F('Only when', sel(MX_SW.map(x => x[1]), MX_SW.map(x => x[0]), a[5], v => set(b => { if (b[5] !== v) { b[5] = v; b[6] = 0; } }))));
+    if (a[5]) { const [io, iv] = lsItems(a[5]); g.append(F('Switch', sel(io, iv, a[6], v => set(b => { b[6] = v; }))),
+      F('Invert switch', h('input', { type: 'checkbox', checked: !!(a[7] & 1), onchange: e => set(b => { b[7] = (b[7] & 2) | (e.target.checked ? 1 : 0); }) }))); }
+  }
+  card.append(g);
+  return card;
+}
 function paneSF() {
   if (!has('sf.0')) return emptyMsg();
   const root = h('div');
@@ -922,7 +1018,14 @@ function paneSF() {
               t[1] === 0 ? F('Start (seconds)', ctl(k, 2, { t: 'num', min: 0, max: 5999 })) : null,
               FR('Announce each minute', ctl(k, 3, { t: 'chk' }))] : null)));
   }
-  root.append(tg, h('h3', { style: 'margin-top:18px' }, 'Special functions'));
+  root.append(tg);
+  // logikai kapcsolók: feltételek, amelyek kapcsolóként használhatók (SF-trigger, hang-trigger, csatornaforrás)
+  if (has('ls.0')) {
+    root.append(h('h3', { style: 'margin-top:18px' }, 'Logic switches'),
+      h('div', { class: 'note' }, 'A logic switch is on while its condition holds. Pick it as “Logic switch” in a function trigger, a sound trigger or a channel source. Telemetry values use the sensor’s unit ×10 for one decimal (105 = 10.5 V); delay and duration are in 0.1 s.'));
+    for (let i = 0; i < NLS; i++) root.append(lsCard(i));
+  }
+  root.append(h('h3', { style: 'margin-top:18px' }, 'Special functions'));
   for (let i = 0; i < NSF; i++) {
     const k = `sf.${i}`, f = L(k);
     const card = h('div', { class: 'card' }, h('h3', null, 'Row ' + (i + 1),
@@ -933,6 +1036,7 @@ function paneSF() {
       g.append(F('Trigger source', ctl(k, 1, { t: 'sel', opts: TRIG_TYPES, vals: TRIG_VALS, none: 0, re: true })));
       if (f[1] === 4) g.append(F('Virtual button', ctl(k, 2, { t: 'sel', opts: VIRTS, vals: range(NVIRT) })));
       if (f[1] === 7) g.append(F('Panel pin', ctl(k, 2, { t: 'sel', opts: PINS(), vals: range(NPIN) })));
+      if (f[1] === 8) g.append(F('Logic switch', ctl(k, 2, { t: 'sel', opts: LSN, vals: range(NLS) })));
       if (f[1] === 6) g.append(F('Panel pot', ctl(k, 2, { t: 'sel', opts: POTS(), vals: range(NSLOT) })),
         F(`Threshold (${pctOf(f[3])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(f[3]), oninput: e => { put(k, 3, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
         F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
@@ -955,6 +1059,11 @@ function paneSF() {
           : 'Switch on “Dual rate” on the channel(s) first (Channels › Dual rate); channels without it are not affected.'));
       }
       if (t === 2) g.append(F('Sound', trackCtl(k, 8)));
+      if (t === 10) {                     // Say value: a szenzor az override_ch helyén, az ismétlés a timer_set_s helyén
+        if (!(TELEM[f[6]] && TELEM[f[6]].num) || f[10] > 600) { const b = f.slice(); if (!(TELEM[b[6]] && TELEM[b[6]].num)) b[6] = 1; if (b[10] > 600) b[10] = 0; S.cur[k] = b.join(','); markDirty(); f.splice(0, f.length, ...b); }
+        const ns = TELEM.map((x, id) => ({ ...x, id })).filter(x => x.num);
+        g.append(F('Say sensor', ctl(k, 6, { t: 'sel', opts: ns.map(x => x.name), vals: ns.map(x => x.id) })), F('Repeat every (s, 0 = once)', ctl(k, 10, { t: 'num', min: 0, max: 600 })));
+      }
       if (t >= 3 && t <= 6 || t === 8) g.append(F('Timer', ctl(k, 9, { t: 'sel', opts: range(NTM).map(n => 'Timer ' + (n + 1)), vals: range(NTM) })));
       if (t === 3) g.append(F('Set to (seconds)', ctl(k, 10, { t: 'num', min: 0, max: 5999 })));
       if (t === 7) g.append(F('Volume at axis minimum', ctl(k, 11, { t: 'num', min: 0, max: 30 })), F('Volume at axis maximum', ctl(k, 12, { t: 'num', min: 0, max: 30 })));
@@ -1017,6 +1126,7 @@ function paneSound() {
     const g = h('div', { class: 'grid' }, F('Source', ctl(k, 0, { t: 'sel', opts: SND_TYPES, vals: SND_VALS, none: 0, re: true })));
     if (t[0] === 4) g.append(F('Virtual button', ctl(k, 1, { t: 'sel', opts: VIRTS, vals: range(NVIRT) })));
     if (t[0] === 7) g.append(F('Panel pin', ctl(k, 1, { t: 'sel', opts: PINS(), vals: range(NPIN) })));
+    if (t[0] === 8) g.append(F('Logic switch', ctl(k, 1, { t: 'sel', opts: LSN, vals: range(NLS) })));
     if (t[0] === 6) g.append(F('Panel pot', ctl(k, 1, { t: 'sel', opts: POTS(), vals: range(NSLOT) })),
       F(`Threshold (${pctOf(t[2])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(t[2]), oninput: e => { put(k, 2, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
       F('Fires crossing', ctl(k, 3, { t: 'sel', opts: ['Downward', 'Upward'] })));
