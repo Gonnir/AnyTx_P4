@@ -1028,26 +1028,28 @@ int main(int argc, char** argv) {
         CHECK(ui::home_dbg_widget_type(0, 0) == HW_IMAGE);
         int iw = 0, ih = 0; const char* ie = "";
         CHECK(!ui::home_dbg_image(&iw, &ih, &ie));
-        CHECK(ui::home_dbg_image_hint() && strstr(lv_label_get_text(ui::home_dbg_image_hint()), "No image chosen") != nullptr);
+        CHECK(ui::home_dbg_image_hint() && strstr(lv_label_get_text(ui::home_dbg_image_hint()), "No picture") != nullptr);
         snap("91_model_image_none");
-        // képválasztás a szerkesztőben: Model > Home screen > Page 1 > a widget ✎ gombja
+        // a kép a modellé: Model > Models > a modell > Picture (a widget ezt mutatja)
         int pics = 4;                                                             // képek a mappában
         auto pick = [&](int item) {
-            ui::goto_tab(ui::TAB_MODEL); step(100);
-            if (ui::dbg_home_cfg_button()) tap_obj(ui::dbg_home_cfg_button()); step(300);
-            lv_obj_t* e = ui::homecfg_dbg_btn("edit", 0); CHECK(e); if (e) tap_obj(e); step(300);
-            lv_obj_t* we = ui::homecfg_dbg_btn("wedit", 0); CHECK(we); if (we) tap_obj(we); step(300);
-            int ni = 0; while (ui::choice_dbg_item(ni)) ni++;
-            if (ni != 5) printf("    picker for item %d: %d entries, wedit %p, editor open %d\n", item, ni, (void*)we, ui::homecfg_is_open());
-            CHECK(ni == pics + 1);                                                // "No image" + a képek
-            if (item == 2) snap("91_model_image_picker");
-            lv_obj_t* it = ui::choice_dbg_item(item); CHECK(it); if (it) tap_obj(it); step(300);
-            if (item == 2) snap("91_model_image_editor");
-            ui::homecfg_close(); ui::goto_tab(ui::TAB_HOME); ui::home_dbg_goto(0); step(400);
+            ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_profiles_button()); step(1000);
+            int act = -1; for (int k = 0; k < model.lib_n[LIB_MODELS]; k++) if (model.lib[LIB_MODELS][k].active) act = k;
+            CHECK(act >= 0); if (act < 0) { ui::profiles_close(); return; }
+            tap_obj(ui::profiles_dbg_model(act)); step(400); CHECK(ui::profiles_dbg_level() == 2 && ui::profiles_dbg_picture());
+            CHECK(ui::choice_dbg_count(ui::profiles_dbg_picture()) >= pics + 1);  // "No picture" + a képek
+            choose("Model picture", item); step(600);
+            if (item == 3) snap("91_model_picture");
+            tap_obj(ui::profiles_dbg_back()); step(300); tap_obj(ui::profiles_dbg_back()); step(300);
+            ui::goto_tab(ui::TAB_HOME); ui::home_dbg_goto(0); step(600);
         };
+        // a widget szerkesztőjében már nincs képválasztó
+        ui::goto_tab(ui::TAB_MODEL); step(100); if (ui::dbg_home_cfg_button()) tap_obj(ui::dbg_home_cfg_button()); step(300);
+        { lv_obj_t* e = ui::homecfg_dbg_btn("edit", 0); if (e) tap_obj(e); step(300); CHECK(!ui::homecfg_dbg_btn("wedit", 0)); }
+        ui::homecfg_close(); ui::goto_tab(ui::TAB_HOME); ui::home_dbg_goto(0); step(300);
         // 1) PNG (átlátszó háttér, 300x200 -> arányosan a dobozba)
         pick(3);
-        CHECK(!strcmp(home_image_of(*ui::home_layout(), 0, 0), "plane.png"));
+        CHECK(!strcmp(model.slow.model_img, "plane.png"));
         bool ok = ui::home_dbg_image(&iw, &ih, &ie);
         printf("    PNG: %s, %dx%d %s\n", ok ? "loaded" : "FAILED", iw, ih, ie);
         CHECK(ok && iw > 0 && ih > 0 && iw <= 211 && ih <= 162 && (iw == 211 || ih == 162));   // a 2 egységes widget képdoboza: 211 x 162
@@ -1059,26 +1061,28 @@ int main(int argc, char** argv) {
         printf("    JPEG: %s, %dx%d %s\n", ok ? "loaded" : "FAILED", iw, ih, ie);
         CHECK(ok && iw <= 211 && ih <= 162 && (iw == 211 || ih == 162) && abs(iw * 480 - ih * 640) <= 640 && ui::home_dbg_image_loaded() == 1);
         snap("91_model_image_jpg");
-        // a Models listában a modell neve előtt a kép kicsiben
+        // a modell fájljában is ott van (a lista ebből olvas)
+        { char mf[64]; snprintf(mf, sizeof mf, "/tmp/anytx_sim_fs/r/%04X/%04X.bin", model.slow.radio, model.slow.model); FILE* f = fopen(mf, "rb");
+          char buf[4096] = {}; size_t n = f ? fread(buf, 1, sizeof buf, f) : 0; if (f) fclose(f);
+          bool found = false; for (size_t q = 0; q + 9 < n; q++) if (!memcmp(buf + q, "Car 1.JPG", 9)) found = true; CHECK(found); }
+        // a Models listában a modell neve előtt a kép kicsiben; a modell oldalán a Picture mező mellett nagyobban
         ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_profiles_button()); step(1000);
-        { int act = -1, other = -1; for (int i = 0; i < model.lib_n[LIB_MODELS]; i++) { if (model.lib[LIB_MODELS][i].active) act = i; else other = i; }
+        { int act = -1; for (int i = 0; i < model.lib_n[LIB_MODELS]; i++) if (model.lib[LIB_MODELS][i].active) act = i;
           printf("    models list: active row %d thumbnail %s\n", act, act >= 0 && ui::profiles_dbg_thumb(act) ? "shown" : "missing");
-          CHECK(act >= 0 && ui::profiles_dbg_thumb(act));
-          if (act >= 0 && ui::profiles_dbg_thumb(act)) { lv_obj_t* im = ui::profiles_dbg_thumb(act); const lv_image_dsc_t* d = (const lv_image_dsc_t*)lv_image_get_src(im);
+          CHECK(act >= 0 && ui::profiles_dbg_thumb(act) && !strcmp(model.lib[LIB_MODELS][act].image, "Car 1.JPG"));
+          for (int i = 0; i < model.lib_n[LIB_MODELS]; i++) if (i != act) CHECK(!ui::profiles_dbg_thumb(i));
+          if (act >= 0 && ui::profiles_dbg_thumb(act)) { const lv_image_dsc_t* d = (const lv_image_dsc_t*)lv_image_get_src(ui::profiles_dbg_thumb(act));
                                                          CHECK(d && d->header.w <= 46 && d->header.h <= 46 && (d->header.w == 46 || d->header.h == 46)); }
-          (void)other; }
-        snap("91b_models_thumbnail");
+          snap("91b_models_thumbnail");
+          if (act >= 0) { tap_obj(ui::profiles_dbg_model(act)); step(400); CHECK(!strcmp(ui::profiles_dbg_picture_name(), "Car 1.JPG")); snap("91c_model_picture_set"); } }
         ui::profiles_close(); ui::goto_tab(ui::TAB_HOME); ui::home_dbg_goto(0); step(300);
-        // 3) második képes widget más képpel: két kép egyszerre; aztán ugyanazzal: egy marad
+        // 3) második képes widget: ugyanazt a képet mutatja, egyszer betöltve
         for (int i = HOME_MAX_WIDGETS - 1; i > 1; i--) { L.w[0][i] = L.w[0][i - 1]; L.wcount[0][i] = L.wcount[0][i - 1]; L.wstart[0][i] = L.wstart[0][i - 1]; }
         L.w[0][1] = HW_IMAGE; L.wcount[0][1] = 0; L.wstart[0][1] = 0;
-        CHECK(home_image_set(L, 0, 1, "plane.png") && L.wstart[0][1] != L.wstart[0][0]);
         home_sanitize(L); ui::home_rebuild(); step(400);
-        printf("    two widgets: %d pictures loaded\n", ui::home_dbg_image_loaded());
-        CHECK(ui::home_dbg_image(&iw, &ih, &ie, 0) && (iw == 211 || ih == 162) && ui::home_dbg_image(&iw, &ih, &ie, 1) && ui::home_dbg_image_loaded() == 2);
+        printf("    two widgets: %d picture loaded\n", ui::home_dbg_image_loaded());
+        CHECK(ui::home_dbg_image(&iw, &ih, &ie, 0) && ui::home_dbg_image(&iw, &ih, &ie, 1) && ui::home_dbg_image_loaded() == 1);
         snap("91_model_image_two");
-        CHECK(home_image_set(L, 0, 1, "Car 1.JPG")); home_sanitize(L); ui::home_rebuild(); step(400);
-        CHECK(ui::home_dbg_image(&iw, &ih, &ie, 1) && ui::home_dbg_image_loaded() == 1);
         for (int i = 1; i < HOME_MAX_WIDGETS - 1; i++) { L.w[0][i] = L.w[0][i + 1]; L.wcount[0][i] = L.wcount[0][i + 1]; L.wstart[0][i] = L.wstart[0][i + 1]; }
         L.w[0][HOME_MAX_WIDGETS - 1] = HW_NONE; home_sanitize(L); ui::home_rebuild(); step(300);
         // 4) progresszív JPEG: érthető hibaüzenet, nem omlik össze
@@ -1092,13 +1096,17 @@ int main(int argc, char** argv) {
         pick(2);
         ok = ui::home_dbg_image(&iw, &ih, &ie); CHECK(!ok && ie[0]);
         // 6) a fájl eltűnt (pl. másik kártya): "not found"; ha visszakerül, magától betölti
-        CHECK(home_image_set(L, 0, 0, "gone.png")); ui::home_rebuild(); step(400);
+        lib_cmd(LIB_SET_IMAGE, model.slow.radio, model.slow.model, 0, "gone.png"); step(800);
+        CHECK(!strcmp(model.slow.model_img, "gone.png"));
         CHECK(!ui::home_dbg_image(&iw, &ih, &ie) && strstr(lv_label_get_text(ui::home_dbg_image_hint()), "not found") != nullptr);
         put(fpath("gone.png"), TEST_PNG, sizeof TEST_PNG); pics++; step(5600);
         CHECK(ui::home_dbg_image(&iw, &ih, &ie));
-        // 7) "No image": nincs betöltött kép
+        // 7) "No picture": nincs betöltött kép
         pick(0);
-        CHECK(!ui::home_dbg_image(&iw, &ih, &ie) && ui::home_dbg_image_loaded() == 0 && L.wstart[0][0] == 0);
+        CHECK(!ui::home_dbg_image(&iw, &ih, &ie) && ui::home_dbg_image_loaded() == 0 && !model.slow.model_img[0]);
+        CHECK(strstr(lv_label_get_text(ui::home_dbg_image_hint()), "No picture") != nullptr);
+        // érvénytelen név (útvonal): elutasítva
+        lib_cmd(LIB_SET_IMAGE, model.slow.radio, model.slow.model, 0, "../x.png"); step(600); CHECK(!model.slow.model_img[0]);
         // takarítás: a widget ki, a képek törölve
         for (int i = 0; i < HOME_MAX_WIDGETS - 1; i++) { L.w[0][i] = L.w[0][i + 1]; L.wcount[0][i] = L.wcount[0][i + 1]; L.wstart[0][i] = L.wstart[0][i + 1]; }
         L.w[0][HOME_MAX_WIDGETS - 1] = HW_NONE; home_sanitize(L);

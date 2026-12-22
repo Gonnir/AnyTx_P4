@@ -23,7 +23,7 @@
 #include <stddef.h>
 #include <string.h>
 
-#define ANYTX_LINK_VERSION      14  // 14: EdgeTX-modell (CS_EXPO, CS_INNAME, CS_OUTPUT, CS_CURVE, CS_TRIMS, CS_GVAR, 64 keverősor; a rádió: CS_CONTROL, CS_TRIMBTN; WireChannel és SF_DUAL_RATE kivéve, SF_ADJUST_GV), rádió / modell könyvtár (WireLibReq, WireLibItem); 13: szabad keverősorok (CS_MIXL), SF_SAY_VALUE; 12: logikai kapcsolók (CS_LOGIC, SRC_LOGIC, WireFast.ls_state); 11: szervó-végkitérés (WireChannel.lim_*, subtrim, slow_*), telemetria (MSG_TELEM); 10: 10: dual rate (WireChannel.dr_*, WireFast.dr_active, SF_DUAL_RATE); 9: a saját Bluetooth-kimenet kivéve (out 0..2, CMD 9 szabad); 8: Bluetooth kimenet (out 3, WireSlow.out_state, CMD_BT_FORGET); 7: 7: profilonkénti kimenet (WireProfileMeta.out_sel), WireSlow.out_mode = a futó kimenet; 6: ADS1115 (11 panel-hely, WireFast.ads_addr); 2: virtuális gombok (MSG_VIRT, SRC_VIRT, virtuális trim-gombok); 3: virtuális tengelyek (SRC_VAXIS); 4: 16 virtuális gomb; 5: panel I/O (SRC_PAXIS/PBTN, CS_PANELIO)
+#define ANYTX_LINK_VERSION      15  // 15: a modell képe (WireSlow.model_img, WireLibItem.image, LIB_SET_IMAGE, WireProfCmd.name 48); 14: EdgeTX-modell (CS_EXPO, CS_INNAME, CS_OUTPUT, CS_CURVE, CS_TRIMS, CS_GVAR, 64 keverősor; a rádió: CS_CONTROL, CS_TRIMBTN; WireChannel és SF_DUAL_RATE kivéve, SF_ADJUST_GV), rádió / modell könyvtár (WireLibReq, WireLibItem); 13: szabad keverősorok (CS_MIXL), SF_SAY_VALUE; 12: logikai kapcsolók (CS_LOGIC, SRC_LOGIC, WireFast.ls_state); 11: szervó-végkitérés (WireChannel.lim_*, subtrim, slow_*), telemetria (MSG_TELEM); 10: 10: dual rate (WireChannel.dr_*, WireFast.dr_active, SF_DUAL_RATE); 9: a saját Bluetooth-kimenet kivéve (out 0..2, CMD 9 szabad); 8: Bluetooth kimenet (out 3, WireSlow.out_state, CMD_BT_FORGET); 7: 7: profilonkénti kimenet (WireProfileMeta.out_sel), WireSlow.out_mode = a futó kimenet; 6: ADS1115 (11 panel-hely, WireFast.ads_addr); 2: virtuális gombok (MSG_VIRT, SRC_VIRT, virtuális trim-gombok); 3: virtuális tengelyek (SRC_VAXIS); 4: 16 virtuális gomb; 5: panel I/O (SRC_PAXIS/PBTN, CS_PANELIO)
 #define ANYTX_LINK_BAUD         921600
 #define ANYTX_LINK_SOF          0xA5
 #define ANYTX_LINK_MAX_PAYLOAD  255
@@ -39,6 +39,7 @@
 #define LINK_MAX_TRIGGERS   6
 #define LINK_SOUND_EVENTS   13
 #define LINK_PROFILE_NAME   16    // a rádió és a modell neve (lezáróval)
+#define LINK_IMG_NAME       48    // a modell képének fájlneve az SD images mappájában (lezáróval)
 #define LINK_TUNNEL_MAX     128   // egy MSG_TUNNEL keret legfeljebb ennyi bájtot visz
 
 // ─── Üzenettípusok ───────────────────────────────────────────────────────────
@@ -233,6 +234,7 @@ struct WireSlow {
     uint8_t     elrs_count;                  // bejárt ELRS mezők száma
     uint8_t     elrs_total;                  // várt összes (0 = nincs bejárás)
     uint8_t     out_state;                   // fenntartva (0); a régi Bluetooth-kimenet állapota volt
+    char        model_img[LINK_IMG_NAME];    // a betöltött modell képe ("": nincs)
 };
 
 struct WireEvent { uint8_t ev; uint16_t arg; };
@@ -289,6 +291,7 @@ struct WireLibItem {
     char     name[LINK_PROFILE_NAME];
     uint8_t  active;
     uint8_t  out_sel;                         // modell: a kimenete (0 = készülék-alap, 1 CRSF, 2 PPM, 3 USB joystick)
+    char     image[LINK_IMG_NAME];            // modell: a képe ("": nincs)
 };
 enum ProfOp : uint8_t {
     LIB_LOAD_RADIO = 1, LIB_LOAD_MODEL, LIB_SAVE,
@@ -296,8 +299,9 @@ enum ProfOp : uint8_t {
     LIB_NEW_MODEL,      // arg: 0 = üres (alap), 1 = a mostani másolata
     LIB_DEL_RADIO, LIB_DEL_MODEL, LIB_REN_RADIO, LIB_REN_MODEL,
     LIB_BIND_RADIO,     // a csatlakoztatott USB-eszközhöz köti (bedugáskor ez töltődik be)
+    LIB_SET_IMAGE,      // a modell képe: name = a fájlnév ("" = nincs kép)
 };
-struct WireProfCmd { uint8_t op; uint16_t radio, model; uint8_t arg; char name[LINK_PROFILE_NAME]; };
+struct WireProfCmd { uint8_t op; uint16_t radio, model; uint8_t arg; char name[LINK_IMG_NAME]; };   // name: név (legfeljebb 15) vagy képfájl
 
 struct WireCmd { uint8_t cmd; int32_t arg; };
 

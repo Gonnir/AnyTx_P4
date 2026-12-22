@@ -591,6 +591,13 @@ bool Engine::deleteModel(uint16_t m) {
     if (m == _model) setActive(_radio, _radio_name, 0, nullptr);
     return true;
 }
+bool Engine::setModelImage(uint16_t r, uint16_t m, const char* name) {
+    char b[MODEL_IMG_NAME] = {}; if (name) strncpy(b, name, MODEL_IMG_NAME - 1);
+    if (!img_name_ok(b, sizeof b) || !_lib) return false;
+    if (!_lib->setModelImage(r, m, b)) return false;
+    if (r == _radio && m == _model) { memcpy(_cfg->cfg.md.image, b, sizeof b); _cfg->markDirty(); }
+    return true;
+}
 bool Engine::renameModel(uint16_t m, const char* name) {
     char nm[LIB_NAME];
     if (!_lib || !_radio || !sanitizeName(name, nm, sizeof nm) || !_lib->renameModel(_radio, m, nm)) return false;

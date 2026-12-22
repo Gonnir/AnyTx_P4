@@ -19,6 +19,7 @@ struct LibItem {
     uint16_t vid = 0, pid = 0;          // rádiónál: a kötött eszköz
     char     name[LIB_NAME] = {};
     uint8_t  out_sel = 0;               // modellnél: a modell kimenete (0 = készülék-alap)
+    char     image[MODEL_IMG_NAME] = {}; // modellnél: a képe
 };
 
 class Library {
@@ -45,9 +46,13 @@ public:
         if (total) *total = n;
         int k = 0;
         for (int i = offset; i < n && k < max; i++) {
-            ModelHead h; char p[40]; modelPath(p, sizeof p, r, ids[i]);
-            if (!readHead(p, &h, sizeof h) || h.magic != MODEL_MAGIC) continue;
+            char p[40]; modelPath(p, sizeof p, r, ids[i]);
+            uint8_t hb[IMG_OFS + MODEL_IMG_NAME]; ModelHead h;
+            if (!readHead(p, hb, sizeof hb)) continue;
+            memcpy(&h, hb, sizeof h); if (h.magic != MODEL_MAGIC) continue;
             out[k].id = ids[i]; out[k].vid = r; out[k].pid = ids[i]; copyName(out[k].name, h.name);
+            memcpy(out[k].image, hb + IMG_OFS, MODEL_IMG_NAME); out[k].image[MODEL_IMG_NAME - 1] = 0;
+            if (!img_name_ok(out[k].image, MODEL_IMG_NAME)) out[k].image[0] = 0;
             out[k].out_sel = modelOutSel(p); k++;
         }
         return k;
@@ -87,6 +92,13 @@ public:
             if (readHead(p, &h, sizeof h) && h.magic == RADIO_MAGIC && h.vid == vid && h.pid == pid) return ids[i];
         }
         return 0;
+    }
+    // A modell képe (a fájlban helyben javítva)
+    bool setModelImage(uint16_t r, uint16_t m, const char* name) {
+        char b[MODEL_IMG_NAME] = {}; if (name) strncpy(b, name, MODEL_IMG_NAME - 1);
+        if (!img_name_ok(b, sizeof b)) return false;
+        char p[40]; modelPath(p, sizeof p, r, m);
+        return modelExists(r, m) && fsPatchFile(p, (long)IMG_OFS, b, sizeof b);
     }
     bool radioExists(uint16_t r) { char p[40]; radioPath(p, sizeof p, r); return r && fsExists(p); }
     bool renameRadio(uint16_t r, const char* name) {
@@ -153,6 +165,7 @@ private:
     bool _ok = false;
     struct RadioHead { uint32_t magic; uint16_t vid, pid; char name[LIB_NAME]; };
     struct ModelHead { uint32_t magic; char name[LIB_NAME]; };
+    static constexpr size_t IMG_OFS = offsetof(ModelFile, md) + offsetof(ModelData, image);
     static void dirPath(char* b, size_t n, uint16_t r) { snprintf(b, n, LIB_DIR "/%04X", r); }
     static void radioPath(char* b, size_t n, uint16_t r) { snprintf(b, n, LIB_DIR "/%04X/radio.bin", r); }
     static void modelPath(char* b, size_t n, uint16_t r, uint16_t m) { snprintf(b, n, LIB_DIR "/%04X/%04X.bin", r, m); }

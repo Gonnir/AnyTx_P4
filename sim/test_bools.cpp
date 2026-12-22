@@ -64,6 +64,11 @@ int main() {
     LibItem it[8]; int tot = 0;
     CHECK(lib.listModels(1, it, 8, 0, &tot) == 1 && tot == 1 && !strcmp(it[0].name, "QUAD X") && it[0].out_sel == 3);
     CHECK(lib.loadRadio(1, *rb, nm, &v, &p, &last) && v == 0x1234 && last == 1 && lib.findRadio(0x1234, 0x5678) == 1);
+    // a modell képe: a fájlban helyben, a listában is; útvonal nem lehet
+    CHECK(lib.setModelImage(1, 1, "Quad X.png") && !lib.setModelImage(1, 1, "../a.png") && !lib.setModelImage(1, 1, ".hidden.png") && !lib.setModelImage(1, 9, "a.png"));
+    CHECK(lib.listModels(1, it, 8, 0, &tot) == 1 && !strcmp(it[0].image, "Quad X.png"));
+    CHECK(lib.loadModel(1, 1, *mb, nm) && !strcmp(mb->image, "Quad X.png") && mb->gv[0].value == 0);
+    { ModelData x; strcpy(x.image, "a/b.png"); normModelData(x); CHECK(!x.image[0]); }
     // lapozás: 20 modell, 8-as lapok
     for (int i = 0; i < 19; i++) { char n2[16]; snprintf(n2, sizeof n2, "M%02d", i); CHECK(lib.newModel(1, n2, *md) == i + 2); }
     CHECK(lib.listModels(1, it, 8, 0, &tot) == 8 && tot == 20 && it[0].id == 1 && it[7].id == 8);

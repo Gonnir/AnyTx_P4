@@ -142,6 +142,14 @@ static inline bool curveref_valid(const WireCurveRef& c) {
     }
 }
 static inline bool sw_ok(uint8_t t, uint8_t i) { return t == LSO_NONE || ls_op_valid(t, i, false); }
+#define MODEL_IMG_NAME 48   // = LINK_IMG_NAME = HOME_IMG_NAME
+// A modell képének fájlneve: üres, vagy látható ASCII, útvonal (/ \\ :) és rejtett fájl (.) nélkül
+static inline bool img_name_ok(const char* n, size_t max) {
+    if (!n[0]) return true;
+    if (n[0] == '.') return false;
+    for (size_t i = 0; i < max; i++) { char c = n[i]; if (!c) return true; if ((unsigned char)c < 32 || (unsigned char)c > 126 || c == '/' || c == '\\' || c == ':') return false; }
+    return false;   // nincs lezáró
+}
 static inline bool expo_valid(const WireExpo& e) {
     if (e.src_type == LSO_NONE) return true;
     return e.chn < NUM_INPUTS && expo_src_ok(e.src_type, e.src_idx) && wval_ok(e.weight, -100, 100) && wval_ok(e.offset, -100, 100) &&

@@ -300,8 +300,8 @@ A könyvtár az SD-kártyán van (`/r/RRRR/radio.bin` és `/r/RRRR/MMMM.bin`), g
   betöltve, új, átnevezés, USB-kötés, törlés), a **Model › Models** pedig mindig a betöltött bemeneti eszköz modelljeit
   (mentés, új üres vagy másolt modell, betöltés, átnevezés, törlés). Ha közben másik eszköz töltődik be (például
   USB-bedugásra), a Models képernyő azonnal annak a modelljeit mutatja.
-- Ha a modell kezdőképernyőjén van kép (*Model image* widget), a Models listában a modell neve előtt kicsiben
-  is megjelenik (az első képes widget képe; saját elrendezés nélküli modellnél az alapelrendezésé).
+- Egy modell oldalán (koppintás a sorára): *Load*, *Rename*, **Picture** (a modell képe az SD-ről) és *Delete*.
+  A modell képe a Models listában a neve előtt kicsiben is látszik.
 - Üres könyvtárnál induláskor létrejön a **BUILT-IN** bemeneti eszköz egy *MODEL 1*-gyel.
 - Egy kötött USB-vezérlő bedugásakor betöltődik a bemeneti eszköze, a legutóbb használt modelljével. Ha a vezérlőhöz nincs
   kötött bemeneti eszköz, a futó marad.
@@ -546,22 +546,23 @@ Mindhárom téma (Neon square, Midnight, Blue light) megmaradt; a betűk a sűr�
 
 ### Képes widget (Model image)
 
-A **Model › Home screen › Add widget › Model image** widget egy nagy virtuális gomb méretű képet mutat
-az SD-kártyáról, mellette az aktív preset nevével. A kép **szabadon választható**, nem függ a preset nevétől:
+A kép **a modellé**: a **Model › Models › a modell sora › Picture** mezőben kell kiválasztani (ugyanott, ahol a
+modell átnevezhető). A **Model image** widget (Model › Home screen › Add widget) mindig a betöltött modell képét mutatja,
+mellette a modell nevével; modellváltáskor a kép is vált.
 
 1. másold a képeket az SD-kártya **`/anytx/images/`** mappájába (a mappát a firmware indításkor létrehozza);
-2. Model › Home screen › *Edit* az oldalnál › a widget sorában a **✎** gomb › válaszd ki a fájlt a listából
-   (a lista elején a *No image* kiveszi a képet).
+2. Model › Models › a modell › **Picture** › válaszd ki a fájlt (a lista elején a *No picture* kiveszi a képet).
+   A mező mellett kicsiben látszik a kép, a Models listában pedig a modell neve előtt.
 
-A választás az elrendezéssel együtt mentődik (profilonként, a mentés/visszaállítás is viszi). Egy elrendezésben
-legfeljebb 8 különböző kép lehet; ugyanaz a kép több widgeten is szerepelhet (akkor csak egyszer foglal helyet).
+A kép neve a modell fájljában van: a modell másolata viszi, a mentés / visszaállítás is (companion-kulcs: `img=`;
+a webes szerkesztőben *Model settings › Picture*). Ugyanaz a kép több widgeten is szerepelhet (egyszer töltődik be).
 
 Formátum: PNG (átlátszóság is) vagy **baseline** JPEG (a progresszív JPEG-et hibaüzenettel elutasítja);
 legfeljebb 2048×2048 pixel és 8 MB; a fájlnév legfeljebb 47 karakter, ékezet nélkül (a listában csak ilyenek
 jelennek meg). A kép az oldalarány megtartásával belesimul a 211×132-es keretbe, ezért a legszebb eredmény
 kb. **211×132** (vagy 422×264) méretnél születik. A kitömörített képek a PSRAM-ban vannak (képenként ~110 KB).
 Ha a választott fájl hiányzik, a widget kiírja a nevét, és 5 másodpercenként újra keresi. Egy már látszó kép
-**cseréje** (ugyanazzal a névvel) a ✎ listából újra kiválasztva, vagy újraindítás után látszik.
+**cseréje** (ugyanazzal a névvel) a Picture listából újra kiválasztva, vagy újraindítás után látszik.
 
 ### Menüváltási effektek ("glitch scan")
 
@@ -601,7 +602,7 @@ sim/run_tests.sh
   fájlok javítása).
 - **Teljes rendszer-szimuláció** (`sim/ui_sim.cpp`): a VALÓDI motor és a VALÓDI UI fut a memórián belüli linken,
   szimulált ELRS TX modullal (DEVICE_INFO, darabolt paraméterfa, írás, Bind, link-statisztika, egyvezetékes
-  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 681 ellenőrzés (a másik két témával 186-186):
+  visszhang) és szimulált USB gamepaddal (valódi HID-leíró a motor saját elemzőjén át). 690 ellenőrzés (a másik két témával 186-186):
   indulás és szinkron, CRSF-keretek a modul felé, botok → csatornák, súly-módosítás a motorban,
   ELRS-fa és írás, timer, a bemeneti eszközök és modellek könyvtára (beépített bemeneti eszköz, új / másolt / törölt bemeneti eszköz és modell, USB-kötés), a betanító varázsló, a bemenetek / keverősorok / kimenetek / görbék / GV-k szerkesztői, mentés, gázzár, failsafe, valamint a kezdőképernyő-szerkesztő
   (4 virtuális gomb, átnevezés, reteszelő mód, második oldal 6 widgettel, átrendezés), Virt 1 → CH5 forrásként

@@ -279,6 +279,7 @@ private:
         line("mid=%u", m.model_id);
         line("tso=%u", m.trim_sound_off);
         line("pout=%u", m.profile_out);
+        line("img=%s", m.image);                               // a modell képe (az SD images mappájában)
         char nm[IO_NAME + 1];
         for (uint8_t i = 0; i < NUM_INPUTS; i++) line("in.%u.name=%s", i, io_name(m.in_name[i].name, IO_NAME, nm, sizeof nm));
         for (uint8_t i = 0; i < EXPO_MAX; i++) {             // bemenet-sor: bemenet, forrás, súly, eltolás, görbe (fajta, érték), kapcsoló, jelzők, trim
@@ -342,6 +343,11 @@ private:
         long a[16]; long i; const char* r;
         if (!strcmp(key, "mid")) { if (parseList(val, a, 1) != 1) return false; m.model_id = cl(a[0], 0, 255); return true; }
         if (!strcmp(key, "pout")) { if (parseList(val, a, 1) != 1 || a[0] < 0 || a[0] > 3) return false; m.profile_out = (uint8_t)a[0]; return true; }
+        if (!strcmp(key, "img")) {
+            char b[MODEL_IMG_NAME] = {}; size_t n = strlen(val); if (n >= sizeof b) return false;
+            memcpy(b, val, n); if (!img_name_ok(b, sizeof b)) return false;
+            memcpy(m.image, b, sizeof b); return true;
+        }
         if (!strcmp(key, "tso")) { if (parseList(val, a, 1) != 1) return false; m.trim_sound_off = (uint16_t)(a[0] & 0xFFFF); return true; }
         if (idxKey(key, "in.", NUM_INPUTS, i, r)) {
             if (strcmp(r, ".name")) return false;

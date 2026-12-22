@@ -218,7 +218,7 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 const GLOBAL_KEYS = /^(mode|out|inv|hd|single|autopol|hidport|raw|stall|ppm|thr|loss|snd|snd\.ev|snd\.tg\.\d+|inact|pin\.\d+)$/;
 // a rádió (input-profil) kulcsai, és a modellé
 const isRadioKey = k => /^(pio|tbtn|ctl\.\d+|cal\.\d+)$/.test(k);
-const isModelKey = k => /^(mid|tso|pout|trim|in\.\d+\.name|ex\.\d+|mx\.\d+|out\.\d+(\.name)?|cv\.\d+(\.name)?|gv\.\d+(\.name)?|sf\.\d+|ta\.\d+|ls\.\d+|tm\.\d+)$/.test(k);
+const isModelKey = k => /^(mid|tso|pout|img|trim|in\.\d+\.name|ex\.\d+|mx\.\d+|out\.\d+(\.name)?|cv\.\d+(\.name)?|gv\.\d+(\.name)?|sf\.\d+|ta\.\d+|ls\.\d+|tm\.\d+)$/.test(k);
 const isProfileKey = k => isRadioKey(k) || isModelKey(k);
 const RESTART_KEYS = new Set(['mode', 'out', 'inv', 'hd', 'single', 'autopol', 'hidport']);
 const NAME_LEN = 15, MANUAL_VID = 0xFFF0;
@@ -963,7 +963,7 @@ const PANES = {
   trims:    { title: 'Trims', sub: 'T1–T8: the values and the step belong to the model, the buttons that move them to the input device.', fn: paneTrims, edit: true },
   logic:    { title: 'Logic switches', sub: 'Conditions usable as a switch in lines, functions and sound triggers.', fn: paneLogic, edit: true },
   sf:       { title: 'Functions & timers', sub: 'Special functions, timers and telemetry alarms.', fn: paneSF, edit: true },
-  model:    { title: 'Model settings', sub: 'Model ID and output.', fn: paneModel, edit: true },
+  model:    { title: 'Model settings', sub: 'Model ID, picture and output.', fn: paneModel, edit: true },
   controls: { title: 'Controls', sub: 'The sticks, pots and buttons this input device has, with their names and trims. Teach them on the device: System › Input device › Controls.', fn: paneControls, edit: true },
   calib:    { title: 'Calibration', sub: 'Travel of each input axis. Easiest to learn on the device; fine-tune the numbers here.', fn: paneCalib, edit: true },
   sound:    { title: 'Sound', sub: 'DFPlayer voice module.', fn: paneSound },
@@ -1407,6 +1407,11 @@ function paneModel() {
   return h('div', null,
     h('div', { class: 'card' }, h('h3', null, 'ELRS Model ID'), F('Model ID (0 = not set)', ctl('mid', 0, { t: 'num', min: 0, max: 255 })),
       h('p', { class: 'note' }, 'Sent to the ELRS module whenever it connects. Used for Model Match.')),
+    has('img') ? h('div', { class: 'card' }, h('h3', null, 'Picture'),
+      F('File in the images folder of the SD card', h('input', { type: 'text', maxlength: 47, value: S.cur.img || '', placeholder: 'e.g. plane.png (empty: none)',
+        onchange: e => { const v = e.target.value.trim(); if (v && (/[\/\\:]/.test(v) || v.startsWith('.') || /[^\x20-\x7e]/.test(v))) { toast('Only a file name (no folder)'); e.target.value = S.cur.img || ''; return; }
+                         S.cur.img = v; markDirty(); } })),
+      h('p', { class: 'note' }, 'The Model image widget on the home screen shows it, and the model list on the device shows it small. PNG or baseline JPEG.')) : null,
     has('pout') ? h('div', { class: 'card' }, h('h3', null, 'Output of this model'),
       F('Output', ctl('pout', 0, { t: 'sel', opts: ['Device default', 'CRSF (ELRS module)', 'PPM (trainer port)', 'USB joystick (to a PC)'] })),
       h('p', { class: 'note' }, 'Loading a model whose output differs from the running one restarts the board with that output; a model with the same output loads without a restart.')) : null);

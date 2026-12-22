@@ -36,6 +36,7 @@ struct Ctx {
     lv_obj_t *l2 = nullptr, *loadM = nullptr, *loadMHint = nullptr, *renM = nullptr, *delM = nullptr;
     int level = 0, mode = PROF_MODELS; bool open = false;
     uint16_t radio = 0, model = 0; char rName[LINK_PROFILE_NAME + 1] = {}, mName[LINK_PROFILE_NAME + 1] = {}; uint8_t mOut = 0;
+    char mImage[LINK_IMG_NAME] = {}; lv_obj_t *picF = nullptr, *picRow = nullptr, *picImg = nullptr; lv_draw_buf_t* picBuf = nullptr;
 } c;
 
 void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
@@ -119,10 +120,40 @@ void new_model(lv_event_t*) {
     if (!active_radio()) { toast(LV_SYMBOL_WARNING "  Load an input device first (System)", WARN); return; }
     choice_sheet_open("New model", NEW_MODEL, 2, 0, new_model_kind, nullptr);
 }
+// ── a modell képe (Picture): az SD images mappájának képei, a kezdőképernyő Model image widgetje ezt mutatja ──
+constexpr int PICK_MAX = 64, PIC = 56;
+char g_pick[PICK_MAX][MODEL_IMAGE_NAME]; const char* g_pickOpts[PICK_MAX + 1]; int g_pickN = 0;
+void pic_preview() {
+    lv_draw_buf_t* old = c.picBuf; c.picBuf = nullptr;
+    if (c.mImage[0] && home_image_dir()[0]) { char path[200], err[48]; snprintf(path, sizeof path, "%s/%s", home_image_dir(), c.mImage);
+                                             c.picBuf = model_image_load(path, PIC, PIC, err, sizeof err); }
+    lv_image_set_src(c.picImg, c.picBuf);
+    if (old) { lv_image_cache_drop(old); lv_draw_buf_destroy(old); }
+    if (c.picBuf) lv_obj_remove_flag(c.picImg, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(c.picImg, LV_OBJ_FLAG_HIDDEN);
+}
+void pic_pick(int k, void*) {
+    const char* nm = k > 0 && k <= g_pickN ? g_pick[k - 1] : "";
+    cmd(LIB_SET_IMAGE, c.radio, c.model, 0, nm);
+    snprintf(c.mImage, sizeof c.mImage, "%s", nm);
+    pic_preview(); profiles_refresh();
+}
+// A Picture mező: a lista a megnyitáskor olvasott mappából (a modell mostani képe akkor is benne, ha a fájl hiányzik)
+void build_pic() {
+    if (c.picF) { lv_obj_delete(c.picF); c.picF = nullptr; }
+    g_pickN = home_image_dir()[0] ? model_image_list(home_image_dir(), g_pick, PICK_MAX) : 0;
+    int sel = 0; g_pickOpts[0] = "No picture";
+    for (int k = 0; k < g_pickN; k++) { g_pickOpts[k + 1] = g_pick[k]; if (!strcmp(g_pick[k], c.mImage)) sel = k + 1; }
+    if (c.mImage[0] && !sel && g_pickN < PICK_MAX) { snprintf(g_pick[g_pickN], MODEL_IMAGE_NAME, "%s", c.mImage); g_pickOpts[g_pickN + 1] = g_pick[g_pickN]; sel = ++g_pickN; }
+    c.picF = choice_field_create(c.picRow, "Model picture", g_pickOpts, g_pickN + 1, sel, pic_pick, nullptr);
+    lv_obj_set_width(c.picF, 190); row_right(c.picF);
+    pic_preview();
+}
 void model_click(lv_event_t* e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e); if (i >= c.m->lib_n[LIB_MODELS]) return;
     const WireLibItem& it = c.m->lib[LIB_MODELS][i];
     c.model = it.id; c.mOut = it.out_sel; memcpy(c.mName, it.name, LINK_PROFILE_NAME); c.mName[LINK_PROFILE_NAME] = 0;
+    memcpy(c.mImage, it.image, LINK_IMG_NAME); c.mImage[LINK_IMG_NAME - 1] = 0;
+    build_pic();
     set_level(2, 1);
 }
 
@@ -164,12 +195,13 @@ void item_rows(lv_obj_t* list, lv_obj_t** row, lv_obj_t** t, lv_obj_t** h, lv_ob
 }
 constexpr int THUMB = 46;
 // A sor képe: csak ha a modellhez (r, id) más tartozik, mint ami látszik; a cím és az alcím a kép mellé csúszik
-void row_thumb(int i, uint16_t r, uint16_t id) {
+void row_thumb(int i, uint16_t r, uint16_t id, const char* img) {
     uint32_t key = ((uint32_t)r << 16) | id;
     if (key != c.mKey[i] || c.mGen[i] != c.gen) {
         c.mKey[i] = key; c.mGen[i] = c.gen;
         char path[160] = "";
-        bool have = home_model_image(r, id, path, sizeof path);
+        bool have = img[0] && home_image_dir()[0];
+        if (have) snprintf(path, sizeof path, "%s/%s", home_image_dir(), img);
         if (!have || strcmp(path, c.mPath[i]) || !c.mBuf[i]) {
             lv_draw_buf_t* old = c.mBuf[i]; c.mBuf[i] = nullptr;
             char err[48];
@@ -247,6 +279,10 @@ void profiles_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)
     c.loadM = pill_button(r, LV_SYMBOL_UPLOAD "  Load", 120, ACC); row_right(c.loadM); lv_obj_add_event_cb(c.loadM, load_model, LV_EVENT_CLICKED, nullptr);
     r = row_card(c.l2, "Rename", "Up to 15 characters");
     c.renM = pill_button(r, LV_SYMBOL_EDIT "  Rename", 132, 0); row_right(c.renM); lv_obj_add_event_cb(c.renM, ren_model, LV_EVENT_CLICKED, nullptr);
+    c.picRow = row_card(c.l2, "Picture", "On the home screen");
+    lv_obj_set_height(c.picRow, 76);
+    c.picImg = lv_image_create(c.picRow); lv_obj_set_size(c.picImg, PIC, PIC); lv_image_set_inner_align(c.picImg, LV_IMAGE_ALIGN_CENTER);
+    lv_obj_align(c.picImg, LV_ALIGN_RIGHT_MID, -214, 0); lv_obj_remove_flag(c.picImg, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_flag(c.picImg, LV_OBJ_FLAG_HIDDEN);
     r = row_card(c.l2, "Delete model", "Remove it from the SD card");
     c.delM = pill_button(r, LV_SYMBOL_TRASH "  Delete", 132, BAD); row_right(c.delM); lv_obj_add_event_cb(c.delM, del_model, LV_EVENT_CLICKED, nullptr);
 }
@@ -302,7 +338,7 @@ void profiles_refresh() {
             bool on = i < n; vis(c.mRow[i], on); if (!on) continue;
             const WireLibItem& it = m.lib[LIB_MODELS][i];
             upname(nm, it.name); set_text_if_changed(c.mT[i], nm);
-            row_thumb(i, c.radio, it.id);
+            row_thumb(i, c.radio, it.id, it.image);
             if (it.out_sel >= 1 && it.out_sel <= 3) snprintf(b, sizeof b, "Output: %s", out_name(it.out_sel - 1)); else snprintf(b, sizeof b, "Device default output");
             set_text_if_changed(c.mH[i], b);
             set_text_if_changed(c.mTag[i], it.active ? LV_SYMBOL_OK "  ACTIVE" : "");
@@ -357,6 +393,8 @@ lv_obj_t* profiles_dbg_delete_radio() { return c.delR; }
 lv_obj_t* profiles_dbg_next(int lvl) { return lvl ? c.mNext : c.rNext; }
 int       profiles_dbg_level() { return c.level; }
 int       profiles_dbg_mode() { return c.mode; }
+lv_obj_t* profiles_dbg_picture() { return c.picF; }
+const char* profiles_dbg_picture_name() { return c.mImage; }
 lv_obj_t* profiles_dbg_thumb(int i) { return i >= 0 && i < LINK_LIB_PAGE && c.mBuf[i] && !lv_obj_has_flag(c.mImg[i], LV_OBJ_FLAG_HIDDEN) ? c.mImg[i] : nullptr; }
 lv_obj_t* profiles_dbg_device_info() { return c.devHint; }
 

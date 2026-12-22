@@ -445,6 +445,7 @@ struct RadioData {
     RadioData() { for (auto& c : ctl) c = WireControl{}; tbtn = trimbtns_default(); }
 };
 struct ModelData {
+    char            image[MODEL_IMG_NAME] = {};    // a modell képe az SD images mappájában ("" = nincs); elöl: a könyvtár-lista olvassa
     WireName        in_name[NUM_INPUTS];          // a bemenetek neve
     WireExpo        expo[EXPO_MAX];               // a bemenetek sorai (EdgeTX Inputs)
     WireMixLine     mixl[MIXL_MAX];               // a keverősorok (EdgeTX Mixes)
@@ -607,6 +608,8 @@ static inline int normBoolArr(bool* b, size_t n) { int k = 0; for (size_t i = 0;
 // A modell bool-jai és rétegei: ami érvénytelen, alapértékre áll. Visszaadja, hány bool-t kellett javítani.
 static inline int normModelData(ModelData& m) {
     int k = normSfBools(m.sf, MAX_SPECIAL_FUNCS) + normTimerBools(m.timers, MAX_TIMERS) + normBoolArr(m.timer_minute_call, MAX_TIMERS);
+    if (!img_name_ok(m.image, sizeof m.image)) memset(m.image, 0, sizeof m.image);
+    m.image[sizeof m.image - 1] = 0;
     for (auto& n : m.in_name) if (!name_ok(n.name, IO_NAME)) n = WireName{};
     for (auto& e : m.expo) if (!expo_valid(e) || e.src_type == LSO_NONE) e = WireExpo{};
     for (auto& x : m.mixl) if (!mixl_valid(x) || x.src_type == LSO_NONE) x = WireMixLine{};
@@ -710,7 +713,7 @@ static inline void modelDefaults(ModelData& md, const AppConfig& cfg, bool built
 //   /r/RRRR/MMMM.bin    ModelFile: a rádió egy modellje
 #define LIB_NAME   16                  // név (lezáróval együtt)
 #define RADIO_MAGIC 0x52414431u         // "RAD1"
-#define MODEL_MAGIC 0x4D4F4431u         // "MOD1"
+#define MODEL_MAGIC 0x4D4F4432u         // "MOD2" (a képpel)
 #define MANUAL_VID  0xFFF0              // a rádió nincs USB-eszközhöz kötve
 struct RadioFile {
     uint32_t  magic;

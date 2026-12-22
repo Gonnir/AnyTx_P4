@@ -288,6 +288,8 @@ void LinkServer::sendSlow(bool force) {
     s.radio = _eng->curRadio(); s.model = _eng->curModel();
     strncpy(s.radio_name, _eng->radioName(), LINK_PROFILE_NAME - 1);
     strncpy(s.prof_name, _eng->modelName(), LINK_PROFILE_NAME - 1);
+    static_assert(LINK_IMG_NAME == MODEL_IMG_NAME, "image name size");
+    memcpy(s.model_img, _cfg->cfg.md.image, LINK_IMG_NAME); s.model_img[LINK_IMG_NAME - 1] = 0;
     s.link.lq = ls.lq; s.link.rssi1 = ls.rssi1; s.link.rssi2 = ls.rssi2; s.link.snr = ls.snr;
     s.link.antenna = ls.antenna; s.link.rf_mode = ls.rf_mode; s.link.tx_pwr_idx = ls.tx_pwr_idx;
     s.link.dl_lq = ls.dl_lq; s.link.dl_rssi = ls.dl_rssi; s.link.dl_snr = ls.dl_snr;
@@ -678,6 +680,7 @@ void LinkServer::sendLibPage() {
         it.total = (uint16_t)total; it.index = (uint16_t)(_lib_req.offset + i); it.id = items[i].id;
         it.vid = items[i].vid; it.pid = items[i].pid; it.out_sel = items[i].out_sel;
         memcpy(it.name, items[i].name, LINK_PROFILE_NAME); it.name[LINK_PROFILE_NAME - 1] = 0;
+        memcpy(it.image, items[i].image, LINK_IMG_NAME); it.image[LINK_IMG_NAME - 1] = 0;
         it.active = _lib_req.kind == LIB_RADIOS ? items[i].id == _eng->curRadio()
                                                 : (_lib_req.radio == _eng->curRadio() && items[i].id == _eng->curModel());
         put(MSG_PROF_ITEM, _seq_out++, &it, sizeof it, false);
@@ -687,7 +690,8 @@ void LinkServer::sendLibPage() {
 uint8_t LinkServer::profCmd(const LinkFrame& f) {
     if (f.len != sizeof(WireProfCmd)) return ERR_SIZE;
     WireProfCmd c; memcpy(&c, f.payload, sizeof c);
-    c.name[LINK_PROFILE_NAME - 1] = 0;
+    c.name[sizeof c.name - 1] = 0;
+    if (c.op != LIB_SET_IMAGE) c.name[LINK_PROFILE_NAME - 1] = 0;          // név: legfeljebb 15 karakter
     if (!_eng->storeAvailable()) { _post_toast = TOAST_FLASH_ERROR; return ERR_FLASH; }
     auto loaded = [&]() { _post_toast = TOAST_PROFILE_LOADED; _post_profile_ev = true; _post_proflist = true; return (uint8_t)ERR_NONE; };
     auto listed = [&]() { _post_proflist = true; return (uint8_t)ERR_NONE; };
@@ -726,6 +730,8 @@ uint8_t LinkServer::profCmd(const LinkFrame& f) {
         case LIB_BIND_RADIO:
             if (!_eng->deviceVid()) return ERR_STATE;
             return _eng->bindRadio(c.radio) ? listed() : (uint8_t)ERR_NOT_FOUND;
+        case LIB_SET_IMAGE:
+            return _eng->setModelImage(c.radio, c.model, c.name) ? listed() : (uint8_t)ERR_NOT_FOUND;
     }
     return ERR_UNKNOWN;
 }

@@ -94,6 +94,7 @@ public:
     bool bindRadio(uint16_t r);                                         // a csatlakoztatott eszközhöz köti
     bool deleteModel(uint16_t m);
     bool renameModel(uint16_t m, const char* name);
+    bool setModelImage(uint16_t r, uint16_t m, const char* name);   // a mentett modell képe; a betöltöttnél az élő is
     void ensureBuiltinRadio();        // üres könyvtárban: egy "BUILT-IN" rádió (a saját gombok / potok) és egy modell (nem tölti be)
     void onDeviceConnected(uint16_t vid, uint16_t pid);                 // az eszközhöz kötött rádió betöltése (ha van; különben marad a mostani)
     // Alapértékek mentett rádió / modell nélkül (az üzemmód szerinti bemenetek, keverők)

@@ -33,7 +33,9 @@ lv_obj_t* profiles_dbg_delete_radio();
 lv_obj_t* profiles_dbg_next(int level);   // 0: rádiók, 1: modellek lapozója
 int       profiles_dbg_level();             // eszközök: 0 lista, 1 egy eszköz; modellek: 1 lista, 2 egy modell
 int       profiles_dbg_mode();
-lv_obj_t* profiles_dbg_thumb(int i);       // a modellek i. sorának kis képe (nullptr: nincs kép)
+lv_obj_t* profiles_dbg_thumb(int i);
+lv_obj_t* profiles_dbg_picture();          // egy modell oldalán: a Picture mező
+const char* profiles_dbg_picture_name();       // a modellek i. sorának kis képe (nullptr: nincs kép)
 lv_obj_t* profiles_dbg_device_info();       // a modellek képernyőjén: melyik bemeneti eszközé
 
 } // namespace ui

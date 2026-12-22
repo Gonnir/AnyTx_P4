@@ -519,6 +519,7 @@ static ImgEnt* img_find(const char* n) {
 static void img_invalidate(const char* n) {           // nullptr: mind (pl. új mappa / kártya)
     for (auto& e : g_imgs) if (e.name[0] && (!n || !strcmp(e.name, n))) { e.stale = true; e.tried = 0; }
 }
+static const char* model_img() { return (h.m && h.m->have_slow) ? h.m->slow.model_img : ""; }
 static void image_apply(WInst& w) {
     if (!w.imgObj) return;
     ImgEnt* e = img_find(w.imgFile);
@@ -527,7 +528,7 @@ static void image_apply(WInst& w) {
     if (b) { lv_obj_remove_flag(w.imgObj, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(w.imgHint, LV_OBJ_FLAG_HIDDEN); lv_obj_center(w.imgObj); return; }
     lv_obj_add_flag(w.imgObj, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(w.imgHint, LV_OBJ_FLAG_HIDDEN);
     char t[160];
-    if (!w.imgFile[0])        snprintf(t, sizeof t, "No image chosen\nModel > Home screen >\nEdit page > " LV_SYMBOL_EDIT);
+    if (!w.imgFile[0])        snprintf(t, sizeof t, "No picture for\nthis model\nModel > Models >\nthe model > Picture");
     else if (!e || e->missing) snprintf(t, sizeof t, "Image not found\nSD: images/%s", w.imgFile);
     else                      snprintf(t, sizeof t, "Image error\n%s\n%s", w.imgFile, e->err);
     set_text_if_changed(w.imgHint, t);
@@ -579,7 +580,7 @@ static void refresh_images() {
     for (int k = 0; k < nd; k++) { lv_image_cache_drop(drop[k]); lv_draw_buf_destroy(drop[k]); }
 }
 static void build_image(WInst& w, lv_obj_t* c, int p, int i) {
-    snprintf(w.imgFile, sizeof w.imgFile, "%s", home_image_of(*h.L, p, i));
+    (void)p; (void)i; snprintf(w.imgFile, sizeof w.imgFile, "%s", model_img());       // a modell saját képe (Model › Models)
     w.root = wroot(c, 2, false);
     w.imgCard = make_card(w.root, 0, 0, IMG_W, IMG_H, 26);
     lv_obj_remove_flag(w.imgCard, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(w.imgCard, LV_OBJ_FLAG_EVENT_BUBBLE);
@@ -818,6 +819,11 @@ lv_obj_t* home_dbg_vax(int axis, int k) {
 void home_update() {
     if (h.dirty) return;
     const Model& m = *h.m;
+    {   const char* want = model_img(); bool chg = false;                // másik modell / másik kép: minden képes widget követi
+        for (int p = 0; p < h.pages; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++) {
+            WInst& w = h.w[p][i]; if (w.type != HW_IMAGE || !strcmp(w.imgFile, want)) continue;
+            snprintf(w.imgFile, sizeof w.imgFile, "%s", want); chg = true; }
+        if (chg) { if (want[0]) img_invalidate(want); refresh_images(); apply_all_images(); } }
     refresh_images();                                     // a modellkép minden oldalon egyszerre cserélődik
     // csak a látható oldal (és lapozás közben a szomszédai) frissül
     for (int p = 0; p < h.pages; p++) {
@@ -865,21 +871,7 @@ lv_obj_t* home_dbg_virt_big(int i) {
     return nullptr;
 }
 lv_obj_t* home_dbg_widget(int p, int i) { return (p < HOME_MAX_PAGES && i < HOME_MAX_WIDGETS) ? h.w[p][i].root : nullptr; }
-bool home_model_image(uint16_t r, uint16_t m, char* path, size_t n) {
-    if (!g_img_dir[0] || !r || !m) return false;
-    const HomeLayout* L = nullptr; HomeLayout* tmp = nullptr;
-    if (h.store && h.store->isProfile() && h.store->key() == (((uint32_t)r << 16) | m)) L = h.L;   // a betöltött: az élő elrendezés
-    else if (h.store) { tmp = new HomeLayout(); if (h.store->readFor(r, m, *tmp)) L = tmp; }
-    bool ok = false;
-    if (L) for (int p = 0; p < L->pages && !ok; p++) for (int i = 0; i < HOME_MAX_WIDGETS && !ok; i++) {
-        const char* nm = home_image_of(*L, p, i);
-        if (!nm || !nm[0]) continue;
-        snprintf(path, n, "%s/%s", g_img_dir, nm);
-        FILE* f = fopen(path, "rb"); if (f) { fclose(f); ok = true; }
-    }
-    delete tmp;
-    return ok;
-}
+const char* home_image_dir() { return g_img_dir; }
 void home_set_image_dir(const char* dir) { snprintf(g_img_dir, sizeof g_img_dir, "%s", dir ? dir : ""); img_invalidate(nullptr); }
 void home_reload_images() { img_invalidate(nullptr); }
 // Az n-edik (0-tól) kirakott képes widget képe: mérete, ill. a hiba oka.
@@ -1052,28 +1044,6 @@ void build_main() {
     }
 }
 
-// Képválasztó egy képes widgethez: az SD images mappájának képei (ábécérendben), az elején "No image".
-constexpr int PICK_MAX = 64;
-char g_pick[PICK_MAX][MODEL_IMAGE_NAME];
-const char* g_pickOpts[PICK_MAX + 1];
-int g_pickN = 0, g_pickW = -1;
-void open_image_picker(int idx) {
-    int p = cf.editPage; if (p < 0 || idx < 0 || idx >= HOME_MAX_WIDGETS || h.L->w[p][idx] != HW_IMAGE) return;
-    g_pickN = model_image_list(g_img_dir, g_pick, PICK_MAX);
-    const char* cur = home_image_of(*h.L, p, idx);
-    if (!g_pickN && !cur[0]) { toast(LV_SYMBOL_WARNING "  No pictures in the images folder of the SD card", WARN); return; }
-    g_pickOpts[0] = "No image"; int sel = 0;
-    for (int k = 0; k < g_pickN; k++) { g_pickOpts[k + 1] = g_pick[k]; if (!strcmp(g_pick[k], cur)) sel = k + 1; }
-    g_pickW = idx;
-    choice_sheet_open("Image", g_pickOpts, g_pickN + 1, sel, [](int k, void*) {
-        int pp = cf.editPage, ww = g_pickW; if (pp < 0 || ww < 0) return;
-        const char* nm = k > 0 && k <= g_pickN ? g_pick[k - 1] : "";
-        if (!home_image_set(*h.L, pp, ww, nm)) { toast(LV_SYMBOL_WARNING "  At most 8 different pictures per layout", BAD); return; }
-        if (nm[0]) img_invalidate(nm);          // újra választva újratölt (ha közben kicserélték a fájlt)
-        changed();
-    }, nullptr);
-}
-
 // Szenzorválasztó a telemetria-widgethez: minden szenzor (a még nem látottak is - a widget később megtelik).
 const char* g_tsOpts[TS_COUNT];                            // "None" + a szenzorok
 void w_move(int i, int d) {
@@ -1090,7 +1060,7 @@ void build_page() {
         char hint[40]; int wu = home_widget_units(*h.L, p, i, trim_count()); snprintf(hint, sizeof hint, "%d unit%s", wu, wu == 1 ? "" : "s");
         bool isV = home_is_virt(h.L->w[p][i]), isImg = h.L->w[p][i] == HW_IMAGE, isTel = h.L->w[p][i] == HW_TELEM;
         if (isV) { int f, c; home_virt_range(*h.L, p, i, &f, &c); if (c > 0) snprintf(hint, sizeof hint, "Virt %d-%d", f + 1, f + c); else snprintf(hint, sizeof hint, "No buttons left"); }
-        if (isImg) { const char* nm = home_image_of(*h.L, p, i); snprintf(hint, sizeof hint, "%s", nm[0] ? nm : "No image chosen"); }
+        if (isImg) { const char* nm = model_img(); snprintf(hint, sizeof hint, "%s", nm[0] ? nm : "Model > Models > Picture"); }
         if (isTel) { uint8_t ts[3]; int tn = home_telem_sensors(*h.L, p, i, ts), k = 0; hint[0] = 0;
                      for (int q = 0; q < tn; q++) k += snprintf(hint + k, sizeof hint - k, "%s%s", q ? ", " : "", TELEM_SENSORS[ts[q]].name);
                      if (!tn) snprintf(hint, sizeof hint, "No sensor chosen"); }
@@ -1099,8 +1069,6 @@ void build_page() {
         if (isImg) { lv_obj_set_width(hl, 210); lv_label_set_long_mode(hl, LV_LABEL_LONG_DOT); }
         if (isV) {
             cf.bWEdit[i] = icon_btn(r, LV_SYMBOL_EDIT, -10 - 180, ACC, [](lv_event_t* e) { cf.editW = (int)(intptr_t)lv_event_get_user_data(e); cf.dirty = true; }, i);
-        } else if (isImg) {
-            cf.bWEdit[i] = icon_btn(r, LV_SYMBOL_EDIT, -10 - 180, ACC, [](lv_event_t* e) { open_image_picker((int)(intptr_t)lv_event_get_user_data(e)); }, i);
         } else if (isTel) {
             cf.bWEdit[i] = icon_btn(r, LV_SYMBOL_EDIT, -10 - 180, ACC, [](lv_event_t* e) { cf.editW = (int)(intptr_t)lv_event_get_user_data(e); cf.dirty = true; }, i);
         }
