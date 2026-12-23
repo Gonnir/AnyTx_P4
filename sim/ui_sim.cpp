@@ -821,6 +821,27 @@ int main(int argc, char** argv) {
         printf("    trim 77 on disk: %d, background saves %u\n", onDisk(), sim_async_saves - n0);
         CHECK(onDisk() == 77 && sim_async_saves > n0);
         cl->setTrims(tr0); step(3000); CHECK(onDisk() == tr0.v[1]);
+
+        printf("[19d] slow SD card (60 ms per file operation): RC frames keep going during save, new / load / delete model, library list\n");
+        sim_fs_ms = 60; sim_fs_wiggle = true; step(50);
+        // 20 ms: egy modul-kérdés (ping, Model ID) után 15 ms a válaszé, ilyenkor fájlművelet nélkül sem megy RC-keret
+        // live: a kiment keretek a mozgó botokat követik; tartás (rádiócsere): az utolsó értékek mennek
+        auto op = [&](const char* what, bool live, auto fn) {
+            const uint32_t c0 = sim_fs_calls, l0 = sim_fs_live, t0 = sim_ms; sim_elrs_rc_gap(); fn(); step(1500);
+            const uint32_t gap = sim_elrs_rc_gap(), calls = sim_fs_calls - c0, moved = sim_fs_live - l0;
+            printf("    %-14s %2u file operations, %4u ms, longest RC gap %u ms, %u changed frames meanwhile\n", what, calls, (unsigned)(sim_ms - t0), gap, moved);
+            CHECK(calls > 0 && gap <= 20); if (live) CHECK(moved > calls * 5); else CHECK(moved == 0);
+        };
+        const uint16_t r0 = model.slow.radio, m0 = model.slow.model;
+        op("save", true, [] { cl->commit(true); });
+        op("new model", true, [] { lib_cmd(LIB_NEW_MODEL, 0, 0, 1, "SLOW"); });
+        const uint16_t m1 = model.slow.model; CHECK(m1 && m1 != m0);
+        op("load radio", false, [&] { lib_cmd(LIB_LOAD_RADIO, r0, 0); });
+        op("load model", false, [&] { lib_cmd(LIB_LOAD_MODEL, r0, m0); });
+        CHECK(model.slow.model == m0 && model.slow.radio == r0);
+        op("delete model", true, [&] { lib_cmd(LIB_DEL_MODEL, r0, m1); });
+        sim_fs_ms = 0; sim_fs_wiggle = false; for (int a = 0; a < 4; a++) sim_pad_axis(a, 0);
+        step(500);
     }
 
     {

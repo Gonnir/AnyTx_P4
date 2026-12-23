@@ -15,6 +15,9 @@ void sim_pio_set(int gpio, int v);
 void sim_ads_set(int ch, int v);                         // ADS1115 A0..A3 mért értéke (0..32767)
 void sim_ads_present(bool on, uint8_t addr = 0x48);      // válaszol-e az ADS1115 a buszon
 void sim_elrs_sync(uint32_t us);                         // a modul RC-ütemet kér (CRSF 0x3A), µs
+extern uint32_t sim_fs_ms, sim_fs_calls;                 // egy fájlművelet szimulált ideje a motor alatt, és a darabszámuk
+extern bool sim_fs_wiggle; extern uint32_t sim_fs_live;     // közben mozgó botok; hány megváltozott RC-keret ment ki fájlművelet alatt
+uint32_t sim_elrs_rc_gap();                              // a leghosszabb szünet két RC-keret között (ms) a legutóbbi lekérdezés óta
 extern uint32_t sim_async_saves;                         // hány mentés ment a háttérben
 void sim_iox_present(bool on);                           // az RP2040 I/O-bővítő a soros bemeneten van-e
 void sim_iox_button(int gp, bool down);                  // GP2..GP15

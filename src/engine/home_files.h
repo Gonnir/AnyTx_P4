@@ -23,7 +23,7 @@ struct HomeFiles {
     static bool write(bool def, uint16_t vid, uint16_t pid, const uint8_t* b, size_t n) {
         HomeLayout l;
         if (!home_from_bytes(b, n, l)) return false;
-        char d[64]; fsPath(d, sizeof d, "/home"); mkdir(d, 0775);
+        fsMkdir("/home");
         char r[32]; rel(r, sizeof r, def, vid, pid);
         bool ok = fsWriteFile(r, "/home/tmp", &l, sizeof l);
         if (ok) home_file_rev()++;

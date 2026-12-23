@@ -21,6 +21,12 @@
 #define FS_SETTINGS_T "/settings.tmp"
 #define FS_PROFILE_DIR "/p"
 
+// A motor köréből minden kártyaművelet a háttértaszkon fut, közben a vezérlés tovább megy (hal_fs_run). Egymásba ágyazható.
+template <typename F> inline void fsRun(F fn) { hal_fs_run([](void* p) { (*(F*)p)(); }, &fn); }
+// Amíg él, a várakozás alatt a motor az utolsó csatornaértékeket küldi, nem kever: a rádió és a modell cseréje közben a beállítás vegyes.
+inline int& fsHoldCount() { static int n = 0; return n; }
+struct FsHold { FsHold() { fsHoldCount()++; } ~FsHold() { fsHoldCount()--; } FsHold(const FsHold&) = delete; };
+
 inline void fsPath(char* out, size_t n, const char* rel) { snprintf(out, n, "%s%s", hal_fs_root(), rel); }
 
 // Mounts once and remembers the result. Safe to call from anywhere.
@@ -38,38 +44,49 @@ inline bool fsMount() {
 // A fájl tartalmát olvassa be (legfeljebb max bájtot). -1: nincs ilyen fájl.
 inline long fsReadFile(const char* rel, void* buf, size_t max) {
     char p[64]; fsPath(p, sizeof p, rel);
-    FILE* f = fopen(p, "rb");
-    if (!f) return -1;
-    size_t n = fread(buf, 1, max, f);
-    fclose(f);
-    return (long)n;
+    long got = -1;
+    fsRun([&] {
+        FILE* f = fopen(p, "rb");
+        if (!f) return;
+        got = (long)fread(buf, 1, max, f);
+        fclose(f);
+    });
+    return got;
 }
 
 // Ideiglenes fájlba ír, majd átnevezi: egy megszakadt írás nem hagy félkész fájlt.
 inline bool fsWriteFile(const char* rel, const char* tmp_rel, const void* data, size_t n) {
     char p[64], t[64]; fsPath(p, sizeof p, rel); fsPath(t, sizeof t, tmp_rel);
-    FILE* f = fopen(t, "wb");
-    if (!f) return false;
-    size_t w = fwrite(data, 1, n, f);
-    bool ok = (fflush(f) == 0) && (w == n);
-    fclose(f);
-    if (!ok) { unlink(t); return false; }
-    unlink(p);
-    return rename(t, p) == 0;
+    bool ok = false;
+    fsRun([&] {
+        FILE* f = fopen(t, "wb");
+        if (!f) return;
+        size_t w = fwrite(data, 1, n, f);
+        ok = (fflush(f) == 0) && (w == n);
+        fclose(f);
+        if (!ok) { unlink(t); return; }
+        unlink(p);
+        ok = rename(t, p) == 0;
+    });
+    return ok;
 }
 
 // Helyben felülír egy darabot (a profil átnevezése így nem változtatja meg a fájl hosszát).
 inline bool fsPatchFile(const char* rel, long offset, const void* data, size_t n) {
     char p[64]; fsPath(p, sizeof p, rel);
-    FILE* f = fopen(p, "r+b");
-    if (!f) return false;
-    bool ok = fseek(f, offset, SEEK_SET) == 0 && fwrite(data, 1, n, f) == n;
-    ok = (fflush(f) == 0) && ok;
-    fclose(f);
+    bool ok = false;
+    fsRun([&] {
+        FILE* f = fopen(p, "r+b");
+        if (!f) return;
+        ok = fseek(f, offset, SEEK_SET) == 0 && fwrite(data, 1, n, f) == n;
+        ok = (fflush(f) == 0) && ok;
+        fclose(f);
+    });
     return ok;
 }
-inline bool fsRemove(const char* rel) { char p[64]; fsPath(p, sizeof p, rel); return unlink(p) == 0; }
-inline bool fsExists(const char* rel) { char p[64]; fsPath(p, sizeof p, rel); struct stat st; return stat(p, &st) == 0; }
+inline bool fsRemove(const char* rel) { char p[64]; fsPath(p, sizeof p, rel); bool ok = false; fsRun([&] { ok = unlink(p) == 0; }); return ok; }
+inline bool fsExists(const char* rel) { char p[64]; fsPath(p, sizeof p, rel); bool ok = false; fsRun([&] { struct stat st; ok = stat(p, &st) == 0; }); return ok; }
+inline void fsMkdir(const char* rel) { char p[96]; fsPath(p, sizeof p, rel); fsRun([&] { mkdir(p, 0777); }); }
 
 // ─── Version-tolerant record I/O ─────────────────────────────────────────────
 //

@@ -707,9 +707,11 @@ uint8_t LinkServer::profCmd(const LinkFrame& f) {
 
     switch (c.op) {
         case LIB_LOAD_RADIO: return _eng->loadRadio(c.radio, true) ? loaded() : (uint8_t)ERR_NOT_FOUND;
-        case LIB_LOAD_MODEL:
+        case LIB_LOAD_MODEL: {
+            FsHold hold;                          // a rádió legutóbbi modellje se vezéreljen közben egy pillanatra sem
             if (c.radio != _eng->curRadio() && !_eng->loadRadio(c.radio, false)) return ERR_NOT_FOUND;
             return _eng->loadModel(c.model, true) ? loaded() : (uint8_t)ERR_NOT_FOUND;
+        }
         case LIB_SAVE:
             switch (_eng->saveActive()) {
                 case SaveResult::OK: _post_toast = TOAST_PROFILE_SAVED; _post_proflist = true; return ERR_NONE;

@@ -484,6 +484,7 @@ void Engine::setActive(uint16_t r, const char* rname, uint16_t m, const char* mn
 
 bool Engine::loadRadio(uint16_t r, bool send_model_id, bool persist) {
     if (!_lib) return false;
+    FsHold hold;                                          // az új rádió és a régi modell együtt ne vezéreljen
     RadioData* rd = new RadioData(); char nm[LIB_NAME] = {}; uint16_t last = 0;
     bool ok = _lib->loadRadio(r, *rd, nm, nullptr, nullptr, &last);
     if (ok) {
@@ -542,6 +543,7 @@ SaveResult Engine::saveActive() {
 uint16_t Engine::newRadio(const char* name, uint8_t kind) {
     if (!storeAvailable()) return 0;
     if (kind == RADIO_USB && !_vid) return 0;                           // nincs csatlakoztatott eszköz
+    FsHold hold;                                          // mint a loadRadio-nál
     char nm[LIB_NAME];
     if (!sanitizeName(name, nm, sizeof nm)) snprintf(nm, sizeof nm, kind == RADIO_BUILTIN ? "BUILT-IN" : kind == RADIO_USB ? "USB %04X:%04X" : "DEVICE", _vid, _pid);
     RadioData* rd = new RadioData();

@@ -99,4 +99,8 @@ void        hal_fs_set_sd(bool present);                   // a motor indítása
 // 1: átvette, 0: az előző írás még tart (később újra), -1: nincs háttérírás (a hívó maga írjon).
 int         hal_fs_save_async(const char* rel, const char* tmp_rel, const void* data, size_t n);
 void        hal_fs_save_wait();                            // megvárja a folyamatban lévő háttérírást (közvetlen írás / újraindítás előtt)
+// Fájlművelet a motor köréből: egy másik taszk (core 0) végzi, és amíg tart, a motor a pump()-ot futtatja (vezérlés, RC-keretek).
+// Más taszkból, vagy pump nélkül (indulás), helyben fut. A storage.h minden művelete ezen megy át (fsRun).
+void        hal_fs_run(void (*fn)(void*), void* arg);
+void        hal_fs_set_pump(void (*pump)());               // a motor taszkjából hívandó; nullptr: kikapcsol
 bool        hal_fs_on_sd();                                // a beállítások a kártyán vannak

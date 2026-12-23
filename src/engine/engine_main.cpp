@@ -104,6 +104,7 @@ static void ledUpdate(const InputState& in) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
+static void fsPump();
 void engine_setup(LinkIO* ui_link) {
     // Safe mode: a kezelőfelület kérésére (CMD_REBOOT_SAFE), vagy magától 3 egymás utáni összeomlás után.
     // Safe mode-ban a USB host nem indul el, a kezelőfelület és a beállítások viszont elérhetők.
@@ -115,6 +116,7 @@ void engine_setup(LinkIO* ui_link) {
 
     for (auto& c : g_ch) c = CRSF_CHANNEL_MID;
 
+    hal_fs_set_pump(nullptr);                          // az induláskori műveletek helyben futnak
     g_cfg.begin();
     g_library.begin();
 
@@ -171,11 +173,13 @@ void engine_setup(LinkIO* ui_link) {
 
     // 5 s-os ablak, mint az RP2040-en: egy nehéz eszköz felismerése plusz egy flash-mentés sokáig tarthat.
     hal_wdt_begin(5000);
+    hal_fs_set_pump(fsPump);                           // innentől a fájlműveletek alatt is megy a vezérlés
 }
 
 // Új vezérlő csatlakozott.
 static void handleDeviceChange() {
     if (!g_dev_new) return;
+    FsHold hold;                                       // az új vezérlő csak a modellje és a gázellenőrzés élesítése után vezérelhet
     uint16_t vid = g_new_vid, pid = g_new_pid;
     g_dev_new = false;
 
@@ -218,8 +222,9 @@ uint8_t engine_companion_lines() { return g_companion_wifi.dumpLines(); }
 EngineTiming engine_timing() { return g_timing; }
 static void timeLoop(uint32_t start) {
     static uint32_t prev = 0, win = 0; static EngineTiming w;
-    if (prev && start - prev > w.gap_max) w.gap_max = start - prev;
-    prev = start; w.loops++;
+    if ((int32_t)(start - prev) <= 0) start = prev;        // a külső kör, amelyben fájlművelet volt: a várakozás köreit már számoltuk
+    else { if (prev && start - prev > w.gap_max) w.gap_max = start - prev; prev = start; }
+    w.loops++;
     uint32_t busy = micros() - start; w.busy_sum += busy; if (busy > w.busy_max) w.busy_max = busy;
     if (start - win < 2000000) return;
     win = start;
@@ -234,14 +239,8 @@ static void timeLoop(uint32_t start) {
     g_timing = w; w = EngineTiming{};
 }
 
-void engine_loop() {
-    const uint32_t loop_t0 = micros();
-    if (usbAlive()) hal_wdt_feed();
-    g_diag.core1_beat = usbh_heartbeat();
-    g_diag.report_age_ms = g_hid_up ? (millis() - g_hid_last) : 0;
-
-    handleDeviceChange();
-    hal_wdt_feed();
+// A vezérlés egy köre: bemenetek -> keverés -> kimenet. waiting: egy fájlművelet közben fut (fsPump), a beállításokhoz ekkor nem nyúl.
+static InputState controlStep(bool waiting) {
     usbh_set_stall_recovery(g_cfg.cfg.stall_recovery);
     g_input.setForceRaw(g_cfg.cfg.force_raw_hid);
     g_input.processUSB();
@@ -279,7 +278,7 @@ void engine_loop() {
     in.pbtn = in.panel_on ? g_pio.buttons() : 0;
     g_pio_btn = g_pio.buttons();
 
-    if (g_mixer.applyTrimButtons(g_cfg.cfg.md.trims, g_cfg.cfg.rd.tbtn, in)) {
+    if (!waiting && g_mixer.applyTrimButtons(g_cfg.cfg.md.trims, g_cfg.cfg.rd.tbtn, in)) {
         g_cfg.markDirty();
         g_link.notifyTrims();                          // a kijelző trim-sávjai kövessék
     }
@@ -287,7 +286,7 @@ void engine_loop() {
     // logikai kapcsolók: a keverés előtt, az előző ciklus kimenetével (g_ch még azt tartja)
     g_engine.updateLogic(in, g_ch, millis());
     g_mixer.mix(g_cfg.cfg.md, in, g_ch);
-    for (uint16_t m = g_engine.takeGvChanged(), i = 0; m; m >>= 1, i++) if (m & 1u) g_link.notifyGVar((uint8_t)i);   // Adjust GV: a panel kövesse
+    if (!waiting) for (uint16_t m = g_engine.takeGvChanged(), i = 0; m; m >>= 1, i++) if (m & 1u) g_link.notifyGVar((uint8_t)i);   // Adjust GV: a panel kövesse
     g_engine.applyOverrides(g_ch, in);
 
     // ── Indulási gázbiztonság ───────────────────────────────────────────────
@@ -324,7 +323,7 @@ void engine_loop() {
     g_engine.setTxCut(g_tx_cut);
 
     if (g_run_out == OutputMode::CRSF) {
-        g_companion.service();
+        if (!waiting) g_companion.service();
         if (!g_companion.active()) {
             g_crsf.setRCEnabled(!g_tx_cut);
             g_crsf.setChannels(g_ch);
@@ -337,6 +336,28 @@ void engine_loop() {
         g_ppm_out.setEnabled(!g_tx_cut);
         g_ppm_out.setChannels(g_ch);
     }
+    return in;
+}
+
+// Amíg a háttértaszk az SD-re ír vagy onnan olvas, a motor ezt futtatja: az RC-keretek és a botok élnek, a link és a Companion vár.
+// A watchdogot nem eteti: egy végleg beragadt kártyaművelet után a lap újraindul, mint korábban.
+static void fsPump() {
+    const uint32_t t0 = micros();
+    if (fsHoldCount()) {                               // a beállítás épp vegyes: az utolsó csatornaértékek mennek tovább
+        if (g_run_out == OutputMode::CRSF && !g_companion.active()) g_crsf.update();
+    } else controlStep(true);
+    timeLoop(t0);
+}
+
+void engine_loop() {
+    const uint32_t loop_t0 = micros();
+    if (usbAlive()) hal_wdt_feed();
+    g_diag.core1_beat = usbh_heartbeat();
+    g_diag.report_age_ms = g_hid_up ? (millis() - g_hid_last) : 0;
+
+    handleDeviceChange();
+    hal_wdt_feed();
+    InputState in = controlStep(false);
 
     uint32_t now = millis();
     g_engine.update(g_ch, in, now);

@@ -719,8 +719,8 @@ ezek a gyanús pontok (mindegyik egy fájlban javítható):
 6. **Wi-Fi**: a C6 esp-hosted firmware-je (gyári v2.x) és az Arduino core 3.3.9 hosted-verziója egyezzen;
   ha a Wi-Fi nem indul, a C6 firmware-ét kell frissíteni.
 7. **Akku**: alapból ki (`-DPIN_VBAT_ADC=53` a lap saját egycellás akkucsatlakozójához, 68k/100k osztó).
-8. Az SD-kártyára írás egy beállítás-mentésnél néhány tíz ms-ra megállíthatja a motor ciklusát (a régi flash-írás is ezt tette);
-   a mentés csak 2 s tétlenség után vagy a Save gombra történik.
+8. Az SD-kártya műveletei (mentés, modellváltás, könyvtár) egy háttértaszkon futnak, közben a vezérlés tovább megy (`hal_fs_run`);
+   bemeneti eszköz váltásakor addig az utolsó csatornaértékek mennek ki. A beállítások mentése 2 s tétlenség után vagy a Save gombra történik.
 
 ## Kész binárisok
 
@@ -784,6 +784,7 @@ RC-kerettáv 6,0 ms. Wi-Fi nélkül, USB hosttal 74 KB, PC-módban kb. 100 KB.
 | RC-kerettáv 250 Hz-en, rajzolás közben | átlag 4,00 ms, jellemzően 3,2–4,7 ms, a legnagyobb 5,6 ms | átlag 4,00 ms, 3,4–4,6 ms |
 | Motorciklus | kb. 1250 kör/mp, egy kör átlag 0,7 ms, a leghosszabb szünet 3 ms alatt | 2000 kör/mp, átlag 0,15 ms, a leghosszabb szünet kb. 0,8 ms |
 | Beállítás mentése az SD-re | 116–123 ms, a háttérben (előtte a motor köre 45–91 ms-ra megállt, és addig nem ment RC-keret) | nem mérve |
+| Leghosszabb szünet két RC-keret között *Save* / modell betöltése közben (előtte -> most) | 30-31 / 168-406 ms -> 4,6 / 5,0 ms | 5 / 133-521 ms -> 4,5 / 4,5 ms |
 
 A kerettávot a modul kéri, és µs-ban pontosan követjük (150 Hz = 6666 µs, régen 6 ms-ra kerekítve 167 Hz lett).
 Kétvezetékes módban, modul nélkül a szabadon lógó RX láb a saját adást is felszedheti (a P4-en `rx ... ok` nő, de a modul `NOT FOUND`): ártalmatlan.

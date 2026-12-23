@@ -266,9 +266,25 @@ struct SaveJob { char rel[32], tmp[32]; uint8_t* buf; size_t cap, n; };
 SaveJob           g_job = {};
 volatile bool     g_job_busy = false;
 TaskHandle_t      g_job_task = nullptr;
+// Fájlművelet a motor helyett (hal_fs_run): a motor megvárja, de közben a pump()-ot futtatja.
+void            (*g_pump)() = nullptr;
+TaskHandle_t      g_pump_task = nullptr;
+void (* volatile  g_call)(void*) = nullptr;
+void*             g_call_arg = nullptr;
+bool              g_in_call = false;                       // csak a motor taszkja írja
+const UBaseType_t SAVE_PRIO = 1, CALL_PRIO = 3;            // a motor várta művelet a rajzolást is megelőzi
 void save_task(void*) {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (auto fn = g_call) {
+            __sync_synchronize();
+            fn(g_call_arg);
+            __sync_synchronize();
+            g_call = nullptr;
+            xTaskNotifyGive(g_pump_task);
+            vTaskPrioritySet(nullptr, SAVE_PRIO);
+            if (g_call) vTaskPrioritySet(nullptr, CALL_PRIO);  // közben már jött a következő
+        }
         if (!g_job_busy) continue;
         const uint32_t t0 = millis();
         const bool ok = fsWriteFile(g_job.rel, g_job.tmp, g_job.buf, g_job.n);
@@ -277,6 +293,7 @@ void save_task(void*) {
     }
 }
 }
+static bool save_task_ready();
 int hal_fs_save_async(const char* rel, const char* tmp_rel, const void* data, size_t n) {
     if (g_job_busy) return 0;
     if (n > g_job.cap) {
@@ -284,14 +301,32 @@ int hal_fs_save_async(const char* rel, const char* tmp_rel, const void* data, si
         if (!b) return -1;
         g_job.buf = b; g_job.cap = n;
     }
-    if (!g_job_task && xTaskCreatePinnedToCore(save_task, "save", 4096, nullptr, 1, &g_job_task, 0) != pdPASS) { g_job_task = nullptr; return -1; }
+    if (!save_task_ready()) return -1;
     snprintf(g_job.rel, sizeof g_job.rel, "%s", rel); snprintf(g_job.tmp, sizeof g_job.tmp, "%s", tmp_rel);
     memcpy(g_job.buf, data, n); g_job.n = n;
     g_job_busy = true;
     xTaskNotifyGive(g_job_task);
     return 1;
 }
-void hal_fs_save_wait() { for (int i = 0; g_job_busy && i < 2000; i++) vTaskDelay(pdMS_TO_TICKS(1)); }
+static bool save_task_ready() {
+    if (!g_job_task && xTaskCreatePinnedToCore(save_task, "save", 5120, nullptr, SAVE_PRIO, &g_job_task, 0) != pdPASS) g_job_task = nullptr;
+    return g_job_task != nullptr;
+}
+static bool can_pump() { return g_pump && !g_in_call && xTaskGetCurrentTaskHandle() == g_pump_task; }
+static void pump_once() { g_in_call = true; g_pump(); g_in_call = false; ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2)); }
+void hal_fs_set_pump(void (*pump)()) { g_pump_task = xTaskGetCurrentTaskHandle(); g_pump = pump; }
+void hal_fs_run(void (*fn)(void*), void* arg) {
+    if (!can_pump() || !save_task_ready()) { fn(arg); return; }
+    g_call_arg = arg; __sync_synchronize(); g_call = fn;
+    vTaskPrioritySet(g_job_task, CALL_PRIO);               // egy épp futó háttérírást is siettet
+    xTaskNotifyGive(g_job_task);
+    while (g_call) pump_once();
+    __sync_synchronize();
+}
+void hal_fs_save_wait() {
+    const uint32_t t0 = millis();
+    while (g_job_busy && millis() - t0 < 2000) { if (can_pump()) pump_once(); else vTaskDelay(pdMS_TO_TICKS(1)); }
+}
 bool hal_fs_on_sd() { return g_root[1] == 's'; }
 
 static void copy_file(const char* from, const char* to) {

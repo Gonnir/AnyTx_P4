@@ -8,6 +8,7 @@
 static std::string g_root;
 const char* hal_fs_root() { return g_root.c_str(); }
 bool hal_fs_mount() { return true; }
+void hal_fs_run(void (*fn)(void*), void* a) { fn(a); }
 #include "../src/engine/home_files.h"
 #include "../src/app/home_store.h"
 

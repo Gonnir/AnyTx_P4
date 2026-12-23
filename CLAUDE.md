@@ -53,7 +53,8 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   rákötve; próbatáblázat a README végén). Javítva, mindkét lapra: a keret elé kerülő tüske (`driveTx`: előbb a nyugalmi szint), a
   kerettáv µs-ban (`_rc_interval_us`, volt: egész ms), a beállítások mentése a háttérben (`hal_fs_save_async`, core 0; a motor
   köréből SD-re írni tilos, 50-120 ms). Csak S3: az IO17/IO18 az UART1 közvetlen lába, ezért `gpio_func_sel(PIN_FUNC_GPIO)` kell.
-  A Save gomb, a modellváltás és a Companion APPLY még a motor köréből ír. Mérés a naplóban: `engine: ...`, `crsf: ...`.
+  A Save, a modellváltás és a Companion fájlműveletei is a háttértaszkon futnak (`fsRun` -> `hal_fs_run`, 2026-12-23): közben a motor a
+  `fsPump()`-ot futtatja, `FsHold` alatt (rádiócsere) az utolsó csatornaértékek mennek. Új fájlművelet a motorból csak `fsRun`-nal. Mérés a naplóban: `engine: ...`, `crsf: ...`.
 - **Döntés (2026-12-22, felhasználó): a P4-en nincs USB-port váltás**, mert két USB-C-je van; a menüsor ott rejtett (`FORM_USB_SHARED`), a
   beállítást a motor sem nézi (`BOARD_USB_SHARED`). A felhasználó szerint a P4-en az egyik porton a bemenet, a másikon a kimenet ment.
   A kódban a USB joystick kimenet és a USB-vezérlő a P4-en is ugyanazt a (High speed) portot használja, így együtt nem futnak.

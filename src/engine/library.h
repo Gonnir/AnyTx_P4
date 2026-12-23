@@ -119,7 +119,7 @@ public:
         uint16_t ids[LIB_SCAN]; int n = scanIds(d, true, ids);
         for (int i = 0; i < n; i++) { char p[40]; modelPath(p, sizeof p, r, ids[i]); fsRemove(p); }
         char p[40]; radioPath(p, sizeof p, r); fsRemove(p);
-        char full[96]; fsPath(full, sizeof full, d); rmdir(full);
+        char full[96]; fsPath(full, sizeof full, d); fsRun([&] { rmdir(full); });
         return true;
     }
 
@@ -171,16 +171,26 @@ private:
     static void modelPath(char* b, size_t n, uint16_t r, uint16_t m) { snprintf(b, n, LIB_DIR "/%04X/%04X.bin", r, m); }
     static void copyName(char* out, const char* in) { memcpy(out, in, LIB_NAME); out[LIB_NAME - 1] = 0; }
     static void setName(char* out, const char* in) { memset(out, 0, LIB_NAME); if (in) strncpy(out, in, LIB_NAME - 1); }
-    static void mkdirRel(const char* rel) { char p[96]; fsPath(p, sizeof p, rel); mkdir(p, 0777); }
+    static void mkdirRel(const char* rel) { fsMkdir(rel); }
     bool readHead(const char* rel, void* h, size_t n) { return fsReadFile(rel, h, n) >= (long)n; }
     uint8_t modelOutSel(const char* rel) {
-        char full[96]; fsPath(full, sizeof full, rel); FILE* f = fopen(full, "rb"); if (!f) return 0;
-        uint8_t v = 0; if (fseek(f, (long)(offsetof(ModelFile, md) + offsetof(ModelData, profile_out)), SEEK_SET) == 0 && fread(&v, 1, 1, f) != 1) v = 0;
-        fclose(f); return v <= 3 ? v : 0;
+        char full[96]; fsPath(full, sizeof full, rel);
+        uint8_t v = 0;
+        fsRun([&] {
+            FILE* f = fopen(full, "rb"); if (!f) return;
+            if (fseek(f, (long)(offsetof(ModelFile, md) + offsetof(ModelData, profile_out)), SEEK_SET) == 0 && fread(&v, 1, 1, f) != 1) v = 0;
+            fclose(f);
+        });
+        return v <= 3 ? v : 0;
     }
     // A mappa 4 hexa jegyű nevű elemei (models = true: "MMMM.bin" fájlok, különben "RRRR" mappák), növekvő sorrendben
     int scanIds(const char* rel, bool models, uint16_t* ids) {
         if (!_ok) return 0;
+        int n = 0;
+        fsRun([&] { n = scanDir(rel, models, ids); });
+        return n;
+    }
+    static int scanDir(const char* rel, bool models, uint16_t* ids) {
         char full[96]; fsPath(full, sizeof full, rel);
         DIR* d = opendir(full); if (!d) return 0;
         int n = 0;

@@ -57,7 +57,7 @@ public:
     void flush() override {}
     int available() override { tick(); return (int)_rx.size(); }
     int read() override { tick(); if (_rx.empty()) return -1; uint8_t b = _rx.front(); _rx.pop_front(); return b; }
-    uint32_t rcFrames = 0;
+    uint32_t rcFrames = 0, rcLast = 0, rcGap = 0, rcChanges = 0; uint8_t rcData[26] = {};
     void sync(uint32_t us) { uint32_t t = us * 10; reply(0x3A, { 0xEA, 0xEE, 0x10, (uint8_t)(t >> 24), (uint8_t)(t >> 16), (uint8_t)(t >> 8), (uint8_t)t, 0, 0, 0, 0 }); }   // a modul kért üteme
 private:
     bool _single = false, _half = false, _txi = false, _rxi = false;
@@ -87,7 +87,13 @@ private:
     }
     void frame(const uint8_t* f, int n) {
         uint8_t type = f[2];
-        if (type == 0x16) { rcFrames++; return; }
+        if (type == 0x16) {
+            rcFrames++;
+            if (rcLast && millis() - rcLast > rcGap) rcGap = millis() - rcLast;
+            rcLast = millis();
+            if (memcmp(rcData, f, sizeof rcData)) { memcpy(rcData, f, sizeof rcData); rcChanges++; }
+            return;
+        }
         if (type == 0x28) {                                        // DEVICE_PING -> DEVICE_INFO
             std::vector<uint8_t> p = { 0xEA, 0xEE };
             for (const char* c = "ELRS SIM TX"; *c; c++) p.push_back((uint8_t)*c); p.push_back(0);
@@ -219,6 +225,21 @@ bool hal_fs_on_sd() { return false; }
 uint32_t sim_async_saves = 0;
 static std::vector<uint8_t> g_sv; static std::string g_sv_rel, g_sv_tmp; static uint32_t g_sv_at = 0; static bool g_sv_busy = false;
 void hal_fs_save_wait() { if (g_sv_busy) { g_sv_busy = false; fsWriteFile(g_sv_rel.c_str(), g_sv_tmp.c_str(), g_sv.data(), g_sv.size()); } }
+// Lassú kártya: minden fájlművelet sim_fs_ms-ig tart, közben a motor a vezérlést futtatja (mint a lapon a háttértaszk mellett)
+uint32_t sim_fs_ms = 0, sim_fs_calls = 0; bool sim_fs_wiggle = false; uint32_t sim_fs_live = 0; static void (*g_pump)() = nullptr; static bool g_in_call = false;
+void hal_fs_set_pump(void (*p)()) { g_pump = p; }
+static void pad_report();
+void hal_fs_run(void (*fn)(void*), void* arg) {
+    if (g_pump && !g_in_call && sim_fs_ms) {
+        g_in_call = true; sim_fs_calls++; const uint32_t ch0 = g_port.rcChanges;
+        for (uint32_t i = 0; i < sim_fs_ms; i++) {
+            sim_ms++;
+            if (sim_fs_wiggle) for (int a = 0; a < 4; a++) sim_pad_axis(a, (int16_t)((i % 40) * 500 - 10000));   // a botok közben mozognak
+            pad_report(); g_pump();
+        }
+        fn(arg); g_in_call = false; sim_fs_live += g_port.rcChanges - ch0;
+    } else fn(arg);
+}
 void sim_save_poll() { if (g_sv_busy && millis() - g_sv_at >= 40) hal_fs_save_wait(); }
 int hal_fs_save_async(const char* rel, const char* tmp_rel, const void* d, size_t n) {
     sim_save_poll(); if (g_sv_busy) return 0;
@@ -260,6 +281,7 @@ void sim_telem_enable(bool on) { g_port.telem = on; }
 void sim_telem_batt(uint16_t dv) { g_port.batt_dv = dv; }
 uint32_t sim_elrs_rc_frames() { return g_port.rcFrames; }
 void sim_elrs_sync(uint32_t us) { g_port.sync(us); }
+uint32_t sim_elrs_rc_gap() { uint32_t g = g_port.rcGap; g_port.rcGap = 0; return g; }
 int sim_reboots() { return g_reboots; }
 
 void sim_engine_begin(LinkIO* io, const char* fsdir) {
@@ -272,6 +294,11 @@ void sim_engine_begin(LinkIO* io, const char* fsdir) {
 void sim_engine_reboot(LinkIO* io) { g_host = g_joy_on = false; pad_sync(); engine_setup(io); pad_sync(); }
 void sim_engine_step() {
     if (!g_started) return;
+    pad_report();
+    sim_save_poll();
+    engine_loop();
+}
+static void pad_report() {
     if (g_pad && sim_ms - g_lastRpt >= 4) {                       // 250 Hz-es reportok
         g_lastRpt = sim_ms;
         uint8_t r[18];
@@ -279,6 +306,4 @@ void sim_engine_step() {
         r[16] = (uint8_t)g_btn; r[17] = (uint8_t)(g_btn >> 8);
         usbcb_hid_report(1, 0, r, sizeof r);
     }
-    sim_save_poll();
-    engine_loop();
 }
