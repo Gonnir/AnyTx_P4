@@ -510,7 +510,8 @@ static void virt_ev(lv_event_t* e) {
     else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) h.vMoment &= (uint16_t)~bit;
     h.vShown = -1;                                 // the appearance should be refreshed
 }
-static void build_virt(WInst& w, lv_obj_t* c, bool big, int page, int idx) {
+static void build_virt(WInst& w, lv_obj_t* c, int page, int idx) {
+    const uint8_t type = h.L->w[page][idx]; const bool big = type == HW_VIRT_BIG, tall = home_is_virt_tall(type);
     int first = 0, n = 0; home_virt_range(*h.L, page, idx, &first, &n);
     if (n > 8) n = 8;
     w.vcount = n; w.vfirst = first;
@@ -521,10 +522,11 @@ static void build_virt(WInst& w, lv_obj_t* c, bool big, int page, int idx) {
         return;
     }
     // normal: 2 / 4 / 3+3 / 4+4 columns; big: 2 columns, double height. (An odd count cut off at the end of the 16 fits too.)
-    // the rows fit the grid: a normal button is 1 unit high, a big one 2 units
-    int cols, rows; home_virt_grid(big, n, &cols, &rows);
-    int units = big ? rows * 2 : rows, gap = HOME_GAP_PX;
+    // the rows fit the grid: a normal button is 1 unit high, a big one 2 units; fixed height: the one or two rows share 2 or 3 units
+    int cols, rows; if (tall) home_virt_tall_grid(n, &cols, &rows); else home_virt_grid(big, n, &cols, &rows);
+    int units = home_widget_units(*h.L, page, idx, 0), gap = HOME_GAP_PX;
     int bh = (home_units_px(units) - gap * (rows - 1)) / rows, bw = (WW - gap * (cols - 1)) / cols;
+    const lv_font_t* font = big ? F32 : tall && cols <= 2 ? (type == HW_VIRT_3U ? F28 : F20) : tall && cols == 3 ? F20 : cols >= 4 && !tall ? F14 : F16;
     w.root = wroot(c, units, false);
     for (int i = 0; i < n; i++) {
         lv_obj_t* b = make_card(w.root, (i % cols) * (bw + gap), (i / cols) * (bh + gap), bw, bh, big ? 26 : 18);
@@ -532,7 +534,7 @@ static void build_virt(WInst& w, lv_obj_t* c, bool big, int page, int idx) {
         lv_obj_set_style_border_width(b, big ? 3 : 2, 0);
         int g = first + i;                               // global number of the button (0-based)
         char t[HOME_VIRT_NAME + 8]; home_virt_label(h.L, g, t, sizeof t);
-        w.vl[i] = make_label(b, t, big ? F32 : (cols >= 4 ? F14 : F16), TEXT); lv_obj_set_width(w.vl[i], bw - 12);
+        w.vl[i] = make_label(b, t, font, TEXT); lv_obj_set_width(w.vl[i], bw - 12);
         lv_obj_set_style_text_align(w.vl[i], LV_TEXT_ALIGN_CENTER, 0); lv_label_set_long_mode(w.vl[i], LV_LABEL_LONG_DOT); if (LOW) lv_obj_set_height(w.vl[i], lv_font_get_line_height(lv_obj_get_style_text_font(w.vl[i], 0))); lv_obj_center(w.vl[i]);
         if (h.L->virt_toggle & (1u << g)) { lv_obj_t* k = make_label(b, "LATCH", big ? F16 : F12, DIM); lv_obj_align(k, LV_ALIGN_BOTTOM_MID, 0, big ? -10 : -hy(4, 2)); if (LOW) lv_obj_align(w.vl[i], LV_ALIGN_CENTER, 0, big ? 0 : -7); }
         lv_obj_add_event_cb(b, virt_ev, LV_EVENT_PRESSED, (void*)(intptr_t)g);
@@ -863,8 +865,8 @@ static void do_rebuild() {
                 case HW_CH5_12:   build_chans(w, c, 4, 8); break;
                 case HW_CH9_16:   build_chans(w, c, 8, 8); break;
                 case HW_CH_ALL:   build_chans(w, c, 0, 16); break;
-                case HW_VIRT:     build_virt(w, c, false, p, i); break;
-                case HW_VIRT_BIG: build_virt(w, c, true, p, i); break;
+                case HW_VIRT:     build_virt(w, c, p, i); break;
+                case HW_VIRT_BIG: case HW_VIRT_2U: case HW_VIRT_3U: build_virt(w, c, p, i); break;
                 case HW_MODEL:    build_model(w, c); break;
                 case HW_IMAGE:    build_image(w, c, p, i); break;
                 case HW_TELEM:    build_telem(w, c, p, i); break;
@@ -933,7 +935,7 @@ void home_tick() {
     if (h.link) h.link->setVirtual(mask);
     if ((int32_t)mask != h.vShown) {
         h.vShown = mask;
-        for (int p = 0; p < h.pages; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++) if (h.w[p][i].type == HW_VIRT || h.w[p][i].type == HW_VIRT_BIG) style_virt(h.w[p][i], mask);
+        for (int p = 0; p < h.pages; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++) if (home_is_virt(h.w[p][i].type)) style_virt(h.w[p][i], mask);
     }
     // virtual axes: to the engine and to every instance of them (the same axis can be on several pages)
     for (int a = 0; a < HOME_VAX_MAX; a++) {
@@ -1094,7 +1096,7 @@ const char* const VMODE_TITLES[HOME_VIRT_MAX] = { "Virt 1 mode", "Virt 2 mode", 
 const char* wOpts[HW_COUNT - 1];
 // Order of the "Add widget" list (the timers, the channels and the virtual controls together)
 const uint8_t ADD_ORDER[HW_COUNT - 1] = { HW_GIMBALS, HW_STICK, HW_CLASSIC, HW_TRIMS, HW_TIMER, HW_TIMER_SLIM, HW_TIMER_HUGE, HW_TIMERS, HW_LINK, HW_LINK_BAR,
-                                          HW_CH1_8, HW_CH5_12, HW_CH9_16, HW_CH_ALL, HW_MODEL, HW_IMAGE, HW_TELEM, HW_GPS, HW_VIRT, HW_VIRT_BIG,
+                                          HW_CH1_8, HW_CH5_12, HW_CH9_16, HW_CH_ALL, HW_MODEL, HW_IMAGE, HW_TELEM, HW_GPS, HW_VIRT, HW_VIRT_BIG, HW_VIRT_2U, HW_VIRT_3U,
                                           HW_VAX1, HW_VAX1 + 1, HW_VAX1 + 2, HW_VAX1 + 3, HW_VAX1 + 4, HW_VAX1 + 5, HW_VAX1 + 6, HW_VAX8 };
 
 lv_obj_t* sec(const char* t) { lv_obj_t* l = make_title(cf.list, t, F14, ACC); lv_obj_set_style_pad_top(l, SY(10), 0); lv_obj_set_style_pad_left(l, 6, 0); return l; }
@@ -1235,7 +1237,7 @@ void build_page() {
                        snprintf(a[k], sizeof a[k], "%s%d", inv ? "-" : "", ch + 1); }
                      snprintf(hint, sizeof hint, "CH %s/%s %s/%s", a[0], a[1], a[2], a[3]); }
         if (isV || isImg || isTel || isStk) { char hh[sizeof hint]; snprintf(hh, sizeof hh, "%d u  -  %s", wu, hint); snprintf(hint, sizeof hint, "%s", hh); }   // the size is shown for these too
-        lv_obj_t* hl; r = row_card(cf.list, home_widget_name(h.L->w[p][i]), hint, &hl);
+        char wt[40]; lv_obj_t* hl; r = row_card(cf.list, home_widget_title(*h.L, p, i, wt, sizeof wt), hint, &hl);
         if (isImg) { lv_obj_set_width(hl, 210); lv_label_set_long_mode(hl, LV_LABEL_LONG_DOT); }
         if (isV) {
             cf.bWEdit[i] = icon_btn(r, LV_SYMBOL_EDIT, -10 - 180, ACC, [](lv_event_t* e) { cf.editW = (int)(intptr_t)lv_event_get_user_data(e); cf.dirty = true; }, i);
@@ -1281,8 +1283,8 @@ void build_page() {
 
 // Settings of a button widget: how many buttons, and where the numbering starts.
 void build_wsetup() {
-    int p = cf.editPage, i = cf.editW; lv_obj_t* r;
-    sec(home_widget_name(h.L->w[p][i]));
+    int p = cf.editPage, i = cf.editW; lv_obj_t* r; char wt[40];
+    sec(home_widget_title(*h.L, p, i, wt, sizeof wt));
     r = row_card(cf.list, "Buttons", "In this widget");
     lv_obj_t* f = choice_field_create(r, "Buttons in widget", COUNT_OPTS, 4, h.L->wcount[p][i] / 2 - 1, [](int k, void*) {
         h.L->wcount[cf.editPage][cf.editW] = (uint8_t)((k + 1) * 2); changed(); }, nullptr); row_right(f);

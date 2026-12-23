@@ -125,9 +125,9 @@ static void xchg_layout(HomeLayout& L) {
         { HW_VIRT, HW_VIRT_BIG, HW_MODEL, HW_TELEM },
         { HW_VAX1, HW_VAX1 + 1, HW_VAX1 + 2, HW_VAX1 + 3, HW_VAX1 + 4, HW_VAX1 + 5, HW_VAX1 + 6, HW_VAX8 },
         { HW_TIMER_SLIM, HW_TIMER_HUGE, HW_TIMERS, HW_LINK_BAR, HW_TRIMS, HW_CH1_8, HW_CH9_16 },
-        { HW_STICK, HW_GPS, HW_CH_ALL } };
+        { HW_STICK, HW_GPS, HW_CH_ALL, HW_VIRT_2U, HW_VIRT_3U } };
     L = HomeLayout{}; L.pages = HOME_MAX_PAGES; memcpy(L.w, P, sizeof L.w);
-    L.wcount[2][0] = 8; L.wcount[2][1] = 4; L.wstart[2][1] = 9; L.wstart[2][3] = 1; L.tsens[2][3][0] = 2; L.tsens[2][3][1] = 3; L.virt_toggle = 0x0F0A;
+    L.wcount[5][3] = 6; L.wcount[5][4] = 8; L.wstart[5][4] = 5; L.wcount[2][0] = 8; L.wcount[2][1] = 4; L.wstart[2][1] = 9; L.wstart[2][3] = 1; L.tsens[2][3][0] = 2; L.tsens[2][3][1] = 3; L.virt_toggle = 0x0F0A;
     for (int i = 0; i < 8; i++) { L.wcfg[0][0][i] = (uint8_t)(i + 1); L.wcfg[5][0][i] = (uint8_t)(i == 2 ? HCFG_TRIM_NONE : 8 - i); } L.wcfg[1][0][1] = 3 | HCFG_INV;
     for (int i = 0; i < HOME_VIRT_MAX; i++) snprintf(L.virt_name[i], HOME_VIRT_NAME, "Btn %d", i + 1);
     for (int i = 0; i < HOME_VAX_MAX; i++) { L.vax_kind[i] = (uint8_t)(i % VAX_KIND_COUNT); L.vax_value[i] = (int8_t)(L.vax_kind[i] == VAX_SPRING ? 0 : L.vax_kind[i] == VAX_SW6 ? vax_sw6_value(i % 6) : i * 9 - 30); snprintf(L.vax_name[i], HOME_VIRT_NAME, "Ax %d", i + 1); }

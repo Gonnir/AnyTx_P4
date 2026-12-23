@@ -48,18 +48,22 @@ enum HomeWidget : uint8_t {
     HW_GPS,          // the model's last GPS position with a QR code (ui/gpslog.h), 2 units
     HW_STICK,        // one stick with its trims and the bars of 4 chosen channels (wcfg), 2 units
     HW_CLASSIC,      // the old S3 home screen: two sticks with trims, a timer ring and link chips between them, CH5-8 at the bottom; 5 units
+    HW_VIRT_2U,   // virtual buttons, always 2 units high: 2 side by side, 4 = 2x2, 6 = 3x2, 8 = 4x2 (columns x rows)
+    HW_VIRT_3U,   // the same, always 3 units high
     HW_COUNT
 };
 #define HOME_CLASSIC_UNITS 5
-inline bool home_is_virt(uint8_t t) { return t == HW_VIRT || t == HW_VIRT_BIG; }
+inline bool home_is_virt_tall(uint8_t t) { return t == HW_VIRT_2U || t == HW_VIRT_3U; }   // fixed height, whatever the number of buttons
+inline bool home_is_virt(uint8_t t) { return t == HW_VIRT || t == HW_VIRT_BIG || home_is_virt_tall(t); }
 
 inline const char* home_widget_name(uint8_t w) {
     static const char* const N[HW_COUNT] = { "Empty", "Gimbals", "Trims only", "Timer", "All timers", "Link stats",
                                              "Link summary", "Channels 1-8", "Channels 5-12", "Channels 9-16", "All channels",
-                                             "Virtual buttons", "Model info", "Big virtual buttons",
+                                             "Virtual buttons (2-8)", "Model info", "Big virtual buttons (2-8)",
                                              "Virtual axis 1", "Virtual axis 2", "Virtual axis 3", "Virtual axis 4",
                                              "Virtual axis 5", "Virtual axis 6", "Virtual axis 7", "Virtual axis 8",
-                                             "Timer (compact)", "Timer (large)", "Model image", "Telemetry", "Model position", "Stick + channels", "Classic S3 home" };
+                                             "Timer (compact)", "Timer (large)", "Model image", "Telemetry", "Model position", "Stick + channels", "Classic S3 home",
+                                             "Virtual buttons 2 u (2-8)", "Virtual buttons 3 u (2-8)" };
     return w < HW_COUNT ? N[w] : "?";
 }
 
@@ -253,9 +257,18 @@ inline bool home_virt_range(const HomeLayout& l, int page, int idx, int* first, 
 // The number and size of the units come from the board profile (ui/form.h): the file format and the layout are the same on both boards.
 constexpr int home_units_px(int k) { return k <= 0 ? 0 : k * HOME_UNIT_PX + (k - 1) * HOME_GAP_PX; }
 // Grid of the virtual button widget: columns and rows (normal: 1-4 columns, 1-2 rows; big: 2 columns, 2 units per row).
+// The widgets of a fixed height (2 or 3 units): one row up to 2 buttons, two rows above that.
+inline void home_virt_tall_grid(int n, int* cols, int* rows) { *rows = n <= 2 ? 1 : 2; *cols = n <= 1 ? 1 : n <= 2 ? n : (n + 1) / 2; }
 inline void home_virt_grid(bool big, int n, int* cols, int* rows) {
     int c = big ? (n <= 1 ? 1 : 2) : (n <= 4 ? (n < 1 ? 1 : n) : (n <= 6 ? 3 : 4));
     *cols = c; *rows = n <= 0 ? 1 : (n + c - 1) / c;
+}
+// Name of a placed widget: the button widgets show their own number of buttons.
+inline const char* home_widget_title(const HomeLayout& l, int p, int i, char* b, int n) {
+    uint8_t t = l.w[p][i];
+    if (home_is_virt(t)) snprintf(b, n, "%s (%d)", t == HW_VIRT_BIG ? "Big buttons" : "Virtual buttons", l.wcount[p][i]);
+    else snprintf(b, n, "%s", home_widget_name(t));
+    return b;
 }
 // Height of a widget in units. trims: number of rows in the "Trims only" widget (depends on the model, matters only there).
 inline int home_widget_units(const HomeLayout& l, int p, int i, int trimCount) {
@@ -265,6 +278,9 @@ inline int home_widget_units(const HomeLayout& l, int p, int i, int trimCount) {
         case HW_NONE: return 0;
         case HW_GIMBALS: case HW_STICK: case HW_TIMER: case HW_TIMER_HUGE: case HW_LINK: case HW_CH_ALL: case HW_IMAGE: case HW_GPS: return 2;
         case HW_CLASSIC: return HOME_CLASSIC_UNITS;
+        case HW_VIRT_2U: case HW_VIRT_3U: {          // fixed height, even if fewer of the 16 buttons are left
+            int f, c; home_virt_range(l, p, i, &f, &c); return c <= 0 ? 1 : t == HW_VIRT_3U ? 3 : 2;
+        }
         case HW_TRIMS: return trimCount <= 4 ? 1 : 2;
         case HW_VIRT: case HW_VIRT_BIG: {
             int f, c; home_virt_range(l, p, i, &f, &c); if (c > 8) c = 8;

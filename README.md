@@ -565,7 +565,8 @@ Editor: **Model › Home screen** (or a long press on an empty part of Home).
 | Size | Widgets |
 |---|---|
 | 1 unit | Timer (slim), All timers, Link summary, Channels 1–8 / 5–12 / 9–16, Model info, Telemetry, Virtual axis, Trims (up to 4 trims), Virtual buttons (one row, 1–4 buttons), empty button widget |
-| 2 units | Model position (GPS + QR), Gimbals, Timer, Timer (huge), Link stats, Channels (all 16), Model image, Trims (5–8 trims), Virtual buttons (two rows, 5–8 buttons), Big virtual buttons (per row) |
+| 2 units | Model position (GPS + QR), Gimbals, Timer, Timer (huge), Link stats, Channels (all 16), Model image, Trims (5–8 trims), Virtual buttons (two rows, 5–8 buttons), Big virtual buttons (per row), Virtual buttons 2 u (any number of buttons) |
+| 3 units | Virtual buttons 3 u (any number of buttons) |
 | 4 units | Big virtual buttons, 3–4 buttons (2 × 2) |
 
 - The default page (Gimbals 2 + Timer 2 + Link stats 2 + Channels 5–12 1) is exactly 7 units.
@@ -591,8 +592,8 @@ settings of the virtual buttons and axes, positions of the sliders.
   Timer (arc, selectable), Timer (compact) – one thin row, Timer (large) – very large digits, readable from a distance,
   All timers, Link stats (9 values), Link summary (LQ, RSSI, SNR, TX power),
   Channels 1-8 / 5-12 / 9-16 / All channels, Virtual buttons, Big virtual buttons
-  (double size, 2 columns, large label), Virtual axis 1–8, Model info.
-- **Virtual buttons (Virt 1–16)**: the "Virtual buttons" and "Big virtual buttons" widgets each have their own count
+  (double size, 2 columns, large label), Virtual buttons 2 u / 3 u (fixed height of 2 / 3 units; 4 buttons: 2 × 2, 6: 3 × 2, 8: 4 × 2), Virtual axis 1–8, Model info.
+- **Virtual buttons (Virt 1–16)**: every button widget has its own count, shown after its name
   (2 / 4 / 6 / 8, with the widget's ✎ button in the page editor). The numbering **continues** from widget to widget
   (in page order, top to bottom): e.g. 4 big ones (Virt 1–4), 8 small ones below (Virt 5–12).
   With the *First button* setting a widget can also start from a fixed Virt (e.g. the same set on another page),

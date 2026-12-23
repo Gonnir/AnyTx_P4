@@ -1946,6 +1946,43 @@ int main(int argc, char** argv) {
         snap("D5_classic_widget");
         { WireTimer t = t0; t.enabled = 1; t.kind = 1; cl->setTimer(0, t); } step(400); snap("D6_classic_countup"); cl->setTimer(0, t0); step(200);
         home_widget_remove(L, 0, 0); home_sanitize(L); ui::goto_tab(ui::TAB_HOME); ui::home_rebuild(); step(300);
+        // button widgets of a fixed height (2 and 3 units), added from the list on a page of their own: 5 units together
+        {   const HomeLayout keep = L; L = HomeLayout{}; L.pages = 1; memset(L.w[0], 0, sizeof L.w[0]); L.virt_toggle = 0x22; snprintf(L.virt_name[0], HOME_VIRT_NAME, "GEAR"); snprintf(L.virt_name[4], HOME_VIRT_NAME, "LIGHTS"); home_sanitize(L); ui::home_rebuild();
+            ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_home_cfg_button()); step(300);
+            { lv_obj_t* e = ui::homecfg_dbg_btn("edit", 0); CHECK(e); if (e) tap_obj(e); step(300); }
+            for (uint8_t t : { (uint8_t)HW_VIRT_2U, (uint8_t)HW_VIRT_3U }) {
+                lv_obj_t* aw = ui::homecfg_dbg_btn("addw", 0); CHECK(aw); if (!aw) break;
+                tap_obj(aw); step(250); lv_obj_t* it = ui::choice_dbg_item(ui::homecfg_add_index(t)); CHECK(it); if (!it) break;
+                lv_obj_scroll_to_view_recursive(it, LV_ANIM_OFF); step(100); if (t == HW_VIRT_2U) snap("D7_add_virt_list"); tap_obj(it); step(250);
+            }
+            CHECK(L.w[0][0] == HW_VIRT_2U && L.w[0][1] == HW_VIRT_3U && home_page_units(L, 0, 4) == 5);
+            snap("D8_homecfg_virt_units");
+            { lv_obj_t* we = ui::homecfg_dbg_btn("wedit", 1); CHECK(we); if (we) tap_obj(we); step(300); snap("D9_virt_units_setup"); tap_obj(ui::homecfg_dbg_back()); step(300); }
+            ui::homecfg_close(); ui::goto_tab(ui::TAB_HOME); ui::home_dbg_goto(0); step(400);
+            lv_area_t a[8]; for (int k = 0; k < 8; k++) { lv_obj_t* b = ui::home_dbg_virt(k); CHECK(b); if (b) lv_obj_get_coords(b, &a[k]); }
+            for (int g = 0; g < 8; g += 4) CHECK(a[g].y1 == a[g + 1].y1 && a[g + 2].y1 > a[g].y2 && a[g].x1 == a[g + 2].x1 && a[g + 1].x1 > a[g].x2 && a[g + 3].x1 == a[g + 1].x1);   // 2 columns, 2 rows
+            printf("    4 + 4 buttons: %dx%d and %dx%d, overflow %d\n", (int)lv_area_get_width(&a[0]), (int)lv_area_get_height(&a[0]), (int)lv_area_get_width(&a[4]), (int)lv_area_get_height(&a[4]), ui::home_dbg_overflow(0));
+            CHECK(lv_area_get_height(&a[4]) > lv_area_get_height(&a[0]) && ui::home_dbg_overflow(0) <= 0);
+            { int x1, y1; center(ui::home_dbg_virt(4), &x1, &y1); press(x1, y1); step(300); CHECK(g_link.virtMask() == 0x0010); snap("DA_home_virt_2x2"); release(); step(300); CHECK(g_link.virtMask() == 0); }
+            tap_obj(ui::home_dbg_virt(1)); step(300); CHECK(g_link.virtMask() == 0x0002); tap_obj(ui::home_dbg_virt(1)); step(300); CHECK(g_link.virtMask() == 0);
+            // the number of buttons can be set: 6 = 3 x 2, 8 = 4 x 2, 2 = one row; the height stays
+            auto shape = [&](int w, int n, int* cols, int* rows) {
+                *cols = *rows = 0; int f, c, ly = -1, y0 = -1; home_virt_range(L, 0, w, &f, &c); CHECK(c == n);
+                for (int k = 0; k < c; k++) { lv_obj_t* b = ui::home_dbg_virt(f + k); CHECK(b); if (!b) return; lv_area_t r; lv_obj_get_coords(b, &r); if (r.y1 != ly) { ++*rows; ly = r.y1; } if (y0 < 0) y0 = r.y1; if (r.y1 == y0) ++*cols; } };
+            const int h2 = lv_obj_get_height(ui::home_dbg_widget(0, 0)), h3 = lv_obj_get_height(ui::home_dbg_widget(0, 1));
+            for (int pass = 0; pass < 2; pass++) {
+                ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_home_cfg_button()); step(300); tap_obj(ui::homecfg_dbg_btn("edit", 0)); step(300);
+                for (int w = 0; w < 2; w++) { tap_obj(ui::homecfg_dbg_btn("wedit", w)); step(300); choose("Buttons in widget", pass ? (w ? 0 : 3) : (w ? 3 : 2)); step(250); tap_obj(ui::homecfg_dbg_back()); step(300); }
+                if (pass == 0) snap("DB_homecfg_virt_count");
+                ui::homecfg_close(); ui::goto_tab(ui::TAB_HOME); ui::home_dbg_goto(0); step(400);
+                int c0, r0, c1, r1; shape(0, pass ? 8 : 6, &c0, &r0); shape(1, pass ? 2 : 8, &c1, &r1);
+                printf("    button grids: %dx%d and %dx%d\n", c0, r0, c1, r1);
+                CHECK(pass ? (c0 == 4 && r0 == 2 && c1 == 2 && r1 == 1) : (c0 == 3 && r0 == 2 && c1 == 4 && r1 == 2));
+                CHECK(lv_obj_get_height(ui::home_dbg_widget(0, 0)) == h2 && lv_obj_get_height(ui::home_dbg_widget(0, 1)) == h3 && h2 == home_units_px(2) && h3 == home_units_px(3));
+                snap(pass ? "DD_home_virt_4x2_2" : "DC_home_virt_3x2_4x2");
+            }
+            L = keep; ui::home_rebuild(); step(300);
+        }
         sim_pad_axis(0, 0); step(300);
     }
 

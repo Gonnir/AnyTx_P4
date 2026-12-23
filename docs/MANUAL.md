@@ -378,8 +378,10 @@ Edit it in *Model › Home screen*, or hold an empty part of a Home page. There 
 | Channels 1–8 / 5–12 / 9–16 | 1 |
 | All channels | 2 |
 | Trims only | 1, or 2 with more than four trims |
-| Virtual buttons | 1 for up to 4 buttons, 2 for more |
-| Big virtual buttons | 2 per row of two buttons |
+| Virtual buttons (2-8) | 1 for up to 4 buttons, 2 for more |
+| Big virtual buttons (2-8) | 2 per row of two buttons |
+| Virtual buttons 2 u (2-8) | always 2 |
+| Virtual buttons 3 u (2-8) | always 3 |
 | Virtual axis 1–8 | 1 |
 | Telemetry – one to three values | 1 |
 | Model info | 1 |
@@ -393,6 +395,10 @@ The pencil button sets up a widget: the channels and trims of the sticks, the nu
 
 <p align="center"><img src="manual/s3_37_home_big_virt.png" width="420" alt="S3: home big virt"> <img src="manual/p4_37_home_big_virt.png" width="190" alt="P4: home big virt"><br><i>Big and normal virtual buttons on one page.</i></p>
 
+<p align="center"><img src="manual/s3_DC_home_virt_3x2_4x2.png" width="420" alt="S3: home virt 3x2 4x2"> <img src="manual/p4_DC_home_virt_3x2_4x2.png" width="190" alt="P4: home virt 3x2 4x2"><br><i>The widgets of a fixed height: 6 buttons in 2 units, 8 buttons in 3 units.</i></p>
+
+- A button widget holds 2, 4, 6 or 8 buttons, set with its pencil button. The page editor shows the number after the name, e.g. *Virtual buttons (6)*.
+- *Virtual buttons 2 u* and *3 u* keep their height of 2 or 3 units and fit the buttons into it: 2 side by side, 4 as 2 × 2, 6 as 3 × 2, 8 as 4 × 2 (columns × rows).
 - **Virt 1–16** are buttons on the screen, *Momentary* or *Latching*. They work as a source, switch, trim button or trigger, like real ones.
 - **VAxis 1–8** can be a *Slider* that stays where you leave it, a *Spring slider* that returns to the centre, or a *6-pos switch*.
 - The buttons are released by themselves if the screen stops answering for 1 second. A slider keeps its position, also after a restart.

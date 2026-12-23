@@ -51,7 +51,7 @@ int main() {
     HomeLayout ax; ax.vax_kind[0] = VAX_SW6; ax.vax_value[0] = 13; ax.vax_kind[1] = VAX_SPRING; ax.vax_value[1] = 70; ax.vax_kind[2] = 9; home_sanitize(ax);
     CHECK(ax.vax_value[0] == 20); CHECK(ax.vax_value[1] == 0); CHECK(ax.vax_kind[2] == VAX_SLIDER);
     CHECK(vax_sw6_value(0) == -100 && vax_sw6_value(5) == 100 && vax_sw6_pos(-60) == 1 && vax_sw6_pos(100) == 5);
-    CHECK(strcmp(home_widget_name(HW_VAX1 + 2), "Virtual axis 3") == 0 && HW_COUNT == HW_CLASSIC + 1 && strcmp(home_widget_name(HW_CLASSIC), "Classic S3 home") == 0 && strcmp(home_widget_name(HW_STICK), "Stick + channels") == 0 && strcmp(home_widget_name(HW_TIMER_HUGE), "Timer (large)") == 0);
+    CHECK(strcmp(home_widget_name(HW_VAX1 + 2), "Virtual axis 3") == 0 && HW_COUNT == HW_VIRT_3U + 1 && HW_VIRT_2U == HW_CLASSIC + 1 && strcmp(home_widget_name(HW_CLASSIC), "Classic S3 home") == 0 && strcmp(home_widget_name(HW_STICK), "Stick + channels") == 0 && strcmp(home_widget_name(HW_TIMER_HUGE), "Timer (large)") == 0);
 
     // picture widgets: own picture slot, splitting a shared slot, bad name, old (shorter) v3 file
     {   HomeLayout im; im.w[0][0] = HW_IMAGE; im.w[0][1] = HW_IMAGE; im.w[0][2] = HW_TIMER;
@@ -111,6 +111,17 @@ int main() {
         v.wstart[0][2] = 16; v.wcount[0][2] = 4;            // from Virt 16: only 1 button fits: 1 row = 2 units
         CHECK(home_widget_units(v, 0, 2, 4) == 2);
         int cols, rows; home_virt_grid(false, 8, &cols, &rows); CHECK(cols == 4 && rows == 2);
+        // button widgets of a fixed height: 2 or 3 units with any number of buttons, the numbering continues; the names give the number of buttons
+        {   HomeLayout q; q.pages = 1; memset(q.w[0], 0, sizeof q.w[0]); q.w[0][0] = HW_VIRT_2U; q.wcount[0][0] = 6; q.w[0][1] = HW_VIRT_3U; q.wcount[0][1] = 5; q.w[0][2] = HW_VIRT; q.wcount[0][2] = 4;
+            q.w[0][3] = HW_VIRT_3U; q.wcount[0][3] = 8; q.w[0][4] = HW_VIRT_2U; q.wcount[0][4] = 2; home_sanitize(q);
+            int f, c; char n[40];
+            CHECK(q.wcount[0][0] == 6 && q.wcount[0][1] == 4 && home_widget_units(q, 0, 0, 4) == 2 && home_widget_units(q, 0, 1, 4) == 3);
+            home_virt_range(q, 0, 1, &f, &c); CHECK(f == 6 && c == 4);
+            home_virt_range(q, 0, 3, &f, &c); CHECK(f == 14 && c == 2 && home_widget_units(q, 0, 3, 4) == 3);      // only 2 left: the height stays
+            CHECK(home_widget_units(q, 0, 4, 4) == 1);                                                             // none left: the 1-unit message
+            static const int G[][3] = { { 1, 1, 1 }, { 2, 2, 1 }, { 3, 2, 2 }, { 4, 2, 2 }, { 5, 3, 2 }, { 6, 3, 2 }, { 7, 4, 2 }, { 8, 4, 2 } };
+            for (auto& g : G) { home_virt_tall_grid(g[0], &cols, &rows); CHECK(cols == g[1] && rows == g[2]); }
+            CHECK(!strcmp(home_widget_title(q, 0, 0, n, sizeof n), "Virtual buttons (6)") && !strcmp(home_widget_name(HW_VIRT_3U), "Virtual buttons 3 u (2-8)")); }
         // telemetry widget: 1-3 sensors; 0 in the older file (without tsens); a bad value is cleared; compacting carries it along
         HomeLayout t; t.pages = 1; for (int i = 0; i < HOME_MAX_WIDGETS; i++) t.w[0][i] = HW_NONE;
         t.w[0][0] = HW_NONE; t.w[0][1] = HW_TELEM; t.wstart[0][1] = TS_VOLT; t.tsens[0][1][0] = 0; t.tsens[0][1][1] = TS_LQ;
