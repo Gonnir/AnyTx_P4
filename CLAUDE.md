@@ -72,8 +72,9 @@ If a decision changes, update it in this file too, so that the next session star
 - **New widget and curve editor (2026-12-23, both boards):** `HW_CLASSIC` = the old S3 home screen (5 units, `build_classic`, its sticks use the
   settings of Gimbals: `home_two_sticks()`). The graph of the curve editor is `FORM_CURVE_W` (340) wide, the page does not scroll while dragging it,
   and there is a free strip next to it for scrolling (without a label, at the user's request).
-- **Button widgets of a fixed height (2026-12-23, both boards):** `HW_VIRT_2U` / `HW_VIRT_3U` (2 / 3 units, 2-8 buttons, `home_virt_tall_grid()`: 2x2, 3x2, 4x2). The names of the
-  button widgets show their number of buttons (`home_widget_title()`); names in the *Add widget* list have to fit about 25 characters.
+- **Button widgets (2026-12-23, both boards):** `HW_VIRT_1U` .. `HW_VIRT_4U`, fixed height of 1-4 units with 2-8 buttons (`home_virt_grid()`: 1 u one row, otherwise 2x2, 3x2, 4x2).
+  The old `HW_VIRT` / `HW_VIRT_BIG` exist only in files, `home_sanitize()` converts them. The names show the number of buttons (`home_widget_title()`); names in the *Add widget*
+  list have to fit about 25 characters.
 - **Phase 3 done: P4 <-> S3 model exchange (2026-12-23, simulator, both directions):** `sim/xchg.h`, run by `run_tests.sh` when both profiles are given.
   Library, layout, picture and channel values are identical, merely loading rewrites no file. `src/engine/file_layout.h`: static_asserts on the sizes and
   offsets of the SD files, checked by all three firmware builds too; after appending a field, update the size there. Not tried with a real card in the two boards.

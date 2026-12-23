@@ -564,10 +564,10 @@ Editor: **Model › Home screen** (or a long press on an empty part of Home).
 
 | Size | Widgets |
 |---|---|
-| 1 unit | Timer (slim), All timers, Link summary, Channels 1–8 / 5–12 / 9–16, Model info, Telemetry, Virtual axis, Trims (up to 4 trims), Virtual buttons (one row, 1–4 buttons), empty button widget |
-| 2 units | Model position (GPS + QR), Gimbals, Timer, Timer (huge), Link stats, Channels (all 16), Model image, Trims (5–8 trims), Virtual buttons (two rows, 5–8 buttons), Big virtual buttons (per row), Virtual buttons 2 u (any number of buttons) |
-| 3 units | Virtual buttons 3 u (any number of buttons) |
-| 4 units | Big virtual buttons, 3–4 buttons (2 × 2) |
+| 1 unit | Timer (slim), All timers, Link summary, Channels 1–8 / 5–12 / 9–16, Model info, Telemetry, Virtual axis, Trims (up to 4 trims), Virtual buttons 1 u, empty button widget |
+| 2 units | Model position (GPS + QR), Gimbals, Timer, Timer (huge), Link stats, Channels (all 16), Model image, Trims (5–8 trims), Virtual buttons 2 u |
+| 3 units | Virtual buttons 3 u |
+| 4 units | Virtual buttons 4 u |
 
 - The default page (Gimbals 2 + Timer 2 + Link stats 2 + Channels 5–12 1) is exactly 7 units.
 - In the editor the header of the page shows how full it is (e.g. *Widgets – 6 / 7 units*), and the rows of the widgets show
@@ -591,14 +591,15 @@ settings of the virtual buttons and axes, positions of the sliders.
   the channels of the 4 bars), **Classic S3 home** (the old S3 home screen, 5 units), Trims only (CH1–4 and every channel that has a trim button),
   Timer (arc, selectable), Timer (compact) – one thin row, Timer (large) – very large digits, readable from a distance,
   All timers, Link stats (9 values), Link summary (LQ, RSSI, SNR, TX power),
-  Channels 1-8 / 5-12 / 9-16 / All channels, Virtual buttons, Big virtual buttons
-  (double size, 2 columns, large label), Virtual buttons 2 u / 3 u (fixed height of 2 / 3 units; 4 buttons: 2 × 2, 6: 3 × 2, 8: 4 × 2), Virtual axis 1–8, Model info.
+  Channels 1-8 / 5-12 / 9-16 / All channels, Virtual buttons 1 u / 2 u / 3 u / 4 u
+  (fixed height; 1 u: one row, the others 4 buttons: 2 × 2, 6: 3 × 2, 8: 4 × 2), Virtual axis 1–8, Model info.
 - **Virtual buttons (Virt 1–16)**: every button widget has its own count, shown after its name
   (2 / 4 / 6 / 8, with the widget's ✎ button in the page editor). The numbering **continues** from widget to widget
-  (in page order, top to bottom): e.g. 4 big ones (Virt 1–4), 8 small ones below (Virt 5–12).
+  (in page order, top to bottom): e.g. a 4 u widget with 4 buttons (Virt 1–4), a 1 u one with 8 below (Virt 5–12).
   With the *First button* setting a widget can also start from a fixed Virt (e.g. the same set on another page),
   and the numbering continues from there. There are 16 buttons in total; whatever does not fit is left out (the editor says so).
   Per button a name (max. 9 characters) and a mode: *Momentary* (while pressed) or *Latching* (tap on, tap again off).
+  The old *Virtual buttons* / *Big virtual buttons* widgets become the matching 1–4 u size on loading (`home_sanitize()`).
   The old setting (common count) is carried over: the existing button widgets start from Virt 1, as before.
 - Use in the engine under the name **Virt 1–16**:
   - source or switch in an input or mix line (*Virtual buttons*; can be latched with *Toggle* in a mix line);

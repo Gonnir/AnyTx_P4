@@ -26,7 +26,7 @@ int main() {
     CHECK(HomeFiles::read(false, 0xFFF0, 1, buf, sizeof buf) < 0);
 
     // a profile's own layout: 3 pages, Virt names
-    HomeLayout a; a.pages = 3; a.w[1][0] = HW_VIRT_BIG; a.wcount[1][0] = 4; snprintf(a.virt_name[0], HOME_VIRT_NAME, "HORN");
+    HomeLayout a; a.pages = 3; a.w[1][0] = HW_VIRT_4U; a.wcount[1][0] = 4; snprintf(a.virt_name[0], HOME_VIRT_NAME, "HORN");
     home_sanitize(a);
     CHECK(HomeFiles::write(false, 0xFFF0, 2, (const uint8_t*)&a, sizeof a));
     long n = HomeFiles::read(false, 0xFFF0, 2, buf, sizeof buf);

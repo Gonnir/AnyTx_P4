@@ -50,6 +50,7 @@ extern "C" {
 extern const lv_font_t anytx_bold_12, anytx_bold_14, anytx_bold_16, anytx_bold_20, anytx_bold_24, anytx_bold_28, anytx_bold_32, anytx_bold_48;
 extern const lv_font_t anytx_digits_bold_112, anytx_digits_medium_112, anytx_digits_bold_72, anytx_digits_medium_72;   // only digits, ":", "+", "-", space (large timer)
 }
+inline const lv_font_t* g_f10 = &lv_font_montserrat_12;      // only for very narrow places (8 buttons in one row)
 inline const lv_font_t* g_f12 = &lv_font_montserrat_12;
 inline const lv_font_t* g_f14 = &lv_font_montserrat_14;
 inline const lv_font_t* g_f16 = &lv_font_montserrat_16;
@@ -59,6 +60,7 @@ inline const lv_font_t* g_f28 = &lv_font_montserrat_28;
 inline const lv_font_t* g_f32 = &lv_font_montserrat_32;
 inline const lv_font_t* g_f48 = &lv_font_montserrat_48;
 inline const lv_font_t* g_fdig = &anytx_digits_medium_112;
+#define F10 (ui::g_f10)
 #define F12 (ui::g_f12)
 #define F14 (ui::g_f14)
 #define F16 (ui::g_f16)

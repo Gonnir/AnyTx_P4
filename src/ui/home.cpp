@@ -511,7 +511,6 @@ static void virt_ev(lv_event_t* e) {
     h.vShown = -1;                                 // the appearance should be refreshed
 }
 static void build_virt(WInst& w, lv_obj_t* c, int page, int idx) {
-    const uint8_t type = h.L->w[page][idx]; const bool big = type == HW_VIRT_BIG, tall = home_is_virt_tall(type);
     int first = 0, n = 0; home_virt_range(*h.L, page, idx, &first, &n);
     if (n > 8) n = 8;
     w.vcount = n; w.vfirst = first;
@@ -521,12 +520,13 @@ static void build_virt(WInst& w, lv_obj_t* c, int page, int idx) {
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(l);
         return;
     }
-    // normal: 2 / 4 / 3+3 / 4+4 columns; big: 2 columns, double height. (An odd count cut off at the end of the 16 fits too.)
-    // the rows fit the grid: a normal button is 1 unit high, a big one 2 units; fixed height: the one or two rows share 2 or 3 units
-    int cols, rows; if (tall) home_virt_tall_grid(n, &cols, &rows); else home_virt_grid(big, n, &cols, &rows);
-    int units = home_widget_units(*h.L, page, idx, 0), gap = HOME_GAP_PX;
+    // the height is fixed (1-4 units), the rows share it. (An odd count cut off at the end of the 16 fits too.)
+    const int units = home_widget_units(*h.L, page, idx, 0), gap = HOME_GAP_PX; const bool big = units == 4;
+    int cols, rows; home_virt_grid(units, n, &cols, &rows);
     int bh = (home_units_px(units) - gap * (rows - 1)) / rows, bw = (WW - gap * (cols - 1)) / cols;
-    const lv_font_t* font = big ? F32 : tall && cols <= 2 ? (type == HW_VIRT_3U ? F28 : F20) : tall && cols == 3 ? F20 : cols >= 4 && !tall ? F14 : F16;
+    const bool narrow = cols > 4;                          // 6 / 8 in one row: a small label, in two lines if needed
+    const lv_font_t* font = units == 1 ? (cols > 6 ? F10 : narrow ? F12 : cols == 4 ? F14 : F16)
+                                       : cols <= 2 ? (big ? F32 : units == 3 ? F28 : F20) : cols == 3 ? (big ? F28 : F20) : (big ? F20 : F16);
     w.root = wroot(c, units, false);
     for (int i = 0; i < n; i++) {
         lv_obj_t* b = make_card(w.root, (i % cols) * (bw + gap), (i / cols) * (bh + gap), bw, bh, big ? 26 : 18);
@@ -534,9 +534,9 @@ static void build_virt(WInst& w, lv_obj_t* c, int page, int idx) {
         lv_obj_set_style_border_width(b, big ? 3 : 2, 0);
         int g = first + i;                               // global number of the button (0-based)
         char t[HOME_VIRT_NAME + 8]; home_virt_label(h.L, g, t, sizeof t);
-        w.vl[i] = make_label(b, t, font, TEXT); lv_obj_set_width(w.vl[i], bw - 12);
-        lv_obj_set_style_text_align(w.vl[i], LV_TEXT_ALIGN_CENTER, 0); lv_label_set_long_mode(w.vl[i], LV_LABEL_LONG_DOT); if (LOW) lv_obj_set_height(w.vl[i], lv_font_get_line_height(lv_obj_get_style_text_font(w.vl[i], 0))); lv_obj_center(w.vl[i]);
-        if (h.L->virt_toggle & (1u << g)) { lv_obj_t* k = make_label(b, "LATCH", big ? F16 : F12, DIM); lv_obj_align(k, LV_ALIGN_BOTTOM_MID, 0, big ? -10 : -hy(4, 2)); if (LOW) lv_obj_align(w.vl[i], LV_ALIGN_CENTER, 0, big ? 0 : -7); }
+        w.vl[i] = make_label(b, t, font, TEXT); lv_obj_set_width(w.vl[i], bw - (narrow ? 4 : 12));
+        lv_obj_set_style_text_align(w.vl[i], LV_TEXT_ALIGN_CENTER, 0); lv_label_set_long_mode(w.vl[i], LV_LABEL_LONG_DOT); if (LOW && !narrow) lv_obj_set_height(w.vl[i], lv_font_get_line_height(font)); lv_obj_center(w.vl[i]);
+        if (h.L->virt_toggle & (1u << g)) { lv_obj_t* k = make_label(b, "LATCH", big ? F16 : cols > 6 ? F10 : F12, DIM); lv_obj_align(k, LV_ALIGN_BOTTOM_MID, 0, big ? -10 : -hy(4, 2)); if (LOW) lv_obj_align(w.vl[i], LV_ALIGN_CENTER, 0, big ? 0 : -7); }
         lv_obj_add_event_cb(b, virt_ev, LV_EVENT_PRESSED, (void*)(intptr_t)g);
         lv_obj_add_event_cb(b, virt_ev, LV_EVENT_RELEASED, (void*)(intptr_t)g);
         lv_obj_add_event_cb(b, virt_ev, LV_EVENT_PRESS_LOST, (void*)(intptr_t)g);
@@ -865,8 +865,7 @@ static void do_rebuild() {
                 case HW_CH5_12:   build_chans(w, c, 4, 8); break;
                 case HW_CH9_16:   build_chans(w, c, 8, 8); break;
                 case HW_CH_ALL:   build_chans(w, c, 0, 16); break;
-                case HW_VIRT:     build_virt(w, c, p, i); break;
-                case HW_VIRT_BIG: case HW_VIRT_2U: case HW_VIRT_3U: build_virt(w, c, p, i); break;
+                case HW_VIRT_1U: case HW_VIRT_2U: case HW_VIRT_3U: case HW_VIRT_4U: build_virt(w, c, p, i); break;
                 case HW_MODEL:    build_model(w, c); break;
                 case HW_IMAGE:    build_image(w, c, p, i); break;
                 case HW_TELEM:    build_telem(w, c, p, i); break;
@@ -1015,7 +1014,7 @@ lv_obj_t* home_dbg_virt(int i) {
     return nullptr;
 }
 lv_obj_t* home_dbg_virt_big(int i) {
-    for (int k = 0; k < HOME_MAX_WIDGETS; k++) { WInst& w = h.w[h.cur][k]; if (w.type == HW_VIRT_BIG && i >= w.vfirst && i < w.vfirst + w.vcount) return w.vb[i - w.vfirst]; }
+    for (int k = 0; k < HOME_MAX_WIDGETS; k++) { WInst& w = h.w[h.cur][k]; if (w.type == HW_VIRT_4U && i >= w.vfirst && i < w.vfirst + w.vcount) return w.vb[i - w.vfirst]; }
     return nullptr;
 }
 lv_obj_t* home_dbg_widget(int p, int i) { return (p < HOME_MAX_PAGES && i < HOME_MAX_WIDGETS) ? h.w[p][i].root : nullptr; }
@@ -1093,10 +1092,11 @@ const char* const VAX_KIND_OPTS[VAX_KIND_COUNT] = { "Slider", "Spring slider", "
 const char* const VAX_TITLES[HOME_VAX_MAX] = { "VAxis 1 type", "VAxis 2 type", "VAxis 3 type", "VAxis 4 type", "VAxis 5 type", "VAxis 6 type", "VAxis 7 type", "VAxis 8 type" };
 const char* const VMODE_TITLES[HOME_VIRT_MAX] = { "Virt 1 mode", "Virt 2 mode", "Virt 3 mode", "Virt 4 mode", "Virt 5 mode", "Virt 6 mode", "Virt 7 mode", "Virt 8 mode",
                                                   "Virt 9 mode", "Virt 10 mode", "Virt 11 mode", "Virt 12 mode", "Virt 13 mode", "Virt 14 mode", "Virt 15 mode", "Virt 16 mode" };
-const char* wOpts[HW_COUNT - 1];
+const int ADD_N = HW_COUNT - 3;                            // every widget but HW_NONE and the two old button widgets
+const char* wOpts[ADD_N];
 // Order of the "Add widget" list (the timers, the channels and the virtual controls together)
-const uint8_t ADD_ORDER[HW_COUNT - 1] = { HW_GIMBALS, HW_STICK, HW_CLASSIC, HW_TRIMS, HW_TIMER, HW_TIMER_SLIM, HW_TIMER_HUGE, HW_TIMERS, HW_LINK, HW_LINK_BAR,
-                                          HW_CH1_8, HW_CH5_12, HW_CH9_16, HW_CH_ALL, HW_MODEL, HW_IMAGE, HW_TELEM, HW_GPS, HW_VIRT, HW_VIRT_BIG, HW_VIRT_2U, HW_VIRT_3U,
+const uint8_t ADD_ORDER[ADD_N] = { HW_GIMBALS, HW_STICK, HW_CLASSIC, HW_TRIMS, HW_TIMER, HW_TIMER_SLIM, HW_TIMER_HUGE, HW_TIMERS, HW_LINK, HW_LINK_BAR,
+                                          HW_CH1_8, HW_CH5_12, HW_CH9_16, HW_CH_ALL, HW_MODEL, HW_IMAGE, HW_TELEM, HW_GPS, HW_VIRT_1U, HW_VIRT_2U, HW_VIRT_3U, HW_VIRT_4U,
                                           HW_VAX1, HW_VAX1 + 1, HW_VAX1 + 2, HW_VAX1 + 3, HW_VAX1 + 4, HW_VAX1 + 5, HW_VAX1 + 6, HW_VAX8 };
 
 lv_obj_t* sec(const char* t) { lv_obj_t* l = make_title(cf.list, t, F14, ACC); lv_obj_set_style_pad_top(l, SY(10), 0); lv_obj_set_style_pad_left(l, 6, 0); return l; }
@@ -1160,7 +1160,7 @@ void build_main() {
 
     sec("Virtual buttons");
     uint16_t used = home_virt_used(*h.L);
-    if (!used) { lv_obj_t* l = make_label(cf.list, "Add a \"Virtual buttons\" or \"Big virtual buttons\" widget to a page (Edit > Add widget).\n"
+    if (!used) { lv_obj_t* l = make_label(cf.list, "Add a \"Virtual buttons\" widget to a page (Edit > Add widget).\n"
                                                     "Each widget has 2-8 buttons; the numbering continues from widget to widget (Virt 1-16).", F14, DIM);
                  lv_obj_set_width(l, WW - 12); lv_obj_set_style_pad_left(l, 6, 0); }
     for (int i = 0; i < HOME_VIRT_MAX; i++) {
@@ -1258,8 +1258,8 @@ void build_page() {
         r = row_card(cf.list, "Add widget", "Added at the bottom of the page");
         cf.bAddW = pill_button(r, LV_SYMBOL_PLUS "  Add", 112, ACC); row_right(cf.bAddW);
         lv_obj_add_event_cb(cf.bAddW, [](lv_event_t*) {
-            for (int i = 0; i < HW_COUNT - 1; i++) wOpts[i] = home_widget_name(ADD_ORDER[i]);
-            choice_sheet_open("Add widget", wOpts, HW_COUNT - 1, 0, [](int i, void*) {
+            for (int i = 0; i < ADD_N; i++) wOpts[i] = home_widget_name(ADD_ORDER[i]);
+            choice_sheet_open("Add widget", wOpts, ADD_N, 0, [](int i, void*) {
                 int pp = cf.editPage, nn = home_page_widgets(*h.L, pp); if (pp < 0 || nn >= HOME_MAX_WIDGETS) return;
                 h.L->w[pp][nn] = ADD_ORDER[i]; h.L->wcount[pp][nn] = HOME_DEF_VIRT_COUNT; h.L->wstart[pp][nn] = 0;
                 h.L->tsens[pp][nn][0] = h.L->tsens[pp][nn][1] = 0; memset(h.L->wcfg[pp][nn], 0, 8); changed();
@@ -1409,7 +1409,7 @@ void homecfg_update() {
 }
 lv_obj_t* homecfg_dbg_list() { return cf.list; }
 lv_obj_t* homecfg_dbg_back() { return cf.back; }
-int homecfg_add_index(uint8_t type) { for (int i = 0; i < HW_COUNT - 1; i++) if (ADD_ORDER[i] == type) return i; return -1; }
+int homecfg_add_index(uint8_t type) { for (int i = 0; i < ADD_N; i++) if (ADD_ORDER[i] == type) return i; return -1; }
 lv_obj_t* homecfg_dbg_btn(const char* what, int i) {
     if (!strcmp(what, "edit"))    return i < HOME_MAX_PAGES ? cf.bEdit[i] : nullptr;
     if (!strcmp(what, "addpage")) return cf.bAddPage;

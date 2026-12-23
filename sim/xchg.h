@@ -122,7 +122,7 @@ static void xchg_layout(HomeLayout& L) {
     static const uint8_t P[HOME_MAX_PAGES][HOME_MAX_WIDGETS] = {
         { HW_GIMBALS, HW_TIMER, HW_LINK, HW_CH5_12 },                              // the P4's full page: 7 units, scrolls on the S3
         { HW_CLASSIC, HW_IMAGE },
-        { HW_VIRT, HW_VIRT_BIG, HW_MODEL, HW_TELEM },
+        { HW_VIRT_1U, HW_VIRT_4U, HW_MODEL, HW_TELEM },
         { HW_VAX1, HW_VAX1 + 1, HW_VAX1 + 2, HW_VAX1 + 3, HW_VAX1 + 4, HW_VAX1 + 5, HW_VAX1 + 6, HW_VAX8 },
         { HW_TIMER_SLIM, HW_TIMER_HUGE, HW_TIMERS, HW_LINK_BAR, HW_TRIMS, HW_CH1_8, HW_CH9_16 },
         { HW_STICK, HW_GPS, HW_CH_ALL, HW_VIRT_2U, HW_VIRT_3U } };

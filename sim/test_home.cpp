@@ -19,7 +19,7 @@ int main() {
     home_sanitize(l);
     CHECK(l.pages == HOME_MAX_PAGES);
     CHECK(home_page_widgets(l, 0) == 2 && l.w[0][0] == HW_GIMBALS && l.w[0][1] == HW_CH5_12);
-    CHECK(home_page_widgets(l, 1) == 1 && l.w[1][0] == HW_VIRT && l.wcount[1][0] == HOME_DEF_VIRT_COUNT);   // compacted, invalid count -> 4
+    CHECK(home_page_widgets(l, 1) == 1 && l.w[1][0] == HW_VIRT_1U && l.wcount[1][0] == HOME_DEF_VIRT_COUNT);   // compacted, invalid count -> 4
     CHECK(l.virt_name[2][1] == '?'); CHECK(l.virt_name[3][HOME_VIRT_NAME - 1] == 0);
 
     // numbering: 4 big, 8 small below (continued), 6 on the next page (cut to 4 at the end of 16), then one from a fixed Virt 3
@@ -38,7 +38,7 @@ int main() {
     HomeLayoutV2 o; memset(&o, 0, sizeof o); o.magic = 0xA7; o.version = 2; o.pages = 2; o.w[0][0] = HW_GIMBALS; o.w[1][0] = HW_VIRT; o.w[1][1] = HW_VIRT_BIG;
     o.virt_count = 6; o.virt_toggle = 0x05; strcpy(o.virt_name[1], "GEAR"); o.vax_kind[2] = VAX_SW6; o.vax_value[2] = 60;
     HomeLayout m; CHECK(home_from_bytes((const uint8_t*)&o, sizeof o, m));
-    CHECK(m.version == 3 && m.pages == 2 && m.w[1][0] == HW_VIRT && m.wcount[1][0] == 6 && m.wstart[1][1] == 1 && m.virt_toggle == 0x05);
+    CHECK(m.version == 3 && m.pages == 2 && m.w[1][0] == HW_VIRT_2U && m.w[1][1] == HW_VIRT_4U && m.wcount[1][0] == 6 && m.wstart[1][1] == 1 && m.virt_toggle == 0x05);
     CHECK(strcmp(m.virt_name[1], "GEAR") == 0 && m.vax_kind[2] == VAX_SW6 && m.vax_value[2] == 60);
     home_virt_range(m, 1, 1, &f, &c); CHECK(f == 0 && c == 6);
     HomeLayout m1; CHECK(home_from_bytes((const uint8_t*)&o, HOME_V1_SIZE, m1)); CHECK(m1.vax_kind[2] == VAX_SLIDER && m1.wcount[1][0] == 6);
@@ -51,7 +51,7 @@ int main() {
     HomeLayout ax; ax.vax_kind[0] = VAX_SW6; ax.vax_value[0] = 13; ax.vax_kind[1] = VAX_SPRING; ax.vax_value[1] = 70; ax.vax_kind[2] = 9; home_sanitize(ax);
     CHECK(ax.vax_value[0] == 20); CHECK(ax.vax_value[1] == 0); CHECK(ax.vax_kind[2] == VAX_SLIDER);
     CHECK(vax_sw6_value(0) == -100 && vax_sw6_value(5) == 100 && vax_sw6_pos(-60) == 1 && vax_sw6_pos(100) == 5);
-    CHECK(strcmp(home_widget_name(HW_VAX1 + 2), "Virtual axis 3") == 0 && HW_COUNT == HW_VIRT_3U + 1 && HW_VIRT_2U == HW_CLASSIC + 1 && strcmp(home_widget_name(HW_CLASSIC), "Classic S3 home") == 0 && strcmp(home_widget_name(HW_STICK), "Stick + channels") == 0 && strcmp(home_widget_name(HW_TIMER_HUGE), "Timer (large)") == 0);
+    CHECK(strcmp(home_widget_name(HW_VAX1 + 2), "Virtual axis 3") == 0 && HW_COUNT == HW_VIRT_4U + 1 && HW_VIRT_3U == HW_VIRT_2U + 1 && HW_VIRT_2U == HW_CLASSIC + 1 && strcmp(home_widget_name(HW_CLASSIC), "Classic S3 home") == 0 && strcmp(home_widget_name(HW_STICK), "Stick + channels") == 0 && strcmp(home_widget_name(HW_TIMER_HUGE), "Timer (large)") == 0);
 
     // picture widgets: own picture slot, splitting a shared slot, bad name, old (shorter) v3 file
     {   HomeLayout im; im.w[0][0] = HW_IMAGE; im.w[0][1] = HW_IMAGE; im.w[0][2] = HW_TIMER;
@@ -98,7 +98,7 @@ int main() {
         CHECK(home_units_px(1) == 86 && home_units_px(2) == 178 && home_units_px(HOME_PAGE_UNITS) + 12 == 650);
         HomeLayout d; CHECK(home_page_units(d, 0, 4) == HOME_PAGE_UNITS);
         HomeLayout v; v.pages = 1;
-        uint8_t ws[] = { HW_VIRT, HW_VIRT, HW_VIRT_BIG, HW_TRIMS, HW_TELEM, HW_CH_ALL };
+        uint8_t ws[] = { HW_VIRT_1U, HW_VIRT_2U, HW_VIRT_4U, HW_TRIMS, HW_TELEM, HW_CH_ALL };
         uint8_t cs[] = { 4, 6, 4, 0, 0, 0 };
         for (int i = 0; i < 6; i++) { v.w[0][i] = ws[i]; v.wcount[0][i] = cs[i]; v.wstart[0][i] = 0; }
         for (int i = 6; i < HOME_MAX_WIDGETS; i++) v.w[0][i] = HW_NONE;
@@ -108,20 +108,27 @@ int main() {
         CHECK(home_widget_units(v, 0, 3, 4) == 1 && home_widget_units(v, 0, 3, 6) == 2);   // trims: up to 4 is 1 unit
         CHECK(home_widget_units(v, 0, 4, 4) == 1 && home_widget_units(v, 0, 5, 4) == 2 && home_widget_units(v, 0, 6, 4) == 0);
         CHECK(home_page_units(v, 0, 4) == 11);
-        v.wstart[0][2] = 16; v.wcount[0][2] = 4;            // from Virt 16: only 1 button fits: 1 row = 2 units
-        CHECK(home_widget_units(v, 0, 2, 4) == 2);
-        int cols, rows; home_virt_grid(false, 8, &cols, &rows); CHECK(cols == 4 && rows == 2);
-        // button widgets of a fixed height: 2 or 3 units with any number of buttons, the numbering continues; the names give the number of buttons
-        {   HomeLayout q; q.pages = 1; memset(q.w[0], 0, sizeof q.w[0]); q.w[0][0] = HW_VIRT_2U; q.wcount[0][0] = 6; q.w[0][1] = HW_VIRT_3U; q.wcount[0][1] = 5; q.w[0][2] = HW_VIRT; q.wcount[0][2] = 4;
-            q.w[0][3] = HW_VIRT_3U; q.wcount[0][3] = 8; q.w[0][4] = HW_VIRT_2U; q.wcount[0][4] = 2; home_sanitize(q);
+        v.wstart[0][2] = 16; v.wcount[0][2] = 4;            // from Virt 16: only 1 button fits, the height stays
+        CHECK(home_widget_units(v, 0, 2, 4) == 4);
+        int cols, rows; home_virt_grid(2, 8, &cols, &rows); CHECK(cols == 4 && rows == 2);
+        // button widgets: 1-4 units with any number of buttons, the numbering continues; the names give the number of buttons
+        {   HomeLayout q; q.pages = 1; memset(q.w[0], 0, sizeof q.w[0]); q.w[0][0] = HW_VIRT_2U; q.wcount[0][0] = 6; q.w[0][1] = HW_VIRT_3U; q.wcount[0][1] = 5; q.w[0][2] = HW_VIRT_1U; q.wcount[0][2] = 4;
+            q.w[0][3] = HW_VIRT_4U; q.wcount[0][3] = 8; q.w[0][4] = HW_VIRT_2U; q.wcount[0][4] = 2; home_sanitize(q);
             int f, c; char n[40];
-            CHECK(q.wcount[0][0] == 6 && q.wcount[0][1] == 4 && home_widget_units(q, 0, 0, 4) == 2 && home_widget_units(q, 0, 1, 4) == 3);
+            CHECK(q.wcount[0][0] == 6 && q.wcount[0][1] == 4 && home_widget_units(q, 0, 0, 4) == 2 && home_widget_units(q, 0, 1, 4) == 3 && home_widget_units(q, 0, 2, 4) == 1);
             home_virt_range(q, 0, 1, &f, &c); CHECK(f == 6 && c == 4);
-            home_virt_range(q, 0, 3, &f, &c); CHECK(f == 14 && c == 2 && home_widget_units(q, 0, 3, 4) == 3);      // only 2 left: the height stays
+            home_virt_range(q, 0, 3, &f, &c); CHECK(f == 14 && c == 2 && home_widget_units(q, 0, 3, 4) == 4);      // only 2 left: the height stays
             CHECK(home_widget_units(q, 0, 4, 4) == 1);                                                             // none left: the 1-unit message
             static const int G[][3] = { { 1, 1, 1 }, { 2, 2, 1 }, { 3, 2, 2 }, { 4, 2, 2 }, { 5, 3, 2 }, { 6, 3, 2 }, { 7, 4, 2 }, { 8, 4, 2 } };
-            for (auto& g : G) { home_virt_tall_grid(g[0], &cols, &rows); CHECK(cols == g[1] && rows == g[2]); }
-            CHECK(!strcmp(home_widget_title(q, 0, 0, n, sizeof n), "Virtual buttons (6)") && !strcmp(home_widget_name(HW_VIRT_3U), "Virtual buttons 3 u (2-8)")); }
+            for (auto& g : G) { for (int u = 2; u <= 4; u++) { home_virt_grid(u, g[0], &cols, &rows); CHECK(cols == g[1] && rows == g[2]); } home_virt_grid(1, g[0], &cols, &rows); CHECK(cols == g[0] && rows == 1); }
+            CHECK(!strcmp(home_widget_title(q, 0, 0, n, sizeof n), "Virtual buttons (6)") && !strcmp(home_widget_name(HW_VIRT_1U), "Virtual buttons 1 u (2-8)") && !strcmp(home_widget_name(HW_VIRT_4U), "Virtual buttons 4 u (2-8)")); }
+        // the two button widgets of older files: replaced by the one that looks the same, count and first button are kept
+        {   static const uint8_t C[4] = { 2, 4, 6, 8 }, N1[4] = { HW_VIRT_1U, HW_VIRT_1U, HW_VIRT_2U, HW_VIRT_2U }, N4[4] = { HW_VIRT_2U, HW_VIRT_4U, HW_VIRT_4U, HW_VIRT_4U };
+            HomeLayout q; q.pages = 2; memset(q.w, 0, sizeof q.w);
+            for (int k = 0; k < 4; k++) { q.w[0][k] = HW_VIRT; q.w[1][k] = HW_VIRT_BIG; q.wcount[0][k] = q.wcount[1][k] = C[k]; q.wstart[0][k] = q.wstart[1][k] = (uint8_t)(k + 1); }
+            HomeLayout o; CHECK(home_from_bytes((const uint8_t*)&q, sizeof q, o));
+            for (int k = 0; k < 4; k++) CHECK(o.w[0][k] == N1[k] && o.w[1][k] == N4[k] && o.wcount[0][k] == C[k] && o.wcount[1][k] == C[k] && o.wstart[0][k] == k + 1 && o.wstart[1][k] == k + 1);
+            HomeLayout r = o; home_sanitize(r); CHECK(!memcmp(&r, &o, sizeof r)); }
         // telemetry widget: 1-3 sensors; 0 in the older file (without tsens); a bad value is cleared; compacting carries it along
         HomeLayout t; t.pages = 1; for (int i = 0; i < HOME_MAX_WIDGETS; i++) t.w[0][i] = HW_NONE;
         t.w[0][0] = HW_NONE; t.w[0][1] = HW_TELEM; t.wstart[0][1] = TS_VOLT; t.tsens[0][1][0] = 0; t.tsens[0][1][1] = TS_LQ;
@@ -131,7 +138,7 @@ int main() {
         HomeLayout o; CHECK(home_from_bytes((const uint8_t*)&t, offsetof(HomeLayout, tsens), o) && o.w[0][0] == HW_TELEM && o.tsens[0][0][1] == 0);
         CHECK(home_from_bytes((const uint8_t*)&t, sizeof t, o) && o.tsens[0][0][1] == TS_LQ);
         home_widget_remove(t, 0, 0); CHECK(t.w[0][0] == HW_NONE && t.tsens[0][0][1] == 0);
-        home_virt_grid(true, 1, &cols, &rows); CHECK(cols == 1 && rows == 1);
+        home_virt_grid(4, 1, &cols, &rows); CHECK(cols == 1 && rows == 1);
     }
     // the settings of the stick widgets: move together with the widget, a bad byte falls back to the default
     { HomeLayout l; l.w[0][0] = HW_TIMER; l.w[0][1] = HW_STICK; l.wcfg[0][1][0] = 3 | HCFG_INV; l.wcfg[0][1][2] = 12; l.wcfg[0][1][4] = 40;

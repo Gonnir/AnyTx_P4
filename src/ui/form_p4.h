@@ -8,6 +8,7 @@
 // Ratio of the vertical sizes and the fonts: the screen code counts in pixels of the 217 dpi P4 (SY(), F12..F48)
 #define FORM_SY_NUM      1
 #define FORM_SY_DEN      1
+#define FORM_F10         12
 #define FORM_F12         14
 #define FORM_F14         16
 #define FORM_F16         16

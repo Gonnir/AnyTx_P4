@@ -8,6 +8,7 @@
 // 165 dpi instead of the P4's 217 dpi: at 3/4 of the pixel size every row, button and letter is physically as large as on the P4
 #define FORM_SY_NUM      3
 #define FORM_SY_DEN      4
+#define FORM_F10         12
 #define FORM_F12         12
 #define FORM_F14         12
 #define FORM_F16         14

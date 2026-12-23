@@ -357,7 +357,7 @@ int main(int argc, char** argv) {
     CHECK(ui::homecfg_is_open());
     { lv_obj_t* ap = ui::homecfg_dbg_btn("addpage", 0); CHECK(ap); if (ap) tap_obj(ap); step(300); }
     CHECK(ui::home_layout()->pages == 2);
-    static const uint8_t add[] = { HW_VIRT, HW_TRIMS, HW_LINK_BAR, HW_TIMERS, HW_CH9_16, HW_MODEL };
+    static const uint8_t add[] = { HW_VIRT_1U, HW_TRIMS, HW_LINK_BAR, HW_TIMERS, HW_CH9_16, HW_MODEL };
     for (uint8_t t : add) {
         lv_obj_t* aw = ui::homecfg_dbg_btn("addw", 0); CHECK(aw); if (!aw) break;
         tap_obj(aw); step(250); lv_obj_t* it = ui::choice_dbg_item(ui::homecfg_add_index(t)); CHECK(it); if (it) { tap_obj(it); step(250); }
@@ -418,7 +418,7 @@ int main(int argc, char** argv) {
     // third page: 4 big buttons (from Virt 1: the same set in large) and 8 small ones below, continuing after the big ones (Virt 5-12)
     ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_home_cfg_button()); step(300);
     { lv_obj_t* ap = ui::homecfg_dbg_btn("addpage", 0); CHECK(ap); if (ap) tap_obj(ap); step(300); }
-    for (uint8_t t : { (uint8_t)HW_VIRT_BIG, (uint8_t)HW_VIRT, (uint8_t)HW_LINK_BAR }) {
+    for (uint8_t t : { (uint8_t)HW_VIRT_4U, (uint8_t)HW_VIRT_1U, (uint8_t)HW_LINK_BAR }) {
         lv_obj_t* aw = ui::homecfg_dbg_btn("addw", 0); CHECK(aw); if (!aw) break;
         tap_obj(aw); step(250); lv_obj_t* it = ui::choice_dbg_item(ui::homecfg_add_index(t)); CHECK(it); if (it) { tap_obj(it); step(250); }
     }
@@ -432,7 +432,7 @@ int main(int argc, char** argv) {
     tap_obj(ui::homecfg_dbg_back()); step(300); snap("42_homecfg_page3");
     {   int f, c; home_virt_range(*ui::home_layout(), 2, 0, &f, &c); CHECK(f == 0 && c == 4);
         home_virt_range(*ui::home_layout(), 2, 1, &f, &c); printf("    small widget: Virt %d-%d\n", f + 1, f + c); CHECK(f == 4 && c == 8); }
-    CHECK(ui::home_layout()->pages == 3 && ui::home_layout()->w[2][0] == HW_VIRT_BIG);
+    CHECK(ui::home_layout()->pages == 3 && ui::home_layout()->w[2][0] == HW_VIRT_4U);
     ui::goto_tab(ui::TAB_HOME); step(300); ui::home_dbg_goto(2); step(400);
     {   lv_obj_t* b1 = ui::home_dbg_virt_big(0); CHECK(b1);
         if (b1) { lv_area_t a; lv_obj_get_coords(b1, &a); printf("    big button: %dx%d\n", (int)(a.x2 - a.x1 + 1), (int)(a.y2 - a.y1 + 1)); CHECK(a.y2 - a.y1 + 1 >= home_units_px(2) * 3 / 4);
@@ -1126,7 +1126,7 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < hx.size(); i += 128) { say("HDATA " + hx.substr(i, 128) + "\n"); CHECK(sink.got.find("OK") != std::string::npos); }
         say("HEND\n"); CHECK(sink.got.find("OK") != std::string::npos); step(600);
         printf("    after restore: %d page(s) on the panel, page 2 widget %d\n", ui::home_dbg_pages(), ui::home_dbg_widget_type(1, 0));
-        CHECK(ui::home_dbg_pages() == 3 && ui::home_dbg_widget_type(1, 0) == HW_VIRT_BIG);
+        CHECK(ui::home_dbg_pages() == 3 && ui::home_dbg_widget_type(1, 0) == HW_VIRT_4U);
         CHECK(hget(id) == hx);                                                     // the backup gives back the same
         snap("90_home_restored");
         // bad data: rejected, the panel keeps its state
@@ -1980,6 +1980,15 @@ int main(int argc, char** argv) {
                 CHECK(pass ? (c0 == 4 && r0 == 2 && c1 == 2 && r1 == 1) : (c0 == 3 && r0 == 2 && c1 == 4 && r1 == 2));
                 CHECK(lv_obj_get_height(ui::home_dbg_widget(0, 0)) == h2 && lv_obj_get_height(ui::home_dbg_widget(0, 1)) == h3 && h2 == home_units_px(2) && h3 == home_units_px(3));
                 snap(pass ? "DD_home_virt_4x2_2" : "DC_home_virt_3x2_4x2");
+            }
+            // 1 unit: one row; 4 units: two rows; the height does not depend on the number of buttons
+            for (int pass = 0; pass < 3; pass++) {
+                static const uint8_t C1[3] = { 8, 6, 4 }, C4[3] = { 8, 6, 2 };
+                L.w[0][0] = HW_VIRT_1U; L.w[0][1] = HW_VIRT_4U; L.wcount[0][0] = C1[pass]; L.wcount[0][1] = C4[pass]; ui::home_rebuild(); ui::home_dbg_goto(0); step(400);
+                int c0, r0, c1, r1; shape(0, C1[pass], &c0, &r0); shape(1, C4[pass], &c1, &r1); printf("    1 u: %dx%d, 4 u: %dx%d\n", c0, r0, c1, r1);
+                CHECK(c0 == C1[pass] && r0 == 1 && (pass == 2 ? c1 == 2 && r1 == 1 : c1 == C4[pass] / 2 && r1 == 2));
+                CHECK(lv_obj_get_height(ui::home_dbg_widget(0, 0)) == home_units_px(1) && lv_obj_get_height(ui::home_dbg_widget(0, 1)) == home_units_px(4));
+                snap(pass == 0 ? "DE_home_virt_1u8_4u8" : pass == 1 ? "DF_home_virt_1u6_4u6" : "DG_home_virt_1u4_4u2");
             }
             L = keep; ui::home_rebuild(); step(300);
         }

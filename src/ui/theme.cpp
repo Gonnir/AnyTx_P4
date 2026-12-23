@@ -30,7 +30,7 @@ void theme_apply(int i) {
 #define FNT(px)  FNT_(px)
 #define DIG_(px) (t.bold ? &anytx_digits_bold_##px : &anytx_digits_medium_##px)
 #define DIG(px)  DIG_(px)
-    g_f12 = FNT(FORM_F12); g_f14 = FNT(FORM_F14); g_f16 = FNT(FORM_F16); g_f20 = FNT(FORM_F20);
+    g_f10 = FNT(FORM_F10); g_f12 = FNT(FORM_F12); g_f14 = FNT(FORM_F14); g_f16 = FNT(FORM_F16); g_f20 = FNT(FORM_F20);
     g_f24 = FNT(FORM_F24); g_f28 = FNT(FORM_F28); g_f32 = FNT(FORM_F32); g_f48 = FNT(FORM_F48); g_fdig = DIG(FORM_FDIG);
     if (theme_light()) { KEYX = 0xF4D4D8; KOK = 0xBFE9CF; KALT = 0xD3E3F8; SUBROW = 0xE9F1FC; PTBG = 0xFFFFFF; SCRIMS = BG0; PRESS2 = 0xDCE6F4; SWKNOB = 0xFFFFFF; }
     else { KEYX = 0x2A2233; KOK = 0x0F7A5A; KALT = 0x17475A; SUBROW = 0x14222F; PTBG = 0x0B1220; SCRIMS = 0x050913; PRESS2 = 0x0F2030; SWKNOB = 0x8FA3BD; }
