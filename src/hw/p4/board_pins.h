@@ -123,3 +123,6 @@
 #ifndef VBAT_R_BOT
 #define VBAT_R_BOT    100000
 #endif
+
+// ── Memória ──
+#define BOARD_LV_INTERNAL_RESERVE (110 * 1024)   // ennyi belső RAM marad szabadon az LVGL objektumai mellett

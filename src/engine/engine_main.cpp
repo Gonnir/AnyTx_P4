@@ -42,7 +42,7 @@ static int16_t    g_pio_raw[PANEL_SLOTS] = {};     // a Companion LIVE folyamáh
 static uint32_t   g_pio_btn = 0;
 static uint8_t    g_pio_ads = 0, g_pio_iox = 0;
 Engine            g_engine;       // timerek, Special Functions, hangesemények, profilok
-LinkServer        g_link;         // a kezelőfelület kapcsolata (egyben a hangkimenet is)
+LinkServer&       g_link = *psram_new<LinkServer>();   // a kezelőfelület kapcsolata (egyben a hangkimenet is); 8,5 KB, ezért PSRAM
 HIDReportMap      g_hid_map;
 HIDReportMap      g_hid_saved;    // a kiválasztott interfész leírója
 PPMOut            g_ppm_out;

@@ -62,7 +62,11 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
 - **1. fázis, SBUS és PPM: kész, S3-vason a láb saját jelével mérve (2026-12-22)**; valódi vevővel, és a P4-vason a PPM / SBUS még nem.
   SBUS: `src/engine/sbus.h` (újraszinkronizálás, SBUS2-zárójel), a skála a CRSF-é. PPM: az éleket hardver időzíti (ki: RMT, be: MCPWM
   capture; HAL: `hal_ppm_out_begin` / `hal_ppm_in_begin`), N csatorna = N + 1 impulzus. Teszt: `sim/test_ppm_sbus.cpp`. Napló: `input: ...`.
-- Következő az 1. fázisból: a szabad memória a System › Device oldalra; utána a memória-kapu Wi-Fivel.
+- **Memória (2026-12-23, S3-vason mérve):** a szabad memória a System › Device oldalon (`ui::set_memory`). USB host + Wi-Fi hotspot + Companion
+  terheléssel a belső mélypont 4 -> 57 KB (1 perc); a 30 perces próba a végső csökkentés előtt 48,0 KB-ot adott, foglalási hiba nélkül. PC-módban,
+  Wi-Fi nélkül 145 KB szabad. S3: az LVGL csak PSRAM-ot használ (`BOARD_LV_INTERNAL_RESERVE`), 12 soros sávpuffer, `hw/s3/usb_unused.c` (üres TinyUSB-
+  osztályok), `LinkServer` a PSRAM-ban. Nyitott a kapuból: valódi USB-vezérlő és képes widget. Ismert: a Companion `GET` kb. 14 ms-ra megállítja
+  az S3 motorkörét (RC-kerettáv legfeljebb 17 ms); részletekben kellene küldeni.
 
 ## Gyakorlati parancsok
 

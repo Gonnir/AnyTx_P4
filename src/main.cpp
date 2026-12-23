@@ -205,9 +205,12 @@ static void ui_task(void*) {
             static uint32_t lastMem = 0;
             if (now - lastMem >= 2000) {
                 lastMem = now;
-                Log.printf("mem: internal %u (min %u), PSRAM %u (min %u)\n",
-                              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
-                              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
+                ui::MemInfo mi;
+                mi.internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL); mi.internal_min = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+                mi.psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM); mi.psram_min = heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
+                ui::set_memory(mi);
+                Log.printf("mem: internal %u (min %u, largest %u), PSRAM %u (min %u)\n", (unsigned)mi.internal, (unsigned)mi.internal_min,
+                              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)mi.psram, (unsigned)mi.psram_min);
                 const EngineTiming t = engine_timing();
                 Log.printf("engine: %u loops, longest gap %u us, busy avg %u max %u us\n", (unsigned)t.loops, (unsigned)t.gap_max, (unsigned)(t.loops ? t.busy_sum / t.loops : 0), (unsigned)t.busy_max);
                 if (t.crsf) Log.printf("crsf: module %s, RC gap %u / %u / %u us (min/avg/max, %u frames), echo %u of %u, rx %u ok %u bad\n", t.module ? "found" : "NOT FOUND",
@@ -234,8 +237,8 @@ static void ui_task(void*) {
 void setup() {
     // A gyári beállítás minden 4 KB alatti malloc-ot a belső RAM-ba tesz; az SD (FAT-ablakok, fájlpufferek), a hanglista
     // és a többi apró foglalás így elfogyasztotta a Wi-Fi / SD-DMA számára kellő belső memóriát.
-    // 512 bájt fölött inkább a PSRAM-ot használjuk (a DMA-t igénylő meghajtók úgyis kifejezetten belső RAM-ot kérnek).
-    heap_caps_malloc_extmem_enable(512);
+    // 256 bájt fölött inkább a PSRAM-ot használjuk (a DMA-t igénylő meghajtók úgyis kifejezetten belső RAM-ot kérnek).
+    heap_caps_malloc_extmem_enable(256);
     board_early_init();
     app = psram_new<App>();
     Log.begin();

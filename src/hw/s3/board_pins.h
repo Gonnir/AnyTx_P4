@@ -119,3 +119,6 @@
 #ifndef VBAT_R_BOT
 #define VBAT_R_BOT    47000    // ohm
 #endif
+
+// ── Memória ──
+#define BOARD_LV_INTERNAL_RESERVE (1024 * 1024)   // az LVGL objektumai mind a PSRAM-ba: a belső RAM a Wi-Fi-é és a USB hosté

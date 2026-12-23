@@ -52,7 +52,7 @@
 #include "../src/engine/crsf.h"
 extern CRSFEngine g_crsf;
 #include "../src/engine/link.h"
-extern LinkServer g_link;
+extern LinkServer& g_link;
 using ui::SCR_W; using ui::SCR_H;
 
 static uint16_t g_fb[SCR_W * SCR_H];
@@ -312,7 +312,10 @@ int main(int argc, char** argv) {
         if (ui::textkb_dbg_eye()) tap_obj(ui::textkb_dbg_eye()); step(200); CHECK(!strcmp(ui::textkb_dbg_shown(), "******"));
         lv_obj_t* cc = ui::textkb_dbg_key("Cancel"); if (cc) tap_obj(cc); step(300); CHECK(!ui::textkb_is_open());
     }
-    ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_sub_btn(4)); step(400); snap("24_device");
+    ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_sub_btn(4)); step(400);
+    { ui::MemInfo mi; mi.internal = 75 * 1024; mi.internal_min = 47 * 1024; mi.psram = 7550112; mi.psram_min = 7340032; ui::set_memory(mi); step(100);
+      printf("    memory: '%s'\n", lv_label_get_text(ui::dbg_memory_hint())); CHECK(!strcmp(lv_label_get_text(ui::dbg_memory_hint()), "Internal 75 KB (lowest 47), PSRAM 7.2 MB (lowest 7.0)")); }
+    snap("24_device");
     tap_obj(ui::dbg_reset_button()); step(300); snap("25_dialog");
     { lv_obj_t* c = ui::dbg_dialog_cancel(); if (c) tap_obj(c); step(300); }
     ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_curves_button()); step(400); tap_obj(ui::curve_dbg_row(0)); step(400); snap("26_curve");

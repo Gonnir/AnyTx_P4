@@ -22,7 +22,7 @@
 static Arduino_AXS15231B* g_panel = nullptr;
 static uint16_t*    g_frame = nullptr;         // natív 320x480 RGB565, PSRAM
 static uint16_t*    g_tmp   = nullptr;         // az elforgatás munkapuffere, belső RAM
-static const int    BAND_H  = 40;              // az LVGL sávpuffer magassága (480x40 pixel, 37,5 KB)
+static const int    BAND_H  = 12;              // az LVGL sávpuffer magassága (480x12 pixel, 11 KB)
 
 // teljesítménymérő: 2 másodpercenként egy sor a naplóban
 static uint32_t perfT0 = 0, perfFrames = 0, perfFlushUs = 0, perfPixels = 0, perfCopyUs = 0;
@@ -32,7 +32,8 @@ static uint32_t perfT0 = 0, perfFrames = 0, perfFlushUs = 0, perfPixels = 0, per
 // a másikba már másolódik a PSRAM-ból a következő, a várakozás alatt pedig a többi taszk fut. A két darab helye a g_tmp
 // (a képkocka küldésekor szabad), így nem kell hozzá külön belső RAM.
 static spi_device_handle_t g_qspi = nullptr;
-static const int PUSH_ROWS = 24;               // 320 * 24 * 2 = 15360 bájt; a busz határa (max_transfer_sz) 16392
+static const int PUSH_ROWS = 15;               // 320 * 15 * 2 = 9600 bájt; a busz határa (max_transfer_sz) 16392
+static const int TMP_PX = 2 * PUSH_ROWS * BLIT_NATIVE_W;   // a g_tmp mérete: a két darab (19 KB), egy LVGL-sáv is belefér
 static bool push_begin() {
     spi_device_interface_config_t c = {};
     c.command_bits = 8; c.address_bits = 24; c.mode = 0; c.clock_speed_hz = LCD_QSPI_HZ; c.spics_io_num = -1;
@@ -53,7 +54,8 @@ static void push_frame() {
     g_panel->startWrite(); g_panel->writeAddrWindow(0, 0, BLIT_NATIVE_W, BLIT_NATIVE_H); g_panel->endWrite();
     static spi_transaction_ext_t tr[2];
     const int PX = BLIT_NATIVE_W * PUSH_ROWS, N = BLIT_NATIVE_H / PUSH_ROWS;
-    static_assert(BLIT_NATIVE_H % PUSH_ROWS == 0 && 2 * PUSH_ROWS * BLIT_NATIVE_W <= SCREEN_W * BAND_H, "a ket darab nem fer a g_tmp-be");
+    static_assert(BLIT_NATIVE_H % PUSH_ROWS == 0, "a kepkocka nem egesz szamu darab");
+    static_assert(TMP_PX >= 2 * PX && TMP_PX >= SCREEN_W * BAND_H, "a g_tmp keves");
     spi_device_acquire_bus(g_qspi, portMAX_DELAY);
     gpio_set_level((gpio_num_t)PIN_LCD_CS, 0);
     spi_transaction_t* done;
@@ -133,7 +135,7 @@ void display_begin() {
     g_frame = (uint16_t*)heap_caps_calloc((size_t)BLIT_NATIVE_W * BLIT_NATIVE_H, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     const size_t band = (size_t)SCREEN_W * BAND_H * 2;
     void* buf = heap_caps_malloc(band, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    g_tmp = (uint16_t*)heap_caps_aligned_alloc(16, band, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    g_tmp = (uint16_t*)heap_caps_aligned_alloc(16, TMP_PX * 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     if (!g_frame || !buf || !g_tmp) { Log.println("display: out of memory for the frame / band buffers"); abort(); }
     if (!push_begin()) Log.println("display: fast QSPI path unavailable");
     push_frame();

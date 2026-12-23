@@ -61,7 +61,7 @@ struct Sub { lv_obj_t *page = nullptr, *list = nullptr, *title = nullptr, *back 
 struct Sett {
     lv_obj_t *themeSel, *fx, *wifiRow, *wifiBtn, *wifiHint, *dispOpen, *dispHint, *batOpen, *batHint, *batNow, *batCells, *batWarn, *batCrit, *batCal, *bright, *dimMin, *dimLvl, *dimLvlRow, *logOpen, *logHint, *logMode, *logLs, *logLsRow, *logPer, *logNow, *findBtn, *findHint;
     lv_obj_t *modelOpen, *modelSetHint, *sndHint, *inBtn, *cvBtn, *gvBtn, *ctlBtn, *trimRow, *trimHint, *trimStep, *trimVal[TRIM_MAX], *trimLbl[TRIM_MAX], *trimSnd;
-    lv_obj_t *safetyRow, *usbRow, *usbPort, *usbPortHint, *safetyHint, *safetyOpen, *usbOpen, *deviceOpen, *thrChRow, *inactMinRow, *volRow, *storeHint, *modelHint, *devHint;
+    lv_obj_t *safetyRow, *usbRow, *usbPort, *usbPortHint, *safetyHint, *safetyOpen, *usbOpen, *deviceOpen, *thrChRow, *inactMinRow, *volRow, *storeHint, *memHint = nullptr, *modelHint, *devHint;
     lv_obj_t *page, *pageModel, *pageSys, *homeBtn, *pioBtn, *pioUse, *profOut, *mode, *outBtn, *modelId, *padPort, *rawHid, *diagBtn, *stall, *restartBtn, *safeBtn, *resetBtn, *loss, *grace, *thr, *thrCh, *inact, *inactMin, *calBtn, *wizBtn, *capBtn, *tmBtn, *sfBtn, *lsBtn, *mxBtn, *telBtn, *sndBtn, *profBtn, *devBtn, *elrsBtn;
 };
 struct Shell {
@@ -568,6 +568,8 @@ static void build_settings(lv_obj_t* parent) {
     lv_obj_t* dl = g.subDevice.list;
     r = row_card(dl, "Storage", "", &s.storeHint);                    // hol vannak a beállítások és a modellek (SD vagy belső flash)
     lv_obj_set_width(s.storeHint, 440);
+    r = row_card(dl, "Free memory", "", &s.memHint);                  // a legkisebb érték mutatja, mennyi tartalék maradt terhelés alatt
+    lv_obj_set_width(s.memHint, 440);
     r = row_card(dl, "Restart AnyTx", "Saves settings, then reboots");
     s.restartBtn = pill_button(r, LV_SYMBOL_REFRESH "  Restart", 132, WARN); right(s.restartBtn);
     lv_obj_add_event_cb(s.restartBtn, [](lv_event_t*) {
@@ -987,6 +989,15 @@ static void update_overlay() {
 }
 
 void set_storage_info(const char* text) { snprintf(g.storage, sizeof g.storage, "%s", text ? text : ""); }
+void set_memory(const MemInfo& m) {
+    if (!g.sett.memHint) return;                         // a System oldal még nem épült fel
+    char b[96]; auto mb = [](uint32_t v) { return (unsigned)((v + 52429) / 104858); };                // tized MB
+    snprintf(b, sizeof b, "Internal %u KB (lowest %u), PSRAM %u.%u MB (lowest %u.%u)", (unsigned)(m.internal / 1024), (unsigned)(m.internal_min / 1024),
+             mb(m.psram) / 10, mb(m.psram) % 10, mb(m.psram_min) / 10, mb(m.psram_min) % 10);
+    set_text_if_changed(g.sett.memHint, b);
+    lv_obj_set_style_text_color(g.sett.memHint, col(m.internal_min < 48 * 1024 ? WARN : MUTED), 0);   // 48 KB: a memória-kapu
+}
+lv_obj_t* dbg_memory_hint() { return g.sett.memHint; }
 void set_battery(bool present, uint32_t pack_mv, uint8_t level) {
     if (present != g.batHave) g.batShownPct = -1;
     g.batHave = present; g.batMv = pack_mv; g.batLevel = level;

@@ -242,6 +242,8 @@ generálva: `tools/gen_edgetx_sounds.py` a csomag `voices/en-US.csv` leírásáb
   Az akku-hangok korábban „Off"-ra mentett értéke egyszer az új alapértékre vált.
 - Webes szerkesztő: a hangmezőkbe számot vagy mondatot lehet írni (ajánlólista a csomag 568 mondatával), alatta a hang szövege.
 - Az aktuális tárhely a System › Device › Storage sorban látszik.
+- *System › Device › Free memory*: a szabad belső RAM és PSRAM, zárójelben az indulás óta mért legkisebb érték. Sárga, ha a belső
+  RAM mélypontja 48 KB alatt járt.
 - A kezelőfelület saját beállításai (fényerő, téma, akku, Wi-Fi) NVS-ben vannak, mint eddig.
 - A kezdőképernyő elrendezése a tárolón, modellenként: `/anytx/home.bin` és `/anytx/home/*.bin` (kártya nélkül `/littlefs/...`).
 
@@ -741,6 +743,23 @@ Képernyőképek a szimulátorból: `docs/screens/`.
 ---
 
 **Work in progress.** A firmware folyamatos tesztelés alatt áll, a repót rendszeresen frissítem.
+
+### Szabad belső RAM az S3-on (vason mérve, 2026-12-23)
+
+Terhelés: USB host fut (vezérlő nélkül), Wi-Fi hotspot, a P4 mint kliens körönként kétszer letölti az oldalt, belép, `GET`-tel beolvassa
+a beállításokat, és élő adatot kér.
+
+| Állapot | Szabad / mélypont |
+|---|---|
+| A módosítások előtt, 1 perc terhelés | 5,7 / 4,3 KB, a kliens nem tudott csatlakozni |
+| 30 perc terhelés (a végső csökkentés előtt) | 56 / 48,0 KB, 0 sikertelen foglalás, nem volt újraindulás |
+| **Végleges beállítás**, 1 perc terhelés | 64 / **57 KB** (ugyanez a végső csökkentés előtt: 51 KB) |
+| Végleges beállítás, PC-mód, Wi-Fi nélkül | 145 KB |
+
+Mitől lett több: az LVGL objektumai csak a PSRAM-ba mennek (`BOARD_LV_INTERNAL_RESERVE`), kisebb kijelzősávok (`hw/s3/display.cpp`), a TinyUSB
+nem használt osztályai kimaradnak (`hw/s3/usb_unused.c`), a `LinkServer` a PSRAM-ban van, a webszerver verme 6 KB.
+Nincs kipróbálva: valódi USB-vezérlővel és látható képes widgettel. A Companion beállítás-beolvasása (`GET`) alatt az S3 motorköre kb. 14 ms-ra
+megáll, ilyenkor az RC-kerettáv 4 helyett legfeljebb 17 ms.
 
 ### CRSF-időzítés (vason mérve, 2026-12-22, modul nélkül)
 

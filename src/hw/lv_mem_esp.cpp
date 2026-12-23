@@ -1,15 +1,16 @@
-// LVGL memóriakezelő az ESP32-S3-hoz (LV_STDLIB_CUSTOM).
+// LVGL memóriakezelő az ESP32-höz (LV_STDLIB_CUSTOM).
 // A belső RAM gyors, de kevés: az LVGL sok kis objektuma korábban az egészet elfoglalta, és a Wi-Fi indításakor
 // nem maradt belső memória (abort). Itt a belső RAM-ból csak addig foglalunk, amíg legalább INTERNAL_RESERVE
 // szabad marad; utána a PSRAM-ba kerül minden.
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include "lvgl.h"
+#include "board_pins.h"
 
 #ifdef LV_USE_STDLIB_MALLOC
 #if LV_USE_STDLIB_MALLOC == LV_STDLIB_CUSTOM
 
-static const size_t INTERNAL_RESERVE = 110 * 1024;
+static const size_t INTERNAL_RESERVE = BOARD_LV_INTERNAL_RESERVE;   // laponként: board_pins.h
 
 static void* alloc_prefer(size_t size) {
     void* p = nullptr;
