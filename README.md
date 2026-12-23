@@ -1,8 +1,6 @@
 # AnyTx – Guition JC4880P443C-I-W (ESP32-P4, 4.3" 480×800)
 
-The AnyTx RC transmitter (USB controller / SBUS / PPM / CRSF → ExpressLRS) on **a single board**, without an RP2040.
-The engine (the logic of the RP2040 version's `AnyTx.ino`) and the user interface run on the same ESP32-P4, and the menu
-has been completely redesigned for the 480×800 portrait display.
+The AnyTx RC transmitter (USB controller / SBUS / PPM / CRSF / Buttons and pots → ExpressLRS) on **a single board**.
 
 > **Two boards, one project (in progress).** The S3 board (Guition JC3248W535, ESP32-S3, 480×320 landscape) is built from
 > the same code. On the S3 the interface is fitted to the 480×320 display and the USB port can be switched (see *USB*).
