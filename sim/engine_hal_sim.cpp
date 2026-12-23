@@ -284,9 +284,9 @@ void sim_elrs_sync(uint32_t us) { g_port.sync(us); }
 uint32_t sim_elrs_rc_gap() { uint32_t g = g_port.rcGap; g_port.rcGap = 0; return g; }
 int sim_reboots() { return g_reboots; }
 
-void sim_engine_begin(LinkIO* io, const char* fsdir) {
+void sim_engine_begin(LinkIO* io, const char* fsdir, bool keep) {
     g_root = fsdir;
-    char cmd[256]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", fsdir); system(cmd);
+    if (!keep) { char cmd[256]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", fsdir); system(cmd); }
     engine_setup(io);
     g_started = true;
 }

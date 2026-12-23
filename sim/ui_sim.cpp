@@ -156,9 +156,11 @@ static void lib_cmd(uint8_t op, uint16_t r, uint16_t m, uint8_t arg = 0, const c
 }
 static int pct_of(uint16_t crsf) { return ((int)crsf - 992) * 100 / 819; }
 
+#include "xchg.h"
 int main(int argc, char** argv) {
+    const char* xchg = argc > 1 && argv[1][0] == 'x' ? argv[1] : nullptr;     // card exchange between the boards (xchg.h)
     system("mkdir -p shots");
-    int theme = argc > 1 ? atoi(argv[1]) : 1;
+    int theme = argc > 1 && !xchg ? atoi(argv[1]) : 1;
     static char tag[16]; snprintf(tag, sizeof tag, "t%d_", theme); g_tag = tag;
     const bool full = theme == 1;                     // the full test series on the default theme; only screenshots on the others
 
@@ -191,11 +193,12 @@ int main(int argc, char** argv) {
 
     printf("[1] boot: overlay, then the engine connects and the config loads\n");
     step(5); snap("01_boot");
-    sim_engine_begin(&g_pipe->eng, "anytx_sim_fs");
+    sim_engine_begin(&g_pipe->eng, "anytx_sim_fs", xchg && strcmp(xchg, "xsave"));
     static HomeStore homeStore; homeStore.begin("anytx_sim_fs"); ui::home_set_store(&homeStore);
     mkdir("anytx_sim_fs/images", 0775); ui::home_set_image_dir("anytx_sim_fs/images"); ui::gpslog_begin("anytx_sim_fs", &prefs);   // per-profile home screen
     step(2500); CHECK(model.linked); CHECK(model.synced);
     CHECK(file_exists("anytx_sim_fs/settings.bin"));          // the engine created the default settings
+    if (xchg) return xchg_run(xchg, homeStore);
 
     printf("[2] ELRS module found over CRSF, RC frames flowing\n");
     step(3000); CHECK(model.flag(LF_MODULE)); CHECK(sim_elrs_rc_frames() > 100);

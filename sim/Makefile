@@ -36,7 +36,7 @@ $(APP)/app/%.o: ../src/%.cpp
 $(OUT)/lv/app/%.o: ../src/%.c
 	@mkdir -p $(dir $@)
 	@$(CC) -O1 -w $(DEF) $(INC) -c $< -o $@
-$(APP)/sim/%.o: %.cpp sim_engine.h fake_wifi.h
+$(APP)/sim/%.o: %.cpp sim_engine.h fake_wifi.h xchg.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 # the list of object files goes into a file: the command line length is limited on Windows

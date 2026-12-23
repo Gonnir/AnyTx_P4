@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "home_files.h"
+#include "file_layout.h"
 #include "../audio/edgetx_ids.h"
 #include "say.h"
 #include "anytx_link.h"

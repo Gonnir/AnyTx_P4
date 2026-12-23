@@ -21,7 +21,7 @@ If a decision changes, update it in this file too, so that the next session star
 - **Phase 2 and the drawing part of phase 3 were brought forward, done (in the simulator):** every screen is adjusted to 480×320. The screen code
   counts in the P4's pixels, vertical sizes go through `SY()` (S3: 3/4), and the font sizes, column counts and bars come from the board profile
   (`form_*.h`); write new elements this way too. The home screen widgets are drawn from the unit height (`hy()`, `LOW`). The S3's default page: sticks,
-  timer, link row (5 units); a 7-unit page from a P4 can be scrolled on the S3. Left from phase 3: the P4 <-> S3 model exchange test.
+  timer, link row (5 units); a 7-unit page from a P4 can be scrolled on the S3.
 - **First run on S3 hardware (2026-12-22, COM4):** with a test variant that no longer exists (USB-C as a serial port all along). Display, SD (8 GB) and engine start, no restart within 1 minute.
   Fixed: building the UI took more than 12 s and the task watchdog restarted the board (now there is no style refresh during the build, and
   IDLE0 gets its turn after each page); sending a frame 60 -> 18.6 ms (own overlapped DMA, `push_frame()`), 11 -> 35 frames/s.
@@ -72,6 +72,9 @@ If a decision changes, update it in this file too, so that the next session star
 - **New widget and curve editor (2026-12-23, both boards):** `HW_CLASSIC` = the old S3 home screen (5 units, `build_classic`, its sticks use the
   settings of Gimbals: `home_two_sticks()`). The graph of the curve editor is `FORM_CURVE_W` (340) wide, the page does not scroll while dragging it,
   and there is a free strip next to it for scrolling (without a label, at the user's request).
+- **Phase 3 done: P4 <-> S3 model exchange (2026-12-23, simulator, both directions):** `sim/xchg.h`, run by `run_tests.sh` when both profiles are given.
+  Library, layout, picture and channel values are identical, merely loading rewrites no file. `src/engine/file_layout.h`: static_asserts on the sizes and
+  offsets of the SD files, checked by all three firmware builds too; after appending a field, update the size there. Not tried with a real card in the two boards.
 
 ## Practical commands
 

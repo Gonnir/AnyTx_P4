@@ -2,7 +2,7 @@
 #include <stdint.h>
 struct LinkIO;
 // The real AnyTx engine on the host, with a simulated ELRS module and USB gamepad (engine_hal_sim.cpp).
-void sim_engine_begin(LinkIO* io, const char* fsdir);   // deletes the fsdir folder, then engine_setup()
+void sim_engine_begin(LinkIO* io, const char* fsdir, bool keep = false);   // deletes the fsdir folder (unless keep), then engine_setup()
 void sim_engine_reboot(LinkIO* io);                      // restart with the saved settings
 void sim_engine_step();                                 // to be called every 1 ms
 void sim_pad_plug(bool on);

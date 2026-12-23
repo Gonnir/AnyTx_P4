@@ -34,6 +34,20 @@ sim_theme() {
   "$PY" sim/raw2png.py "$d/shots" > /dev/null || { echo "FAIL raw2png $p $th"; echo raw2png >> "$fails"; }
 }
 
+# A card written by board a is moved to board b, edited there, then moved back (sim/xchg.h)
+xchg() {
+  local a=$1 b=$2 w=$run/xchg_$1_$2 r=0 prev= board mode; rm -rf "${w:?}"
+  for step in "$a xsave" "$b xload" "$a xcheck"; do        # every step has its own folder, the card is copied on
+    read -r board mode <<< "$step"; mkdir -p "$w/$mode"
+    [ -z "$prev" ] || cp -r "$w/$prev/anytx_sim_fs" "$w/$prev/xchg.bin" "$w/$mode/" || r=1
+    (cd "$w/$mode" && timeout 300 "$root/sim/build/$board/ui_sim" "$mode") > "$w/$mode.txt" 2>&1 || r=1
+    "$PY" sim/raw2png.py "$w/$mode/shots" > /dev/null || r=1
+    prev=$mode
+  done
+  if [ $r -ne 0 ]; then echo "FAIL model exchange $a -> $b -> $a"; grep -m12 -E 'FAIL|DIFFERENT|NEW' "$w"/*.txt; echo "xchg_${a}_$b" >> "$fails"
+  else echo "ok   model exchange $a -> $b -> $a: $(tail -qn1 "$w/xsave.txt" "$w/xload.txt" "$w/xcheck.txt" | tr '\n' ' ')"; fi
+}
+
 if [ "$what" != sim ]; then
   for t in test/*_test.cpp shared/test_*.cpp sim/test_*.cpp; do
     [ "$t" = sim/test_mp3.cpp ] && continue            # needs ffmpeg: sim/run_test_mp3.sh
@@ -45,7 +59,8 @@ if [ "$what" != unit ]; then
     "$MAKE" -s -C sim -j"$jobs_max" PROFILE="$p" ${LVGL:+LVGL="$LVGL"} > "$run/build_$p.log" 2>&1 \
       || { echo "BUILD FAIL ui_sim $p"; grep -m10 error "$run/build_$p.log"; echo "build_$p" >> "$fails"; }
   done
-  for p in $profiles; do ls sim/build/$p/ui_sim* >/dev/null 2>&1 && for th in 1 0 2; do slot; sim_theme "$p" "$th" & done; done; wait
+  for p in $profiles; do ls sim/build/$p/ui_sim* >/dev/null 2>&1 && for th in 1 0 2; do slot; sim_theme "$p" "$th" & done; done
+  case " $profiles " in *" p4 "*) case " $profiles " in *" s3 "*) slot; xchg p4 s3 & slot; xchg s3 p4 & ;; esac ;; esac; wait
 fi
 if [ -s "$fails" ]; then echo "FAILED: $(tr '\n' ' ' < "$fails")"; exit 1; fi
 echo "ALL GREEN"

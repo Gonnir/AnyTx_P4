@@ -683,8 +683,15 @@ already shown (under the same name) takes effect after choosing it again from th
 ```
 sim/run_tests.sh              # everything: unit tests + simulation, both board profiles
 sim/run_tests.sh unit         # only the unit tests
-sim/run_tests.sh sim p4       # only the simulation, with the P4 profile
+sim/run_tests.sh sim p4       # only the simulation, with the P4 profile (without the model exchange, which needs both)
 ```
+
+**Moving models between the two boards.** The SD card (library, home screen layouts, pictures) can be moved from a P4 to an S3 and back. The
+simulation checks this in both directions (`sim/xchg.h`): a model with every field filled is saved on one board, loaded, compared, edited and saved
+on the other, then loaded again on the first one. `src/engine/file_layout.h` makes the build fail if a compiler would lay the files out differently.
+- A page of the P4 (7 units) scrolls on the S3 (5 units); the layout itself does not change.
+- A button or potentiometer wired to a P4 pin that the S3 does not have (IO28, IO29, IO34, IO52) stays in the model, but on the S3 the
+  potentiometer reads its centre and the button is released. With *Throttle check* on, a throttle on such a pin stays at minimum.
 - Unit tests under ASan/UBSan: battery, encoder, link protocol, panel settings, sound, logic switches, telemetry,
   **`test_model`** (the EdgeTX curves, validity, GV references and the three-layer mixer: first active input line,
   trim, Add / Multiply / Replace, delay, slow, toggle, min / max scaling, subtrim, direction, failsafe, trim buttons, default models)
