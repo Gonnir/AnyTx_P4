@@ -182,7 +182,12 @@ int main(int argc, char** argv) {
     ui::fx_set_grabber([](uint16_t* dst, int y1, int y2) -> bool { memcpy(dst + y1 * SCR_W, g_fb + y1 * SCR_W, (size_t)(y2 - y1 + 1) * SCR_W * 2); return true; });
     static FakeWifi wifi; ui::set_wifi(&wifi);
     ui::set_storage_info("SD card  -  /anytx  (settings + 2 models)");
-    ui::init(&model, cl);
+    // indítóképernyő: külön képernyő mögött épül fel minden menü, a végén a kezdőképernyő jön
+    { lv_obj_t* home = lv_screen_active(); static int pages = 0; ui::set_page_built([](int, uint32_t) { pages++; });
+      ui::boot_begin(); CHECK(ui::boot_active() && lv_screen_active() != home);
+      ui::init(&model, cl); CHECK(lv_screen_active() != home);
+      ui::boot_build(); snap("00_boot"); printf("    boot screen: %d pages built\n", pages); CHECK(pages == 22);
+      ui::boot_end(); CHECK(!ui::boot_active() && lv_screen_active() == home); ui::set_page_built(nullptr); }
 
     printf("[1] boot: overlay, then the engine connects and the config loads\n");
     step(5); snap("01_boot");

@@ -391,22 +391,29 @@ private:
     uint16_t  _n = 0;
     LinkFrame _f;
     uint32_t  _good = 0, _bad = 0;
+    uint16_t  _due = 0;                  // a lookahead() legközelebb ennyi bájtnál találhat valamit
 
     void drop(uint16_t k) {
+        _due = 0;
         if (k >= _n) { _n = 0; return; }
         memmove(_buf, _buf + k, _n - k);
         _n -= k;
     }
     // Van-e a pufferben (a fej után) teljes, érvényes keret? Ha igen, a fejet eldobja.
+    // Bájtonként hívódik, ezért megjegyzi, mikor érhet véget leghamarabb egy keret, és addig nem keres újra.
     bool lookahead() {
-        for (uint16_t k = 1; k + 4 <= _n; k++) {
+        if (_n < _due) return false;
+        uint16_t due = (uint16_t)(_n + ANYTX_LINK_OVERHEAD);  // egy ezután érkező SOF kerete leghamarabb
+        for (uint16_t k = 1; k < _n; k++) {
             if (_buf[k] != ANYTX_LINK_SOF) continue;
+            if (k + 4 > _n) { if (k + 4 < due) due = (uint16_t)(k + 4); continue; }      // a hossza még nem ismert
             uint16_t total = (uint16_t)_buf[k + 3] + ANYTX_LINK_OVERHEAD;
-            if ((uint32_t)k + total > _n) continue;          // még nem teljes: olcsó kizárás
+            if ((uint32_t)k + total > _n) { if (k + total < due) due = (uint16_t)(k + total); continue; }   // még nem teljes
             uint16_t crc = linkCrc16(_buf + k + 1, (size_t)_buf[k + 3] + 3);
             uint16_t rx  = (uint16_t)_buf[k + total - 2] | ((uint16_t)_buf[k + total - 1] << 8);
             if (crc == rx) { _bad++; drop(k); return true; }
         }
+        _due = due;
         return false;
     }
     bool scan() {

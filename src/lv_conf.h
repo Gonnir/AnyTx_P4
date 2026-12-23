@@ -14,6 +14,7 @@
 #define LV_USE_STDLIB_SPRINTF   LV_STDLIB_CLIB
 
 #define LV_DEF_REFR_PERIOD      16
+#define LV_OBJ_STYLE_CACHE      1      // a nem létező stílusok keresése nélkül: gyorsabb rajzolás
 #define LV_USE_PRIVATE_API      1      // ui/nav.cpp: a gombokkal/enkóderrel vezérelt fókuszhoz el kell érni az eseménykezelők szűrőjét
 #define LV_USE_OS               LV_OS_NONE
 #define LV_USE_LOG              0

@@ -144,7 +144,11 @@ static void ui_task(void*) {
     lv_init();
     lv_tick_set_cb([]() -> uint32_t { return millis(); });
     display_begin();
+    lv_mem_attach(lv_display_get_default());
     prefs_load();
+    ui::theme_apply(prefs.theme);
+    ui::boot_begin();                          // innen kép van; a menük mögötte épülnek fel
+    backlight_set(prefs.brightness);
 
     char dir[48] = "/";
     if (sd_present()) { sd_scan(app->catalog, dir, sizeof dir); Log.printf("SD: %d sound files in %s\n", app->catalog.count(), dir); }
@@ -157,7 +161,6 @@ static void ui_task(void*) {
     app->wifi.begin(&app->anytx, &app->model);               // a kulcsot és a mentett hálózatot betölti; a Wi-Fi-t nem indítja el
     ui::set_wifi(&app->wifi);
     app->wifi.setLocalCmd(panel_local_cmd, nullptr);
-    ui::theme_apply(prefs.theme);
     ui::set_restart([] { prefs_save(); ui::gpslog_flush(); delay(150); ESP.restart(); });
     ui::set_prefs(&prefs, prefs_changed);
     ui::fx_set_grabber(display_grab);              // a menüváltási effekt a DPI framebufferből veszi a régi képet
@@ -168,15 +171,19 @@ static void ui_task(void*) {
     static uint32_t t0, tl; t0 = tl = millis();
     ui::set_init_step([](const char* what) {
         uint32_t n = millis(); if (n - tl >= 50) Log.printf("ui: %s %u ms\n", what, (unsigned)(n - tl));
-        vTaskDelay(1); tl = millis();             // az IDLE0 is fut: különben a taszk-watchdog újraindítaná a lapot
+        vTaskDelay(10); tl = millis();            // az IDLE0 és a háttérmentés is szóhoz jut: különben a taszk-watchdog újraindítaná a lapot
     });
     ui::set_page_built([](int p, uint32_t ms) { Log.printf("ui: page %d built in %u ms\n", p, (unsigned)ms); });
     ui::init(&app->model, &app->anytx);
+    ui::boot_build();
     Log.printf("ui: built in %u ms\n", (unsigned)(millis() - t0));
     battery_begin();
     hwinput_begin();
+    // A beállítások betöltése még az indítóképernyő mögött; ha a motor nem válaszol, 5 mp után a kezdőképernyő jelzi
+    for (uint32_t t = millis(); millis() - t < 5000 && !app->model.synced && !app->model.proto_mismatch; ) { app->anytx.poll(); vTaskDelay(1); }
+    ui::update(); ui::boot_end();
     lv_refr_now(nullptr);
-    backlight_set(prefs.brightness);          // az első képkocka után: nincs villanás
+    Log.printf("ui: ready at %u ms\n", (unsigned)millis());
     heap_log("ui ready");
 
     uint32_t lastUi = 0, lastVol = 0xFFFFFFFF;

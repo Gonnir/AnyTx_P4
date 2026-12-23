@@ -1,5 +1,6 @@
 #include "../hw/log.h"
 #include "wifi_manager.h"
+#include "../hw/display.h"
 #include "companion_page.h"
 #include <esp_random.h>
 
@@ -74,6 +75,7 @@ void WifiManager::applyMode() {
     // a mód- vagy hálózatváltás már nem kér ennyit. (Korábban minden váltásnál újra ellenőriztünk, és a már futó
     // kapcsolat saját foglalásai miatt a második próbálkozást hibásan elutasítottuk.)
     static bool s_hosted_started = false;
+    if (_mode != WIFI_M_OFF) display_release_ram();              // a memória-ellenőrzés előtt
     if (_mode != WIFI_M_OFF && !s_hosted_started &&
         (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 12000 || heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 40000)) {
         WLOG("not enough internal RAM for Wi-Fi"); _state = WIFI_S_FAILED; _no_ram = true; return;

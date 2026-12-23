@@ -29,7 +29,7 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   Mérve, Wi-Fi és USB nélkül: belső szabad 77 KB (min. 77 KB, legnagyobb blokk 37 KB), PSRAM 6,9 MB; a QSPI órajele ténylegesen 40 MHz.
   Nyitott: a 48 KB-os memória-kapu Wi-Fivel nincs mérve, hang / CRSF nincs kipróbálva. A képet és az érintést a felhasználó a lapon jónak találta.
 - **Gyors indulás (S3-vason mérve):** a felület 0,42 mp alatt felépül (volt 6,8), a beállítások 2,3 mp-nél betöltve (a szinkron maga
-  14,5 -> 1 mp). A menüoldalak az első megnyitáskor épülnek (`ui.cpp`: `need(PG_...)`, 0,03-0,75 mp), a Model / System fül és a
+  14,5 -> 1 mp). (Azóta az összes oldal induláskor épül, lásd lent.) Korábban az első megnyitáskor (`ui.cpp`: `need(PG_...)`, 0,03-0,75 mp), a Model / System fül és a
   csatorna-szerkesztő tétlen kezdőképernyőn előre. Új oldalnál: `x_build(nullptr, ...)` csak a mutatókat állítja be, az elemek a
   `if (!parent) return;` után jönnek. Bezáráskor az oldalak még nem bontódnak le. Belső szabad RAM: 82 KB (Wi-Fi és USB nélkül).
 - **1. fázis, váltható USB-port: kész (2026-12-22), S3-vason kipróbálva** (host indul, safe mode, joystick + TinyUSB soros port, vissza
@@ -68,6 +68,12 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   osztályok), `LinkServer` a PSRAM-ban. Nyitott a kapuból: valódi USB-vezérlő és képes widget. A Companion `GET` / `RGET` / `MGET` részletekben megy
   (`dumpService()`, körönként pár sor): az RC-kerettáv csúcsa 17 -> 7,1 ms. Új kulcsnál a `dump*()` függvényekbe egy `at(...)` elem kell. Kép: 18 kép/mp
   (a memória-csökkentés előtt 21).
+
+- **Indítóképernyő, gyorsabb kép (2026-12-23, S3-vason mérve):** az összes menü induláskor épül (`ui::boot_begin()` -> `init()` -> `boot_build()` -> `boot_end()`, S3: kb. 6 mp),
+  mindkét lapon; új oldalt a `need()` switch-ébe kell felvenni. Görgetés 5,6 -> 15 kép/mp, kezdőképernyő 18 -> 27. A legtöbbet az hozta, hogy az S3 programja a PSRAM-ból
+  fut (`hw/s3/psram_code.cpp`, 2,3 MB, a `setup()` elején): a flash volt a szűk keresztmetszet. Kijelző: `push` taszk (core 0, prio 4), két PSRAM-képkocka; közvetlenül
+  a PSRAM-ból az SPI nem küldhet (TX underflow). 48 soros belső sáv, Wi-Fi-nél PSRAM-ba (`display_release_ram()`), 12 kép/mp. Rajzolás közben az LVGL kis leírói
+  belső készletből jönnek (`lv_mem_esp.cpp`, mindkét lap). Belső mélypont Wi-Fi + USB host + Companion alatt 65 KB. Nyitott: a P4-vason az új változat nincs kipróbálva.
 
 ## Gyakorlati parancsok
 

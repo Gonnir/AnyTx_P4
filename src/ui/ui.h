@@ -13,6 +13,11 @@ void set_page_built(void (*fn)(int page, uint32_t ms));     // egy később fel�
 void set_restart(void (*fn)());                             // újraindítás (téma-váltás után); a prefs mentése után hívódik
 void set_wifi(WifiCtl* w);                                  // a Wi-Fi vezérlése (nullptr: nincs Wireless menü); az init() előtt hívandó
 void set_prefs(PanelPrefs* p, void (*changed)());   // a panel saját beállításai (fényerő, halványítás); az init() előtt hívandó
+// Indulás: boot_begin() (indítóképernyő) -> init() -> boot_build() (az összes menüoldal) -> boot_end() (a kezdőképernyő). A téma már be van állítva.
+void boot_begin();
+void boot_build();
+void boot_end();
+bool boot_active();
 // Szabad memória (bájt) a System > Device oldalra: a belső RAM és a PSRAM most, és az indulás óta mért legkisebb érték.
 struct MemInfo { uint32_t internal = 0, internal_min = 0, psram = 0, psram_min = 0; };
 void set_memory(const MemInfo& m);

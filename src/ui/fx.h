@@ -25,6 +25,7 @@ enum FxKind : uint8_t { FX_TAB = 0, FX_FWD, FX_BACK };
 typedef bool (*FxGrabFn)(uint16_t* dst, int y1, int y2);
 void fx_set_grabber(FxGrabFn fn);
 
+void fx_hold(bool hold);              // indulás közben nincs effekt (a beállítás megmarad)
 void fx_enable(bool on);                 // a Display > Menu animations kapcsoló
 bool fx_enabled();
 void fx_reveal(lv_obj_t* shown, FxKind k);   // közvetlenül azután hívandó, hogy a régi elrejtve, az új látható

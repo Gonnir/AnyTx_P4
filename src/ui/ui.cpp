@@ -1050,17 +1050,53 @@ static void need(Page p) {
     lv_obj_update_layout(g.content);                 // a feliratok még a szöveg beállítása előtt kapjanak szélességet (különben "..." lesz belőlük)
     if (g_pageBuilt) g_pageBuilt((int)p, lv_tick_elaps(t0));
 }
-// A két menüfül és a csatorna-szerkesztő előre elkészül, amikor a kezdőképernyőn épp nem érnek a kijelzőhöz: így az első
-// megnyitásuk is azonnali. Egyszerre egy oldal, hogy a kép csak rövid időre álljon meg.
-static void prebuild_idle() {
-    static uint32_t last = 0;
-    if (g_built[PG_SETT] && g_built[PG_EDIT]) return;
-    if (g.tab != TAB_HOME || !g.m->linked || !g.m->synced || lv_display_get_inactive_time(nullptr) < 1000 || lv_tick_elaps(last) < 1000) return;
-    need(!g_built[PG_SETT] ? PG_SETT : PG_EDIT); last = lv_tick_get();
+// ── indítóképernyő ──
+// Az összes menüoldal induláskor épül fel, egy külön képernyő mögött: utána minden menü azonnal nyílik. A motor közben a másik magon már fut.
+static lv_obj_t *g_boot = nullptr, *g_bootBar = nullptr, *g_bootTxt = nullptr;
+static const int BOOT_W = 280;
+static void boot_show(const char* what, int permille) {
+    if (!g_boot) return;
+    set_text_if_changed(g_bootTxt, what);
+    if (permille >= 0) lv_obj_set_width(g_bootBar, 1 + (BOOT_W - 1) * permille / 1000);
+    lv_refr_now(nullptr);
 }
+void boot_begin() {
+    if (g_boot) return;
+    fx_hold(true);
+    g.scr = lv_screen_active();                          // a felület ide épül, amíg az indítóképernyő látszik
+    g_boot = lv_obj_create(nullptr); lv_obj_remove_style_all(g_boot);
+    lv_obj_set_style_bg_opa(g_boot, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(g_boot, col(BG0), 0);
+    lv_obj_remove_flag(g_boot, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t* logo = make_plain(g_boot, 0, 0, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_t* a = make_label(logo, "ANY", F48, LOGO); lv_obj_set_pos(a, 0, 0);
+    lv_obj_t* t = make_label(logo, "TX", F48, TEXT); lv_obj_align_to(t, a, LV_ALIGN_OUT_RIGHT_MID, 4, 0);
+    lv_obj_align(logo, LV_ALIGN_CENTER, 0, -SY(56));
+    lv_obj_t* track = make_plain(g_boot, 0, 0, BOOT_W, 6);
+    lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(track, col(LINE), 0); lv_obj_align(track, LV_ALIGN_CENTER, 0, SY(16));
+    g_bootBar = make_plain(track, 0, 0, 1, 6); lv_obj_set_style_bg_opa(g_bootBar, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(g_bootBar, col(LOGO), 0);
+    g_bootTxt = make_label(g_boot, "Starting", F14, MUTED); lv_obj_align(g_bootTxt, LV_ALIGN_CENTER, 0, SY(52));
+    lv_screen_load(g_boot);
+    boot_show("Starting", 0);
+}
+void boot_build() {
+    for (int p = 0; p < PG_COUNT; p++) {
+        if (p == PG_WIRELESS && !g.wifi) continue;
+        boot_show("Building menus", 100 + 800 * p / PG_COUNT);
+        need((Page)p); init_step("page");
+    }
+    boot_show("Loading settings", 900);
+}
+void boot_end() {
+    if (!g_boot) return;
+    boot_show("Ready", 1000);
+    lv_screen_load(g.scr);
+    lv_obj_delete(g_boot); g_boot = g_bootBar = g_bootTxt = nullptr;
+    fx_hold(false);
+}
+bool boot_active() { return g_boot != nullptr; }
 void init(Model* m, LinkClient* link) {
     g.m = m; g.link = link;
-    g.scr = lv_screen_active();
+    if (!g_boot) g.scr = lv_screen_active();
     lv_obj_remove_style_all(g.scr);
     lv_obj_set_style_bg_opa(g.scr, LV_OPA_COVER, 0);
     if (g_flat) { lv_obj_set_style_bg_color(g.scr, col(BG0), 0); lv_obj_set_style_bg_grad_dir(g.scr, LV_GRAD_DIR_NONE, 0); }
@@ -1068,7 +1104,7 @@ void init(Model* m, LinkClient* link) {
     lv_obj_remove_flag(g.scr, LV_OBJ_FLAG_SCROLLABLE);
     g.content = make_plain(g.scr, 0, BAR_H, SW, CONTENT_H);
     // Csak a kezdőképernyő és a csatornalista épül fel most; a többi oldal itt csupán a modell és a link mutatóját kapja meg (a közös
-    // segédfüggvényeik, pl. a görbék nevei, enélkül nem működnének), az elemeik az első megnyitáskor készülnek el: need().
+    // segédfüggvényeik, pl. a görbék nevei, enélkül nem működnének), az elemeik a boot_build()-ben (vagy legkésőbb az első megnyitáskor) készülnek el: need().
     lv_obj_enable_style_refresh(false);                              // egyenként több ezer felesleges frissítés lenne
     home_build(g.content, m, link, open_homecfg); home_set_find_cb(open_find); init_step("home");
     build_channels(g.content); init_step("channels");
@@ -1119,7 +1155,6 @@ void update() {
     { static uint32_t outT = 0;                                   // Output: a kapcsolat állapota (SLOW) nem lépteti a rev-et
       if (g.inOutput && lv_tick_elaps(outT) > 250) { outT = lv_tick_get(); output_refresh(); }
       else if (g.tab == TAB_SYSTEM && g_built[PG_SETT] && lv_tick_elaps(outT) > 250) { outT = lv_tick_get(); refresh_usb_port(); } }
-    prebuild_idle();
     learn_update();
     home_tick(); homecfg_update(); pio_update();
     if (g.inWireless) wireless_update();

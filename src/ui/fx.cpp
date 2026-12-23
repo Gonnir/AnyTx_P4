@@ -215,8 +215,11 @@ void dec_start(lv_obj_t* lbl, const char* fin) {
 } // namespace
 
 void fx_set_grabber(FxGrabFn fn) { g_grab = fn; }
-void fx_enable(bool on) { g_on = on; if (!on) fx_finish(); }
-bool fx_enabled() { return g_on; }
+static bool g_want = true, g_hold = false;
+static void fx_apply() { g_on = g_want && !g_hold; if (!g_on) fx_finish(); }
+void fx_enable(bool on) { g_want = on; fx_apply(); }
+void fx_hold(bool hold) { g_hold = hold; fx_apply(); }
+bool fx_enabled() { return g_want; }
 bool fx_busy() { return S.active; }
 uint32_t fx_dbg_frames() { return g_frames; }
 int fx_dbg_scan() { return S.active ? S.scan : -1; }

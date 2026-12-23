@@ -760,7 +760,22 @@ Mitől lett több: az LVGL objektumai csak a PSRAM-ba mennek (`BOARD_LV_INTERNAL
 nem használt osztályai kimaradnak (`hw/s3/usb_unused.c`), a `LinkServer` a PSRAM-ban van, a webszerver verme 6 KB.
 Nincs kipróbálva: valódi USB-vezérlővel és látható képes widgettel. A Companion beállítás-beolvasása (`GET`) régen
 14 ms-ra megállította az S3 motorkörét; most körönként pár sort küld, így ugyanebben a próbában a leghosszabb RC-kerettáv 17 helyett 7,1 ms.
-Képfrissítés: 2 mp alatt 37 kép (kb. 18 kép/mp), egy képkocka küldése 19,3 ms; a memória-csökkentés előtt 42 kép (21 kép/mp) volt.
+### Kép és indulás (S3, 2026-12-23, a lapon mérve)
+
+| | előtte | most |
+|---|---|---|
+| Menü görgetése (System, Model) | 5,6 kép/mp | **15 kép/mp** |
+| Kezdőképernyő | 18 kép/mp | **27 kép/mp** |
+| Fül megnyitása (az összes menü kész) | 0,03-1,5 mp az első alkalommal | 2-40 ms + az első kép (60-140 ms) |
+| Indulás a kezdőképernyőig | menük nélkül 2-3 mp | kb. 6 mp, indítóképernyővel |
+| Motor | kb. 1100-1250 kör/mp | kb. 1650 kör/mp |
+
+Az "előtte" görgetés már az új küldéssel, 16 soros sávval mért érték. Mi hozta: a program a PSRAM-ból fut (`hw/s3/psram_code.cpp`), 48 soros belső rajzolósáv, a kép
+küldése külön taszkban DMA-val, két képkockával (`hw/s3/display.cpp`), közvetlen forgatás (`blit.h`), stílus-gyorsítótár.
+Wi-Fi bekapcsolásakor a sáv a PSRAM-ba költözik (`display_release_ram()`): ekkor a görgetés kb. 12 kép/mp a következő újraindításig.
+
+Szabad belső RAM mélypontja (1 perc, USB host + Wi-Fi hotspot + a lap saját magához csatlakozó Companion-kliens): **65 KB**, foglalási hiba nélkül, a leghosszabb
+RC-kerettáv 6,0 ms. Wi-Fi nélkül, USB hosttal 74 KB, PC-módban kb. 100 KB.
 
 ### CRSF-időzítés (vason mérve, 2026-12-22, modul nélkül)
 

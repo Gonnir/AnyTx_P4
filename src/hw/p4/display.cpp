@@ -106,6 +106,7 @@ bool display_grab(uint16_t* dst, int y1, int y2) {
 // ── háttérvilágítás ───────────────────────────────────────────────────────────────
 void backlight_set(uint8_t percent) { ledcWrite(PIN_LCD_BL, backlight_duty(percent)); }
 
+void display_release_ram() {}                         // a sávpufferek eleve a PSRAM-ban vannak
 void display_begin() {
     // DSI PHY táp
     esp_ldo_channel_handle_t ldo = nullptr;
