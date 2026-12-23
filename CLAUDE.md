@@ -73,7 +73,7 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   mindkét lapon; új oldalt a `need()` switch-ébe kell felvenni. Görgetés 5,6 -> 15 kép/mp, kezdőképernyő 18 -> 27. A legtöbbet az hozta, hogy az S3 programja a PSRAM-ból
   fut (`hw/s3/psram_code.cpp`, 2,3 MB, a `setup()` elején): a flash volt a szűk keresztmetszet. Kijelző: `push` taszk (core 0, prio 4), két PSRAM-képkocka; közvetlenül
   a PSRAM-ból az SPI nem küldhet (TX underflow). 48 soros belső sáv, Wi-Fi-nél PSRAM-ba (`display_release_ram()`), 12 kép/mp. Rajzolás közben az LVGL kis leírói
-  belső készletből jönnek (`lv_mem_esp.cpp`, mindkét lap). Belső mélypont Wi-Fi + USB host + Companion alatt 65 KB. Nyitott: a P4-vason az új változat nincs kipróbálva.
+  belső készletből jönnek (`lv_mem_esp.cpp`, mindkét lap). Belső mélypont Wi-Fi + USB host + Companion alatt 65 KB. A képet a felhasználó az S3-on jónak találta. Nyitott: a P4-vason az új változat nincs kipróbálva.
 
 ## Gyakorlati parancsok
 

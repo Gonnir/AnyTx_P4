@@ -766,7 +766,7 @@ Nincs kipróbálva: valódi USB-vezérlővel és látható képes widgettel. A C
 |---|---|---|
 | Menü görgetése (System, Model) | 5,6 kép/mp | **15 kép/mp** |
 | Kezdőképernyő | 18 kép/mp | **27 kép/mp** |
-| Fül megnyitása (az összes menü kész) | 0,03-1,5 mp az első alkalommal | 2-40 ms + az első kép (60-140 ms) |
+| Fül megnyitása (az összes menü kész) | 0,03-1,5 mp az első alkalommal | 2-28 ms + az első kép (49-79 ms) |
 | Indulás a kezdőképernyőig | menük nélkül 2-3 mp | kb. 6 mp, indítóképernyővel |
 | Motor | kb. 1100-1250 kör/mp | kb. 1650 kör/mp |
 
