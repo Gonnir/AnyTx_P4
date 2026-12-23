@@ -103,17 +103,20 @@ public:
     }
 
     bool active() const { return _active; }
+    uint8_t dumpLines() const { return _dlines; }      // a legutóbbi körben kiírt sorok (teszt)
     // A panel I/O élő értékei a LIVE folyamhoz (a motor tölti minden ciklusban)
     void setPanelLive(const int16_t* raw, const uint32_t* btn, const uint8_t* ads, const uint8_t* iox) { _praw = raw; _pbtn = btn; _pads = ads; _piox = iox; }
 
     // Call every loop() while the output mode is CRSF.
     void service() {
+        _dlines = 0;
         if (!_active) {
             if (_excl) { if (g_comp_hello) { g_comp_hello = false; start(); } return; }
             if (!_s->available()) return;                       // tunnel: az első bájt nyitja a munkamenetet
-            _active = true; _live = false; _n = 0; _overflow = false; _staging = 0; _last_rx = millis();
+            _active = true; _live = false; _n = 0; _overflow = false; _staging = 0; _dump = D_NONE; _last_rx = millis();
         }
-        while (_s->available()) {
+        if (_dump != D_NONE) { _last_rx = millis(); dumpService(); return; }
+        while (_dump == D_NONE && _s->available()) {
             int c = _s->read();
             _last_rx = millis();
             if (c == '\r') continue;
@@ -173,12 +176,12 @@ private:
     // ── session ─────────────────────────────────────────────────────────────
     void start() {
         if (_excl) _crsf->beginSession();
-        _active = true; _live = false; _n = 0; _overflow = false; _staging = 0;
+        _active = true; _live = false; _n = 0; _overflow = false; _staging = 0; _dump = D_NONE;
         _last_rx = millis();
         line("OK AnyTxCompanion %d", COMPANION_PROTO);
     }
     void stop() {
-        _live = false; _staging = 0;
+        _live = false; _staging = 0; _dump = D_NONE;
         _active = false;
         if (_excl) _crsf->endSession();
     }
@@ -191,13 +194,42 @@ private:
         va_end(ap);
         if (k < 0) return;
         if (k > (int)sizeof(b) - 2) k = sizeof(b) - 2;
-        b[k++] = '\n';
+        b[k++] = '\n'; _dlines++;
         _s->write((const uint8_t*)b, k);
         hal_wdt_feed();        // a long dump must not trip the 5 s watchdog
     }
     void changed()               { if (_changed) _changed(); }          // a panel újraolvas mindent
     bool ok()                    { line("OK");        return true; }
     bool err(const char* why)    { line("ERR %s", why); return false; }
+
+    // ── részletekben küldött válasz (GET, RGET, MGET) ───────────────────────
+    // A teljes lista kiírása az S3-on 14 ms-ra megállítaná a motor körét, vele az RC-kereteket. Ezért a dump*() egy elemet ír ki
+    // (a k-adikat; false: nincs több), és a service() körönként csak pár sort küld. A következő parancsot addig nem olvassuk be.
+    enum Dump : uint8_t { D_NONE, D_GLOBAL, D_RADIO, D_MODEL, D_LIB_RADIO, D_LIB_MODEL };
+    static const uint8_t DUMP_LINES = 3, DUMP_ITEMS = 24;    // ennyi sor után áll meg a kör (egy elem 1-6 rövid sor), illetve legfeljebb ennyi elemet néz át
+    Dump     _dump = D_NONE;
+    uint16_t _dpos = 0;
+    uint8_t  _dlines = 0;
+    void dumpStart(Dump d) { _dump = d; _dpos = 0; }
+    // Az n elemű szakaszban van-e a k-adik elem? Ha igen, i a szakaszon belüli sorszáma; ha nem, k a szakasz utánra lép.
+    static bool at(uint16_t n, uint16_t& k, uint8_t& i) { if (k < n) { i = (uint8_t)k; return true; } k = (uint16_t)(k - n); return false; }
+    void dumpService() {
+        for (uint8_t n = 0; n < DUMP_ITEMS && _dlines < DUMP_LINES; n++) {
+            bool more = false;
+            switch (_dump) {
+                case D_GLOBAL:    more = dumpGlobal(_dpos); break;
+                case D_RADIO:     more = dumpRadio(_cfg->cfg.rd, _dpos); break;
+                case D_MODEL:     more = dumpModel(_cfg->cfg.md, _dpos); break;
+                case D_LIB_RADIO: more = dumpRadio(_prd, _dpos); break;
+                case D_LIB_MODEL: more = dumpModel(_pmd, _dpos); break;
+                case D_NONE:      return;
+            }
+            if (more) { _dpos++; continue; }
+            if (_dump == D_GLOBAL) dumpStart(D_RADIO);
+            else if (_dump == D_RADIO) dumpStart(D_MODEL);
+            else { _dump = D_NONE; ok(); return; }
+        }
+    }
 
     // ── parsing helpers ─────────────────────────────────────────────────────
     static long cl(long x, long lo, long hi) { return x < lo ? lo : (x > hi ? hi : x); }
@@ -230,21 +262,31 @@ private:
     }
 
     // ── key/value schema: a rádió (input-profil) ────────────────────────────
-    void dumpRadio(const RadioData& r) {
-        line("pio=%d", r.panel_io_on ? 1 : 0);
-        { char b[100]; int k = snprintf(b, sizeof b, "tbtn=");          // trimgombok: T1..T8 fel, majd T1..T8 le (255 = nincs)
-          for (int i = 0; i < TRIM_MAX; i++) k += snprintf(b + k, sizeof b - k, i ? ",%u" : "%u", r.tbtn.up[i]);
-          for (int i = 0; i < TRIM_MAX; i++) k += snprintf(b + k, sizeof b - k, ",%u", r.tbtn.dn[i]);
-          line("%s", b); }
-        for (uint8_t i = 0; i < CTL_MAX; i++) {               // ctl.N=típus,index,trim,név (típus 0 = üres; trim 0 = nincs, 1..8 = T1..T8)
-            const WireControl& c = r.ctl[i]; char nm[CTL_NAME + 1];
-            if (c.type == LSO_NONE) continue;
-            line("ctl.%u=%u,%u,%u,%s", i, c.type, c.idx, c.trim, io_name(c.name, CTL_NAME, nm, sizeof nm));
+    bool dumpRadio(const RadioData& r, uint16_t k) {
+        uint8_t i = 0;
+        if (at(1, k, i)) {
+            line("pio=%d", r.panel_io_on ? 1 : 0);
+            return true;
         }
-        for (uint8_t i = 0; i < MAX_INPUT_AXES; i++) {
+        if (at(1, k, i)) {
+            { char b[100]; int k = snprintf(b, sizeof b, "tbtn=");          // trimgombok: T1..T8 fel, majd T1..T8 le (255 = nincs)
+              for (int i = 0; i < TRIM_MAX; i++) k += snprintf(b + k, sizeof b - k, i ? ",%u" : "%u", r.tbtn.up[i]);
+              for (int i = 0; i < TRIM_MAX; i++) k += snprintf(b + k, sizeof b - k, ",%u", r.tbtn.dn[i]);
+              line("%s", b); }
+            return true;
+        }
+        if (at(CTL_MAX, k, i)) {               // ctl.N=típus,index,trim,név (típus 0 = üres; trim 0 = nincs, 1..8 = T1..T8)
+            const WireControl& c = r.ctl[i]; char nm[CTL_NAME + 1];
+            if (c.type == LSO_NONE) return true;
+            line("ctl.%u=%u,%u,%u,%s", i, c.type, c.idx, c.trim, io_name(c.name, CTL_NAME, nm, sizeof nm));
+            return true;
+        }
+        if (at(MAX_INPUT_AXES, k, i)) {
             const AxisCal& a = r.cal[i];
             line("cal.%u=%d,%d,%d,%u", i, a.min, a.center, a.max, a.deadband);
+            return true;
         }
+        return false;
     }
     bool setRadio(RadioData& r, const char* key, const char* val) {
         long a[8];
@@ -276,61 +318,82 @@ private:
     }
 
     // ── key/value schema: a modell ──────────────────────────────────────────
-    void dumpModel(const ModelData& m) {
-        line("mid=%u", m.model_id);
-        line("tso=%u", m.trim_sound_off);
-        line("pout=%u", m.profile_out);
-        line("img=%s", m.image);                               // a modell képe (az SD images mappájában)
-        char nm[IO_NAME + 1];
-        for (uint8_t i = 0; i < NUM_INPUTS; i++) line("in.%u.name=%s", i, io_name(m.in_name[i].name, IO_NAME, nm, sizeof nm));
-        for (uint8_t i = 0; i < EXPO_MAX; i++) {             // bemenet-sor: bemenet, forrás, súly, eltolás, görbe (fajta, érték), kapcsoló, jelzők, trim
-            const WireExpo& e = m.expo[i];
-            if (e.src_type == LSO_NONE) continue;
-            line("ex.%u=%u,%u,%u,%d,%d,%u,%d,%u,%u,%u,%u", i, e.chn, e.src_type, e.src_idx, e.weight, e.offset, e.curve.type, e.curve.value, e.sw_type, e.sw_idx, e.flags, e.trim);
+    bool dumpModel(const ModelData& m, uint16_t k) {
+        uint8_t i = 0;
+        if (at(1, k, i)) {
+            line("mid=%u", m.model_id);
+            line("tso=%u", m.trim_sound_off);
+            line("pout=%u", m.profile_out);
+            line("img=%s", m.image);                               // a modell képe (az SD images mappájában)
+            return true;
         }
-        for (uint8_t i = 0; i < MIXL_MAX; i++) {             // keverősor: cél, forrás, súly, eltolás, görbe, kapcsoló, jelzők, mód, késleltetés fel / le, lassítás fel / le
+        char nm[IO_NAME + 1];
+        if (at(NUM_INPUTS, k, i)) {
+            line("in.%u.name=%s", i, io_name(m.in_name[i].name, IO_NAME, nm, sizeof nm));
+            return true;
+        }
+        if (at(EXPO_MAX, k, i)) {             // bemenet-sor: bemenet, forrás, súly, eltolás, görbe (fajta, érték), kapcsoló, jelzők, trim
+            const WireExpo& e = m.expo[i];
+            if (e.src_type == LSO_NONE) return true;
+            line("ex.%u=%u,%u,%u,%d,%d,%u,%d,%u,%u,%u,%u", i, e.chn, e.src_type, e.src_idx, e.weight, e.offset, e.curve.type, e.curve.value, e.sw_type, e.sw_idx, e.flags, e.trim);
+            return true;
+        }
+        if (at(MIXL_MAX, k, i)) {             // keverősor: cél, forrás, súly, eltolás, görbe, kapcsoló, jelzők, mód, késleltetés fel / le, lassítás fel / le
             const WireMixLine& x = m.mixl[i];
-            if (x.src_type == LSO_NONE) continue;
+            if (x.src_type == LSO_NONE) return true;
             line("mx.%u=%u,%u,%u,%d,%d,%u,%d,%u,%u,%u,%u,%u,%u,%u,%u", i, x.dest, x.src_type, x.src_idx, x.weight, x.offset, x.curve.type, x.curve.value,
                  x.sw_type, x.sw_idx, x.flags, x.mltpx, x.delay_up, x.delay_dn, x.slow_up, x.slow_dn);
+            return true;
         }
-        for (uint8_t i = 0; i < NUM_OUTPUTS; i++) {          // kimenet: jelzők, min, max, subtrim (tized %), görbe, failsafe mód, érték
+        if (at(NUM_OUTPUTS, k, i)) {          // kimenet: jelzők, min, max, subtrim (tized %), görbe, failsafe mód, érték
             const WireOutput& o = m.out[i];
             line("out.%u=%u,%d,%d,%d,%d,%u,%d", i, o.flags, o.min, o.max, o.subtrim, o.curve, o.fs_mode, o.fs_value);
             line("out.%u.name=%s", i, io_name(o.name, IO_NAME, nm, sizeof nm));
+            return true;
         }
-        for (uint8_t i = 0; i < CURVE_MAX; i++) {            // görbe: fajta, sima, pontszám, y-ok, (custom) a belső x-ek
+        if (at(CURVE_MAX, k, i)) {            // görbe: fajta, sima, pontszám, y-ok, (custom) a belső x-ek
             const WireCurve& c = m.curve[i];
             char b[160]; int k = snprintf(b, sizeof b, "cv.%u=%u,%u,%u", i, c.type, c.smooth, c.points);
             for (int p = 0; p < c.points; p++) k += snprintf(b + k, sizeof b - k, ",%d", c.y[p]);
             if (c.type == 1) for (int p = 0; p < c.points - 2; p++) k += snprintf(b + k, sizeof b - k, ",%d", c.x[p]);
             line("%s", b);
             char cn[CURVE_NAME + 1]; line("cv.%u.name=%s", i, io_name(c.name, CURVE_NAME, cn, sizeof cn));
+            return true;
         }
-        { const WireTrims& t = m.trims;
-          line("trim=%d,%d,%d,%d,%d,%d,%d,%d,%u", t.v[0], t.v[1], t.v[2], t.v[3], t.v[4], t.v[5], t.v[6], t.v[7], t.step); }
-        for (uint8_t i = 0; i < GVAR_MAX; i++) {             // globális változó: érték, min, max, tizedes, felugró
+        if (at(1, k, i)) {
+            { const WireTrims& t = m.trims;
+              line("trim=%d,%d,%d,%d,%d,%d,%d,%d,%u", t.v[0], t.v[1], t.v[2], t.v[3], t.v[4], t.v[5], t.v[6], t.v[7], t.step); }
+            return true;
+        }
+        if (at(GVAR_MAX, k, i)) {             // globális változó: érték, min, max, tizedes, felugró
             const WireGVar& g = m.gv[i]; char gn[CURVE_NAME + 1];
             line("gv.%u=%d,%d,%d,%u,%u", i, g.value, g.min, g.max, g.prec, g.popup);
             line("gv.%u.name=%s", i, io_name(g.name, CURVE_NAME, gn, sizeof gn));
+            return true;
         }
-        for (uint8_t i = 0; i < MAX_SPECIAL_FUNCS; i++) {
+        if (at(MAX_SPECIAL_FUNCS, k, i)) {
             const SpecialFunction& f = m.sf[i];
             line("sf.%u=%d,%d,%u,%d,%d,%d,%u,%d,%d,%u,%u,%u,%u", i, (int)f.type, (int)f.trig_type,
                  f.trig_index, f.trig_threshold, f.trig_rising, f.fire_active, f.override_ch,
                  f.override_pct, f.type == SFType::ADJUST_GV ? (int)(int16_t)f.sound_track : (int)f.sound_track, f.timer_idx, f.timer_set_s, f.vol_min, f.vol_max);
+            return true;
         }
-        for (uint8_t i = 0; i < TELEM_MAX_ALARMS; i++) {     // telemetria-riasztás: szenzor, fölé (1) / alá (0), küszöb (fix tizedes), hang (0 = csipogás)
+        if (at(TELEM_MAX_ALARMS, k, i)) {     // telemetria-riasztás: szenzor, fölé (1) / alá (0), küszöb (fix tizedes), hang (0 = csipogás)
             const WireTAlarm& t = m.talarm[i];
             line("ta.%u=%u,%u,%ld,%u", i, t.sensor, t.above, (long)t.value, t.track);
+            return true;
         }
-        for (uint8_t i = 0; i < LS_MAX; i++) {               // logikai kapcsoló: függvény, a, b, tagadás, ÉS, x, x2, késleltetés, időtartam
+        if (at(LS_MAX, k, i)) {               // logikai kapcsoló: függvény, a, b, tagadás, ÉS, x, x2, késleltetés, időtartam
             const WireLogic& l = m.ls[i];
             line("ls.%u=%u,%u,%u,%u,%u,%u,%u,%u,%ld,%d,%u,%u", i, l.func, l.a_type, l.a_idx, l.b_type, l.b_idx, l.neg,
                  l.and_type, l.and_idx, (long)l.x, (int)l.x2, l.delay, l.duration);
+            return true;
         }
-        for (uint8_t i = 0; i < MAX_TIMERS; i++)
+        if (at(MAX_TIMERS, k, i)) {
             line("tm.%u=%d,%d,%u,%d", i, m.timers[i].enabled, (int)m.timers[i].kind, m.timers[i].start_s, m.timer_minute_call[i]);
+            return true;
+        }
+        return false;
     }
 
     static bool idxKey(const char* key, const char* pre, long max, long& i, const char*& rest) {
@@ -462,36 +525,55 @@ private:
     }
 
     // ── key/value schema: global part ───────────────────────────────────────
-    void dumpGlobal() {
+    bool dumpGlobal(uint16_t k) {
+        uint8_t i = 0;
         const AppConfig& c = _cfg->cfg;
-        line("mode=%d", (int)c.mode);
-        line("out=%d", (int)c.out_mode);
-        line("inv=%d", c.crsf_invert);
-        line("hd=%d", c.crsf_half_duplex);
-        line("single=%d", c.crsf_single_pin);
-        line("autopol=%d", c.crsf_auto_pol);
-        line("hidport=%u", c.hid_port);
-        if (BOARD_USB_SHARED) line("usb=%u", c.usb_port);      // külön portú lapon nincs mit választani
-        line("raw=%d", c.force_raw_hid);
-        line("stall=%d", c.stall_recovery);
-        line("ppm=%u,%u,%u,%d", c.ppm.channels, c.ppm.frame_us, c.ppm.pulse_us, c.ppm.invert);
-        line("thr=%d,%u", c.thr_check, c.thr_ch);
-        line("loss=%d,%u", (int)c.loss_action, c.loss_grace_ms);
-        line("snd=%d,%u", c.sound.enabled, c.sound.volume);
-        { char b[120]; int k = 0;
-          for (uint8_t i = 0; i < SOUND_EVENT_COUNT; i++)
-              k += snprintf(b + k, sizeof(b) - k, i ? ",%u" : "%u", c.sound.event_track[i]);
-          line("snd.ev=%s", b); }
-        for (uint8_t i = 0; i < MAX_SOUND_TRIGGERS; i++) {
+        if (at(1, k, i)) {
+            line("mode=%d", (int)c.mode);
+            line("out=%d", (int)c.out_mode);
+            line("inv=%d", c.crsf_invert);
+            line("hd=%d", c.crsf_half_duplex);
+            return true;
+        }
+        if (at(1, k, i)) {
+            line("single=%d", c.crsf_single_pin);
+            line("autopol=%d", c.crsf_auto_pol);
+            line("hidport=%u", c.hid_port);
+            if (BOARD_USB_SHARED) line("usb=%u", c.usb_port);      // külön portú lapon nincs mit választani
+            line("raw=%d", c.force_raw_hid);
+            line("stall=%d", c.stall_recovery);
+            return true;
+        }
+        if (at(1, k, i)) {
+            line("ppm=%u,%u,%u,%d", c.ppm.channels, c.ppm.frame_us, c.ppm.pulse_us, c.ppm.invert);
+            line("thr=%d,%u", c.thr_check, c.thr_ch);
+            line("loss=%d,%u", (int)c.loss_action, c.loss_grace_ms);
+            line("snd=%d,%u", c.sound.enabled, c.sound.volume);
+            return true;
+        }
+        if (at(1, k, i)) {
+            { char b[120]; int k = 0;
+              for (uint8_t i = 0; i < SOUND_EVENT_COUNT; i++)
+                  k += snprintf(b + k, sizeof(b) - k, i ? ",%u" : "%u", c.sound.event_track[i]);
+              line("snd.ev=%s", b); }
+            return true;
+        }
+        if (at(MAX_SOUND_TRIGGERS, k, i)) {
             const SoundTrigger& t = c.sound.triggers[i];
             line("snd.tg.%u=%d,%u,%d,%d,%u", i, (int)t.type, t.index, t.threshold, t.rising, t.track);
+            return true;
         }
-        line("inact=%d,%u", c.inactivity.enabled, c.inactivity.minutes);
-        for (uint8_t i = 0; i < PANEL_SLOTS; i++) {            // pin.N=gpio|ADS-csatorna,funkció,invert,min,közép,max,holtsáv,fajta (0 digitális, 1 analóg is, 2 ADS1115, 3 RP2040-bővítő)
+        if (at(1, k, i)) {
+            line("inact=%d,%u", c.inactivity.enabled, c.inactivity.minutes);
+            return true;
+        }
+        if (at(PANEL_SLOTS, k, i)) {            // pin.N=gpio|ADS-csatorna,funkció,invert,min,közép,max,holtsáv,fajta (0 digitális, 1 analóg is, 2 ADS1115, 3 RP2040-bővítő)
             const PanelPinCfg& p = panelSlotCfg(c, i);
             line("pin.%u=%d,%d,%d,%d,%d,%d,%u,%d", i, panelSlotIsIox(i) ? IOX_ADC_GPIO0 + i - PANEL_IOX0 : panelSlotIsAds(i) ? i - PANEL_IO_PINS : PANEL_IO_GPIO[i], (int)p.func, p.invert, p.min, p.center, p.max,
                  p.deadband, panelSlotIsIox(i) ? 3 : panelSlotIsAds(i) ? 2 : (panelPinAnalog(i) ? 1 : 0));
+            return true;
         }
+        return false;
     }
 
     bool setGlobal(const char* key, const char* val) {
@@ -571,7 +653,7 @@ private:
         }
 
         if (!strcmp(cmd, "GET")) {
-            dumpGlobal(); dumpRadio(_cfg->cfg.rd); dumpModel(_cfg->cfg.md); ok(); return;
+            dumpStart(D_GLOBAL); return;
         }
         if (!strcmp(cmd, "SET")) {
             char* eq = strchr(arg, '=');
@@ -620,13 +702,13 @@ private:
             if (!parseHex(q, r)) { err("format"); return; }
             if (!_lib->loadRadio(r, _prd, _pname, &vid, &pid)) { err("not found"); return; }
             line("name=%s", _pname); line("dev=%04X,%04X", vid, pid);
-            dumpRadio(_prd); ok(); return;
+            dumpStart(D_LIB_RADIO); return;
         }
         if (!strcmp(cmd, "MGET")) {
             if (!parseHex(q, r) || !parseHex(q, m)) { err("format"); return; }
             if (!_lib->loadModel(r, m, _pmd, _pname)) { err("not found"); return; }
             line("name=%s", _pname);
-            dumpModel(_pmd); ok(); return;
+            dumpStart(D_LIB_MODEL); return;
         }
         if (!strcmp(cmd, "RBEGIN")) {
             if (!parseHex(q, r) || !parseHex(q, vid) || !parseHex(q, pid)) { err("format"); return; }

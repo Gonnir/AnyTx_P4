@@ -756,10 +756,11 @@ a beállításokat, és élő adatot kér.
 | **Végleges beállítás**, 1 perc terhelés | 64 / **57 KB** (ugyanez a végső csökkentés előtt: 51 KB) |
 | Végleges beállítás, PC-mód, Wi-Fi nélkül | 145 KB |
 
-Mitől lett több: az LVGL objektumai csak a PSRAM-ba mennek (`BOARD_LV_INTERNAL_RESERVE`), kisebb kijelzősávok (`hw/s3/display.cpp`), a TinyUSB
+Mitől lett több: az LVGL objektumai csak a PSRAM-ba mennek (`BOARD_LV_INTERNAL_RESERVE`), két 15 KB-os kijelzőpuffer 37,5 KB-osak helyett (`hw/s3/display.cpp`), a TinyUSB
 nem használt osztályai kimaradnak (`hw/s3/usb_unused.c`), a `LinkServer` a PSRAM-ban van, a webszerver verme 6 KB.
-Nincs kipróbálva: valódi USB-vezérlővel és látható képes widgettel. A Companion beállítás-beolvasása (`GET`) alatt az S3 motorköre kb. 14 ms-ra
-megáll, ilyenkor az RC-kerettáv 4 helyett legfeljebb 17 ms.
+Nincs kipróbálva: valódi USB-vezérlővel és látható képes widgettel. A Companion beállítás-beolvasása (`GET`) régen
+14 ms-ra megállította az S3 motorkörét; most körönként pár sort küld, így ugyanebben a próbában a leghosszabb RC-kerettáv 17 helyett 7,1 ms.
+Képfrissítés: 2 mp alatt 37 kép (kb. 18 kép/mp), egy képkocka küldése 19,3 ms; a memória-csökkentés előtt 42 kép (21 kép/mp) volt.
 
 ### CRSF-időzítés (vason mérve, 2026-12-22, modul nélkül)
 

@@ -214,6 +214,7 @@ static bool usesExpander(const ModelData& md) {
 const IoxLink& engine_iox() { return g_input.iox(); }
 
 static EngineTiming g_timing;                          // a legutóbbi lezárt ablak (a naplózó csak olvassa)
+uint8_t engine_companion_lines() { return g_companion_wifi.dumpLines(); }
 EngineTiming engine_timing() { return g_timing; }
 static void timeLoop(uint32_t start) {
     static uint32_t prev = 0, win = 0; static EngineTiming w;

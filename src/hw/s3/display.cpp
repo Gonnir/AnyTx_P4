@@ -22,18 +22,18 @@
 static Arduino_AXS15231B* g_panel = nullptr;
 static uint16_t*    g_frame = nullptr;         // natív 320x480 RGB565, PSRAM
 static uint16_t*    g_tmp   = nullptr;         // az elforgatás munkapuffere, belső RAM
-static const int    BAND_H  = 12;              // az LVGL sávpuffer magassága (480x12 pixel, 11 KB)
+static const int    BAND_H  = 16;              // az LVGL sávpuffer magassága (480x16 pixel, 15 KB; a g_tmp ugyanekkora)
+static uint16_t*    g_band  = nullptr;         // az LVGL sávpuffere, belső RAM
 
 // teljesítménymérő: 2 másodpercenként egy sor a naplóban
 static uint32_t perfT0 = 0, perfFrames = 0, perfFlushUs = 0, perfPixels = 0, perfCopyUs = 0;
 
 // ── A teljes képkocka kiküldése ──
 // A könyvtár 2 KB-os darabokat másol és mindegyiket kivárja. Itt két nagyobb darab váltja egymást: amíg az egyiket a DMA küldi,
-// a másikba már másolódik a PSRAM-ból a következő, a várakozás alatt pedig a többi taszk fut. A két darab helye a g_tmp
+// a másikba már másolódik a PSRAM-ból a következő, a várakozás alatt pedig a többi taszk fut. A két darab helye a g_tmp és az LVGL sávpuffere
 // (a képkocka küldésekor szabad), így nem kell hozzá külön belső RAM.
 static spi_device_handle_t g_qspi = nullptr;
-static const int PUSH_ROWS = 15;               // 320 * 15 * 2 = 9600 bájt; a busz határa (max_transfer_sz) 16392
-static const int TMP_PX = 2 * PUSH_ROWS * BLIT_NATIVE_W;   // a g_tmp mérete: a két darab (19 KB), egy LVGL-sáv is belefér
+static const int PUSH_ROWS = 24;               // 320 * 24 * 2 = 15360 bájt, épp egy LVGL-sáv; a busz határa (max_transfer_sz) 16392
 static bool push_begin() {
     spi_device_interface_config_t c = {};
     c.command_bits = 8; c.address_bits = 24; c.mode = 0; c.clock_speed_hz = LCD_QSPI_HZ; c.spics_io_num = -1;
@@ -55,14 +55,14 @@ static void push_frame() {
     static spi_transaction_ext_t tr[2];
     const int PX = BLIT_NATIVE_W * PUSH_ROWS, N = BLIT_NATIVE_H / PUSH_ROWS;
     static_assert(BLIT_NATIVE_H % PUSH_ROWS == 0, "a kepkocka nem egesz szamu darab");
-    static_assert(TMP_PX >= 2 * PX && TMP_PX >= SCREEN_W * BAND_H, "a g_tmp keves");
+    static_assert(PX <= SCREEN_W * BAND_H, "a darab nem fer egy savpufferbe");
     spi_device_acquire_bus(g_qspi, portMAX_DELAY);
     gpio_set_level((gpio_num_t)PIN_LCD_CS, 0);
     spi_transaction_t* done;
     for (int i = 0; i < N; i++) {
         if (i >= 2) spi_device_get_trans_result(g_qspi, &done, portMAX_DELAY);     // a két darabbal korábbi puffer felszabadult
         uint32_t t = micros();
-        const uint32_t* src = (const uint32_t*)(g_frame + (size_t)i * PX); uint32_t* dst = (uint32_t*)(g_tmp + (i & 1) * PX);
+        const uint32_t* src = (const uint32_t*)(g_frame + (size_t)i * PX); uint32_t* dst = (uint32_t*)((i & 1) ? g_band : g_tmp);
         swap_copy(dst, src, PX / 2);
         perfCopyUs += micros() - t;
         spi_transaction_ext_t& x = tr[i & 1]; x = {};
@@ -134,9 +134,9 @@ void display_begin() {
     if (!g_panel->begin(LCD_QSPI_HZ)) Log.println("display: panel begin failed");
     g_frame = (uint16_t*)heap_caps_calloc((size_t)BLIT_NATIVE_W * BLIT_NATIVE_H, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     const size_t band = (size_t)SCREEN_W * BAND_H * 2;
-    void* buf = heap_caps_malloc(band, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    g_tmp = (uint16_t*)heap_caps_aligned_alloc(16, TMP_PX * 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-    if (!g_frame || !buf || !g_tmp) { Log.println("display: out of memory for the frame / band buffers"); abort(); }
+    g_band = (uint16_t*)heap_caps_aligned_alloc(16, band, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    g_tmp  = (uint16_t*)heap_caps_aligned_alloc(16, band, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    if (!g_frame || !g_band || !g_tmp) { Log.println("display: out of memory for the frame / band buffers"); abort(); }
     if (!push_begin()) Log.println("display: fast QSPI path unavailable");
     push_frame();
     ledcAttach(PIN_LCD_BL, 5000, 8);
@@ -144,7 +144,7 @@ void display_begin() {
 
     lv_display_t* d = lv_display_create(SCREEN_W, SCREEN_H);
     lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(d, buf, nullptr, band, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_buffers(d, g_band, nullptr, band, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(d, flush_cb);
 
     g_tp = i2c_dev(TOUCH_I2C_ADDR);

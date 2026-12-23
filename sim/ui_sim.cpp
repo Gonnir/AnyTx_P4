@@ -52,6 +52,7 @@
 #include "../src/engine/crsf.h"
 extern CRSFEngine g_crsf;
 #include "../src/engine/link.h"
+#include "../src/engine/engine_main.h"
 extern LinkServer& g_link;
 using ui::SCR_W; using ui::SCR_H;
 
@@ -632,6 +633,15 @@ int main(int argc, char** argv) {
         cl->setTunnelSink(&sink);
         auto say = [&](const char* t) { cl->tunnelSend((const uint8_t*)t, strlen(t)); for (int i = 0; i < 200 && sink.got.find("\nOK") == std::string::npos && sink.got.find("ERR") == std::string::npos; i++) step(5); };
         say("HELLO\n"); step(200); sink.got.clear();
+        {   // a válasz részletekben jön: egy motorkör legfeljebb pár sort ír, és a sorban álló parancs megvárja a végét
+            struct Burst : TunnelSink { std::string got; void onTunnel(const uint8_t* d, uint8_t n) override { got.append((const char*)d, n); } } b;
+            cl->setTunnelSink(&b); const char* two = "GET\nPING\n"; cl->tunnelSend((const uint8_t*)two, strlen(two));
+            int most = 0, rounds = 0;
+            for (int i = 0; i < 1000 && b.got.find("\nOK\nOK\n") == std::string::npos; i++) { step(1); int n = engine_companion_lines(); if (n) rounds++; if (n > most) most = n; }
+            printf("    GET: %u bytes in %d engine rounds, at most %d lines each\n", (unsigned)b.got.size(), rounds, most);
+            CHECK(b.got.size() > 3000 && b.got.compare(b.got.size() - 7, 7, "\nOK\nOK\n") == 0); CHECK(rounds > 10 && most >= 1 && most <= 8);
+            cl->setTunnelSink(&sink);
+        }
         say("GET\n"); step(300);
         char pin3[48]; snprintf(pin3, sizeof pin3, "pin.3=%d,2,0,300,2050,3800,0,1", pgpio(3));
         printf("    GET has pin.3: %s\n", sink.got.find(pin3) != std::string::npos ? "yes" : "no");
