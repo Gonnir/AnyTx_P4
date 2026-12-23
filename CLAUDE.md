@@ -78,6 +78,9 @@ If a decision changes, update it in this file too, so that the next session star
 - **Phase 4, user manual (2026-12-23):** `docs/MANUAL.md` (English, both boards) is the source; `docs/AnyTx_User_Manual.pdf` and the pictures in
   `docs/manual/` come from `tools/gen_manual.py`. It replaces the PDF of the old two-chip version. When a menu or a pin changes, update it too.
   The S3 packages are in `bin/` as well. Open from phase 4: the hardware checklist (chapter 1.3 of the manual lists what has not been tried).
+- **Web editor reviewed (2026-12-23, tests only, not on hardware):** the serial port is really closed on Disconnect, after a timeout HELLO resynchronises the
+  answers (`link.resync()`), unsaved changes are asked about and survive a dropped connection, one operation at a time (`withBusy`). The threshold of a channel
+  trigger is in %, not raw (`thrField`; `companion.h` converts the old raw values). Panel pins missing on the board are not offered (`opList`). Test: `test/web/link_test.js`.
 
 ## Practical commands
 

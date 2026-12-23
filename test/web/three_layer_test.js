@@ -77,7 +77,7 @@ const btn = (root, t) => [...root.querySelectorAll('button')].find(b => b.textCo
   let o2 = cardOf('CH2');
   change(field(o2, 'Name'), 'Elev,='); check(T.S.cur['out.1.name'] === 'Elev', 'output name cleaned');
   change(field(cardOf('CH2'), 'Reverse'), true); change(field(cardOf('CH2'), 'Lower limit %'), -120); change(field(cardOf('CH2'), 'Subtrim (0.1 %)'), 55);
-  change(field(cardOf('CH2'), 'Curve'), -3); change(field(cardOf('CH2'), 'When the link drops'), 1); change(field(cardOf('CH2'), 'Failsafe value %'), -80);
+  change(field(cardOf('CH2'), 'Curve'), -3); change(field(cardOf('CH2'), 'If the input is lost'), 1); change(field(cardOf('CH2'), 'Failsafe value %'), -80);
   check(T.S.cur['out.1'] === '1,-100,100,55,-3,1,-80', 'output: reverse, limit clamped, subtrim, !CV3, failsafe: ' + T.S.cur['out.1']);
   // ── Curves ──
   T.setTab('curves');

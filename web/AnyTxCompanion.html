@@ -72,7 +72,8 @@ details.card>summary .note{color:var(--mute);font-weight:500;font-size:13px}
 .f.row{flex-direction:row-reverse;justify-content:flex-end}
 .f.row>span{color:var(--ink);font-size:14px;flex:1}
 .f select,.f input[type=text]{width:190px}
-.f>div:not(.stepper){width:190px}
+.f>div:not(.stepper),.f>input[type=range]{width:190px}
+.stack{display:grid;gap:8px}
 input[type=text],input[type=password],select{background:var(--well);border:1px solid var(--line);border-radius:10px;padding:7px 10px;min-width:0;font-weight:500}
 select{appearance:none;padding-right:30px;cursor:pointer;
   background-image:linear-gradient(45deg,transparent 50%,var(--accent) 50%),linear-gradient(135deg,var(--accent) 50%,transparent 50%);
@@ -151,7 +152,7 @@ svg.curve{width:100%;height:auto;aspect-ratio:200/120;background:var(--well);bor
   header{position:static}
   .grid{grid-template-columns:1fr}
   .stepper{width:140px}
-  .f select,.f input[type=text],.f>div:not(.stepper){width:150px}
+  .f select,.f input[type=text],.f>div:not(.stepper),.f>input[type=range]{width:150px}
   .bar{grid-template-columns:40px 1fr 96px}
 }
 /* input and mix lines */
@@ -237,10 +238,6 @@ const pbtnName = i => i >= NPIN ? `Exp GP${2 + i - NPIN}` : slotName(i);
 const VIRTS = [...Array(NVIRT).keys()].map(i => 'Virt ' + (i + 1));
 const VAXES = [...Array(NVAX).keys()].map(i => 'VAxis ' + (i + 1));
 const PIN_FUNCS = ['Off', 'Button', 'Pot / axis'];
-const pinFunc = i => has(`pin.${i}`) ? L(`pin.${i}`)[1] : -1;
-const PINS = (n = NPIN) => [...Array(n).keys()].map(i => slotName(i) + (pinFunc(i) === 2 ? ' (pot)' : pinFunc(i) === 1 ? ' (button)' : pinFunc(i) === 0 ? ' (off)' : ''));
-const POTS = () => PINS(NSLOT);
-const PBTNS = () => [...PINS(), ...[...Array(NPBTN - NPIN).keys()].map(i => pbtnName(NPIN + i))];
 const FS_MODES = ['Hold', 'Value'];
 // the telemetry sensors (in the order of TELEM_SENSORS in shared/telem.h): name, unit, decimals, is it a number, threshold range
 const TELEM = [
@@ -285,6 +282,7 @@ const S = {
   tab: 'library', live: null, restartNeeded: false,
 };
 const connected = () => link.ready;
+const CRSF_PINS = 'P4 board: TX IO32, RX IO33; S3 board: TX IO17, RX IO18 (connector P3 or P4)';
 
 /* ─── serial link ──────────────────────────────────────────────────────── */
 const logEl = $('#log');
@@ -295,40 +293,45 @@ function log(cls, text) {
 }
 const link = {
   port: null, writer: null, ws: null, via: 'serial', auth: null, buf: '', pending: null, queue: Promise.resolve(), ready: false, hello: null, ka: null, busy: 0,
+  reader: null, loop: null, stale: false,
 
   async open() {
     if (!('serial' in navigator)) throw new Error('This browser has no Web Serial. Use Chrome or Edge on a computer.');
     this.via = 'serial';
-    this.port = await navigator.serial.requestPort();
-    await this.port.open({ baudRate: 420000, bufferSize: 16384 });
-    this.writer = this.port.writable.getWriter();
-    this.buf = ''; this.pending = null; this.queue = Promise.resolve();
-    this.readLoop();
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 420000, bufferSize: 16384 });
+    this.port = port; this.writer = port.writable.getWriter(); this.reader = port.readable.getReader();
+    this.reset();
+    this.loop = this.readLoop(port, this.reader);
     await this.handshake();
-    this.ready = true;
-    this.ka = setInterval(() => { if (this.ready && !this.busy) this.cmd('PING', 3000, true); }, 3000);
+    this.start();
+  },
+  reset() { this.buf = ''; this.pending = null; this.queue = Promise.resolve(); this.stale = false; },
+  // keep-alive (the board ends the session after 12 s of silence); on the live pages it also asks for the stream again, in case the session was restarted
+  start() {
+    this.ready = true; clearInterval(this.ka);
+    this.ka = setInterval(() => { if (this.ready && !this.busy) this.cmd(S.tab === 'live' || S.tab === 'pio' ? 'LIVE 1' : 'PING', 3000, true); }, 3000);
   },
   // Wi-Fi: WebSocket to the panel (ws://<address>/ws). The first message is AUTH <key>; the panel forwards the Companion commands
   // over the wire to AnyTx, and returns the answers in lines just like the serial port.
   async openWs(host, key) {
-    this.via = 'ws'; this.buf = ''; this.pending = null; this.queue = Promise.resolve();
+    if (location.protocol === 'https:') throw new Error('This page is loaded over https, which browsers do not allow to reach the panel: open it from the panel itself (http://' + host + ').');
+    this.via = 'ws'; this.reset();
     const ws = new WebSocket('ws://' + host + '/ws'); this.ws = ws;
     await new Promise((res, rej) => {
-      const t = setTimeout(() => rej(new Error('No answer from ' + host + '. Is the panel on the same Wi-Fi, and Wi-Fi switched on in its Settings > Wireless?' +
-        (location.protocol === 'https:' ? ' This page is loaded over https, which browsers do not allow to reach the panel: open it from the panel itself (http://' + host + ').' : ''))), 7000);
+      const t = setTimeout(() => { try { ws.close(); } catch {} rej(new Error('No answer from ' + host + '. Is this device on the same Wi-Fi as the panel, and is Wi-Fi switched on under System › Wireless?')); }, 7000);
       ws.onopen = () => { clearTimeout(t); res(); };
       ws.onerror = () => { clearTimeout(t); rej(new Error('Could not open ' + host + '. Check the address and that you are on the panel\'s Wi-Fi.')); };
     });
-    ws.onmessage = ev => this.feed(typeof ev.data === 'string' ? ev.data : '');
-    ws.onclose = () => { if (this.ws === ws) { this.ws = null; this.dropped(); } };
+    ws.onmessage = ev => { if (this.ws === ws) this.feed(typeof ev.data === 'string' ? ev.data : ''); };
+    ws.onclose = () => { if (this.ws === ws) { if (this.auth) this.auth({ ok: false, msg: 'connection closed' }); this.ws = null; this.dropped(); } };
     const authed = new Promise(res => { this.auth = res; });
     ws.send('AUTH ' + key + '\n');
     const r = await Promise.race([authed, sleep(4000).then(() => ({ ok: false, msg: 'no answer to the key' }))]);
     this.auth = null;
-    if (!r.ok) { try { ws.close(); } catch {} this.ws = null; throw new Error('The panel refused the key (' + r.msg + '). It is shown in Settings > Wireless on the panel.'); }
+    if (!r.ok) { try { ws.close(); } catch {} this.ws = null; throw new Error(r.msg === 'locked' ? 'Too many wrong keys: the panel is locked for a minute, try again after that.' : 'The panel refused the key (' + r.msg + '). It is shown under System › Wireless on the panel.'); }
     await this.handshake();
-    this.ready = true;
-    this.ka = setInterval(() => { if (this.ready && !this.busy) this.cmd('PING', 3000, true); }, 3000);
+    this.start();
   },
   feed(text) {
     this.buf += text;
@@ -338,8 +341,8 @@ const link = {
       if (l) this.onLine(l);
     }
   },
-  async readLoop() {
-    const reader = this.port.readable.getReader(), dec = new TextDecoder();
+  async readLoop(port, reader) {
+    const dec = new TextDecoder();
     try {
       for (;;) {
         const { value, done } = await reader.read();
@@ -348,6 +351,10 @@ const link = {
       }
     } catch (e) { log('er', 'read: ' + e.message); }
     try { reader.releaseLock(); } catch {}
+    if (this.port !== port) return;            // close() does the rest
+    this.port = null;                          // the adapter is gone: let go of the port, so that it can be opened again
+    try { this.writer.releaseLock(); } catch {} this.writer = null;
+    try { await port.close(); } catch {}
     this.dropped();
   },
   onLine(l) {
@@ -370,6 +377,7 @@ const link = {
   },
   send(text) {
     if (this.via === 'ws') { if (!this.ws || this.ws.readyState !== 1) return Promise.reject(new Error('Wi-Fi connection closed')); this.ws.send(text); return Promise.resolve(); }
+    if (!this.writer) return Promise.reject(new Error('serial connection closed'));
     return this.writer.write(new TextEncoder().encode(text));
   },
   async handshake() {
@@ -381,35 +389,61 @@ const link = {
     }
     this.hello = null;
     if (this.via === 'ws') throw new Error('The panel answered, but the AnyTx board did not. Check that the panel shows a live link to the AnyTx (the cable between them).');
-    throw new Error('No answer from the board. Check wiring (adapter RX to IO32 = CRSF TX, adapter TX to IO33 = CRSF RX, GND), 3.3 V, 420000 baud, and that the ELRS module is unplugged. The board must be in CRSF output mode.');
+    throw new Error('No answer from the board. Check wiring (adapter RX to the board\'s CRSF TX, adapter TX to its CRSF RX, GND; ' + CRSF_PINS + '), 3.3 V, 420000 baud, and that the ELRS module is unplugged. The board must be in CRSF output mode.');
+  },
+  // After a timeout the late answer could be taken for the answer of the next command. So before that HELLO is sent, and everything
+  // before its answer is dropped. This also starts the session again if the board has ended or restarted it.
+  async resync() {
+    for (let i = 0; i < 12; i++) {
+      const got = new Promise(r => { this.hello = r; });
+      await this.send('\nHELLO\n');
+      if (await Promise.race([got, sleep(450).then(() => null)])) { this.stale = false; return true; }
+    }
+    this.hello = null; return false;
   },
   cmd(text, timeout = 8000, quiet = false) {
     // One command = one line. A line break in a value (e.g. from a modified backup file) would smuggle in a second, arbitrary
     // command (e.g. "70\nPDEL ..."), so such a thing is not even sent.
     if (/[\r\n\0]/.test(text)) { log('er', 'refused: line break in a value'); return Promise.resolve({ ok: false, msg: 'invalid characters in a value', lines: [] }); }
     this.busy++;
-    const run = () => new Promise(res => {
-      const p = { lines: [] };
-      p.done = r => { clearTimeout(p.t); if (this.pending === p) this.pending = null; res(r); };
-      p.t = setTimeout(() => { log('er', 'timeout: ' + text); p.done({ ok: false, msg: 'timeout', lines: p.lines }); }, timeout);
-      this.pending = p;
-      if (!quiet) log('tx', text);
-      this.send(text + '\n').catch(e => p.done({ ok: false, msg: e.message, lines: [] }));
-    });
+    const run = async () => {
+      if (this.stale) {
+        const back = await this.resync().catch(() => false);
+        if (!back) { if (this.ready) { toast('The board does not answer any more'); await this.close(false); } return { ok: false, msg: 'the board does not answer', lines: [] }; }
+      }
+      return this.exchange(text, timeout, quiet);
+    };
     const r = this.queue.then(run, run);
     this.queue = r.catch(() => {}).then(() => { this.busy--; });
     return r;
   },
+  exchange(text, timeout, quiet) {
+    return new Promise(res => {
+      const p = { lines: [] };
+      p.done = r => { clearTimeout(p.t); if (this.pending === p) this.pending = null; res(r); };
+      p.t = setTimeout(() => { this.stale = true; log('er', 'timeout: ' + text); p.done({ ok: false, msg: 'timeout', lines: p.lines }); }, timeout);
+      this.pending = p;
+      if (!quiet) log('tx', text);
+      this.send(text + '\n').catch(e => p.done({ ok: false, msg: e.message, lines: [] }));
+    });
+  },
   async close(sayBye = true) {
     clearInterval(this.ka);
-    if (this.ready && sayBye) { try { await this.cmd('BYE', 1500); } catch {} }
+    if (this.ready && sayBye && !this.stale) { try { await this.cmd('BYE', 1500); } catch {} }
     this.ready = false;
     if (this.via === 'ws') { const w = this.ws; this.ws = null; try { w && w.close(); } catch {} this.dropped(); return; }
-    try { this.writer && this.writer.releaseLock(); } catch {}
-    try { await this.port.close(); } catch {}
-    this.port = null; this.dropped();
+    // the port can only be closed (and opened again) when neither the reader nor the writer holds it
+    const port = this.port, reader = this.reader, writer = this.writer; this.port = this.reader = this.writer = null;
+    if (reader) { try { await reader.cancel(); } catch {} try { await this.loop; } catch {} }
+    try { writer && writer.releaseLock(); } catch {}
+    try { port && await port.close(); } catch {}
+    this.dropped();
   },
-  dropped() { this.ready = false; clearInterval(this.ka); S.live = null; S.livePanel = null; renderAll(); },
+  dropped() {
+    this.ready = false; clearInterval(this.ka);
+    if (this.pending) this.pending.done({ ok: false, msg: 'connection lost', lines: [] });
+    S.live = null; S.livePanel = null; renderAll();
+  },
 };
 
 /* ─── key/value helpers ────────────────────────────────────────────────── */
@@ -427,6 +461,9 @@ const has = k => k in S.cur;
 const hex4 = n => n.toString(16).toUpperCase().padStart(4, '0');
 const changedKeys = () => Object.keys(S.cur).filter(k => S.cur[k] !== S.base[k]);
 // deleting a key: what exists on the device gets an empty value (that is sent), what does not simply disappears
+const unsaved = () => S.ctx.kind === 'live' || S.ctx.kind === 'stored' ? changedKeys().length : 0;
+const mayDiscard = () => { const n = unsaved(); return !n || confirm(`${n} unsaved change${n > 1 ? 's' : ''} in the editor will be lost. Continue?`); };
+const baseGlobals = () => Object.fromEntries(Object.entries(S.base).filter(([k]) => GLOBAL_KEYS.test(k)));
 function clearKey(k, zero) { if (k in S.base) S.cur[k] = zero; else delete S.cur[k]; }
 const lineEmpty = v => v == null || +String(v).split(',')[1] === 0;     // ex / mx: the source kind is the 2nd field
 function markDirty() {
@@ -507,28 +544,30 @@ async function putHome(id, hx) {
 }
 // editing a saved model: the global part from the live one, the radio and the model from the card
 async function editStored(rd, md) {
+  if (!mayDiscard()) return;
   await withBusy('', async () => {
     const R = await fetchRadio(rd.id), M = await fetchModel(rd.id, md.id);
-    const g = Object.fromEntries(Object.entries(S.cur).filter(([k]) => GLOBAL_KEYS.test(k)));
+    const g = baseGlobals();                   // what the board has: a change not written yet must not look written
     S.cur = { ...g, ...R.d, ...M.d }; S.base = { ...S.cur };
     S.ctx = { kind: 'stored', r: rd.id, m: md.id, rname: R.name || rd.name, mname: M.name || md.name, vid: R.vid, pid: R.pid };
     S.tab = 'inputs';
   });
 }
-async function editLive() { await withBusy('Reading…', async () => { await readLive(); S.tab = 'inputs'; }); }
+async function editLive() { if (!mayDiscard()) return; await withBusy('Reading…', async () => { await readLive(); S.tab = 'inputs'; }); }
 
 async function writeChanges() {
   const keys = changedKeys();
   if (!keys.length) return;
   await withBusy('Writing…', async () => {
+    const now = { ...S.cur };                  // what is being written; anything edited meanwhile stays an unsaved change
     const gk = keys.filter(k => GLOBAL_KEYS.test(k)), rk = keys.filter(isRadioKey), mk = keys.filter(isModelKey);
-    for (const k of gk) { const r = await link.cmd(`SET ${k}=${S.cur[k]}`, 4000, true); if (!r.ok) throw new Error(`${k}: ${r.msg}`); }
+    for (const k of gk) { const r = await link.cmd(`SET ${k}=${now[k]}`, 4000, true); if (!r.ok) throw new Error(`${k}: ${r.msg}`); }
     if (S.ctx.kind === 'live') {
-      for (const k of [...rk, ...mk]) { const r = await link.cmd(`SET ${k}=${S.cur[k]}`, 4000, true); if (!r.ok) throw new Error(`${k}: ${r.msg}`); }
+      for (const k of [...rk, ...mk]) { const r = await link.cmd(`SET ${k}=${now[k]}`, 4000, true); if (!r.ok) throw new Error(`${k}: ${r.msg}`); }
     } else if (S.ctx.kind === 'stored') {
       const c = S.ctx;
-      if (rk.length) await sendRadio(c.r, c.vid, c.pid, c.rname, S.cur);
-      if (mk.length) await sendModel(c.r, c.m, c.mname, S.cur);
+      if (rk.length) await sendRadio(c.r, c.vid, c.pid, c.rname, now);
+      if (mk.length) await sendModel(c.r, c.m, c.mname, now);
     }
     if (gk.length || S.ctx.kind === 'live') { const r = await link.cmd('APPLY', 10000); if (!r.ok) throw new Error(r.msg); }
     if (S.ctx.kind === 'live' && (rk.length || mk.length) && $('#chkActive') && $('#chkActive').checked && S.lib.active && S.lib.active.r) {
@@ -536,16 +575,20 @@ async function writeChanges() {
     }
     if (gk.some(k => RESTART_KEYS.has(k))) S.restartNeeded = true;
     await refreshLib();
-    for (const k of Object.keys(S.cur)) if (S.cur[k] === EX_ZERO && /^ex\./.test(k) || S.cur[k] === MX_ZERO && /^mx\./.test(k)) delete S.cur[k];
-    S.base = { ...S.cur };
+    for (const k of Object.keys(now)) if (now[k] === EX_ZERO && /^ex\./.test(k) || now[k] === MX_ZERO && /^mx\./.test(k)) { if (S.cur[k] === now[k]) delete S.cur[k]; delete now[k]; }
+    S.base = now;
     toast('Written to the device');
   });
 }
 
+// one operation at a time: the upload commands of two would mix on the board
+let busyOp = false;
 async function withBusy(msg, fn) {
+  if (busyOp) { toast('Still working on the previous step…'); return; }
+  busyOp = true;
   document.body.style.cursor = 'progress';
   try { await fn(); } catch (e) { toast('Error: ' + e.message); log('er', e.message); }
-  finally { document.body.style.cursor = ''; renderAll(); }
+  finally { busyOp = false; document.body.style.cursor = ''; renderAll(); }
 }
 
 /* ─── dialogs ──────────────────────────────────────────────────────────── */
@@ -564,12 +607,14 @@ function askName(title, initial, okLabel, fn, extra) {
 
 /* ─── library actions ──────────────────────────────────────────────────── */
 async function loadRadioOnDevice(rd) {
+  if (!mayDiscard()) return;
   await withBusy('', async () => {
     const r = await link.cmd(`RLOAD ${hex4(rd.id)}`, 15000); if (!r.ok) throw new Error(r.msg);
     await readLive(); await refreshLib(); toast(`Input device "${rd.name}" is now running on the device`);
   });
 }
 async function loadModelOnDevice(rd, md) {
+  if (!mayDiscard()) return;
   await withBusy('', async () => {
     const r = await link.cmd(`MLOAD ${hex4(rd.id)} ${hex4(md.id)}`, 15000); if (!r.ok) throw new Error(r.msg);
     await readLive(); await refreshLib(); toast(`"${rd.name} › ${md.name}" is now running on the device`);
@@ -698,7 +743,8 @@ function pickFile() {
   f.click();
 }
 function openInEditor(rad, mod) {
-  const g = Object.fromEntries(Object.entries(S.cur).filter(([k]) => GLOBAL_KEYS.test(k)));
+  if (!mayDiscard()) return;
+  const g = baseGlobals();
   S.cur = { ...g, ...rad.data, ...mod.data }; S.base = { ...S.cur };
   S.ctx = { kind: 'file', name: `${rad.name} › ${mod.name}` }; S.tab = 'inputs'; dlg.close(); renderAll();
 }
@@ -706,9 +752,9 @@ function restoreDialog(j, fname) {
   const rows = (j.radios || []).map(rad => {
     const cb = h('input', { type: 'checkbox', checked: true });
     return { rad, cb, row: h('tr', null, h('td', null, cb), h('td', null, h('b', null, rad.name),
-        h('div', { class: 'note' }, rad.models.map(m => m.name).join(', ') || 'no models')),
+        h('div', { class: 'note' }, (rad.models || []).map(m => m.name).join(', ') || 'no models')),
       h('td', { class: 'mono' }, rad.vid === MANUAL_VID ? 'not bound' : hex4(rad.vid) + ':' + hex4(rad.pid)),
-      h('td', { class: 'act' }, rad.models.length ? h('button', { class: 'btn sm', onclick: () => openInEditor(rad, rad.models[0]) }, 'Open in editor') : null)) };
+      h('td', { class: 'act' }, (rad.models || []).length ? h('button', { class: 'btn sm', onclick: () => openInEditor(rad, rad.models[0]) }, 'Open in editor') : null)) };
   });
   const gcb = h('input', { type: 'checkbox', checked: !!j.global, disabled: !j.global });
   const ow = h('input', { type: 'checkbox', checked: true });
@@ -723,6 +769,7 @@ function restoreDialog(j, fname) {
     h('p', { class: 'note' }, 'With overwrite off, every input device is added as a new one. Each model brings its own home screen layout (if the backup has one).'));
   dialog('Restore from file', body, [{ label: 'Cancel' }, { label: 'Restore', cls: 'pri', fn: () => {
     if (!connected()) { toast('Connect to the board first'); return false; }
+    if (!mayDiscard()) return false;
     withBusy('', async () => {
       await refreshLib();
       let nr = 0, nm = 0;
@@ -738,7 +785,7 @@ function restoreDialog(j, fname) {
         nr++; await refreshLib();
       }
       if (gcb.checked && j.global) {
-        for (const [k, v] of Object.entries(j.global)) { const x = await link.cmd(`SET ${k}=${v}`, 4000, true); if (!x.ok) throw new Error(`${k}: ${x.msg}`); if (RESTART_KEYS.has(k)) S.restartNeeded = true; }
+        for (const [k, v] of Object.entries(j.global)) { if (!GLOBAL_KEYS.test(k)) continue; const x = await link.cmd(`SET ${k}=${v}`, 4000, true); if (!x.ok) throw new Error(`${k}: ${x.msg}`); if (RESTART_KEYS.has(k)) S.restartNeeded = true; }
         const x = await link.cmd('APPLY', 10000); if (!x.ok) throw new Error(x.msg);
         if (typeof j.home === 'string') await putHome('DEF', j.home);        // the default home screen
       }
@@ -780,8 +827,8 @@ function ctl(key, i, spec) {
   const lo = spec.min ?? -1e9, hi = spec.max ?? 1e9, stp = spec.step || 1;
   const clamp = x => Math.max(lo, Math.min(hi, x));
   const inp = h('input', { type: 'number', inputmode: 'numeric', min: spec.min, max: spec.max, step: stp, value: get(),
-    oninput: e => { const x = e.target.valueAsNumber; if (!isNaN(x) && x >= lo && x <= hi && !spec.re) put(key, i, x); },
-    onchange: e => { let x = +e.target.value; if (isNaN(x)) x = spec.min ?? 0; x = clamp(x); e.target.value = x; set(x); } });
+    oninput: e => { const x = e.target.valueAsNumber; if (!isNaN(x) && x >= lo && x <= hi && !spec.re) put(key, i, Math.round(x)); },
+    onchange: e => { let x = +e.target.value; if (isNaN(x)) x = spec.min ?? 0; x = clamp(Math.round(x)); e.target.value = x; set(x); } });
   const bump = d => { let x = clamp((+inp.value || 0) + d * stp); inp.value = x; set(x); };
   const btn = (d, txt, label) => {            // one step on a tap, repeats while held
     let t1, t2; const stop = () => { clearTimeout(t1); clearInterval(t2); };
@@ -841,19 +888,24 @@ function opName(t, i) {
   return base;
 }
 function opItems(t) { if (t === 9) return TELEM.map((x, id) => id).filter(id => TELEM[id].num); return range(OP_COUNT[t] || 0); }
+// the panel pins this board does not have are left out of the lists (except the one already set)
+const onBoard = (t, i, cur) => !(t === 6 || t === 7) || i >= NPIN || i === cur || pinGpio(i) >= 0;
+const opList = (t, cur) => opItems(t).filter(i => onBoard(t, i, cur));
+const firstOp = t => (t === 6 || t === 7) ? opList(t)[0] : 0;
+const opSel = (key, pos, t) => { const v = opList(t, L(key)[pos]); return ctl(key, pos, { t: 'sel', opts: v.map(n => opName(t, n)), vals: v }); };
 const opOk = (kinds, t, i) => kinds.includes(t) && opItems(t).includes(i);
 // one select with a group per source kind; the value is "type,index"
 function srcSelect(kinds, t, i, on, none) {
   const s = h('select', { onchange: e => { const [a, b] = e.target.value.split(',').map(Number); on(a, b); } },
     none ? h('option', { value: '0,0' }, none) : null,
-    kinds.map(k => h('optgroup', { label: KIND_LABEL[k] }, opItems(k).map(j => h('option', { value: `${k},${j}` }, opName(k, j))))));
+    kinds.map(k => h('optgroup', { label: KIND_LABEL[k] }, opList(k, k === t ? i : -1).map(j => h('option', { value: `${k},${j}` }, opName(k, j))))));
   s.value = `${t},${i}`; if (s.selectedIndex < 0 && none) s.value = '0,0';
   return s;
 }
 const sel = (opts, vals, cur, on) => { const s = h('select', { onchange: e => on(+e.target.value) }, opts.map((o, j) => h('option', { value: vals[j] }, o))); s.value = String(cur); return s; };
 const numIn = (cur, lo, hi, on, step) => h('input', { type: 'number', min: lo, max: hi, step: step || 1, value: cur, onchange: e => on(Math.min(hi, Math.max(lo, Math.round(+e.target.value || 0)))) });
 const chkIn = (cur, on) => h('input', { type: 'checkbox', checked: !!cur, onchange: e => on(e.target.checked) });
-const txtIn = (cur, max, on) => h('input', { type: 'text', maxlength: max, value: cur, onchange: e => on(e.target.value.replace(/[=,]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, max)) });
+const txtIn = (cur, max, on) => h('input', { type: 'text', maxlength: max, value: cur, onchange: e => { const v = e.target.value.replace(/[=,]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, max); e.target.value = v; on(v); } });
 // weight / offset: a number, or GVn / −GVn (EdgeTX)
 const isGvRef = v => Math.abs(v) > GV_REF && Math.abs(v) <= GV_REF + NGV;
 const wvalText = v => isGvRef(v) ? (v < 0 ? '−' : '') + 'GV' + (Math.abs(v) - GV_REF) : v + '%';
@@ -970,7 +1022,7 @@ const PANES = {
   model:    { title: 'Model settings', sub: 'Model ID, picture and output.', fn: paneModel, edit: true },
   controls: { title: 'Controls', sub: 'The sticks, pots and buttons this input device has, with their names and trims. Teach them on the device: System › Input device › Controls.', fn: paneControls, edit: true },
   calib:    { title: 'Calibration', sub: 'Travel of each input axis. Easiest to learn on the device; fine-tune the numbers here.', fn: paneCalib, edit: true },
-  sound:    { title: 'Sound', sub: 'DFPlayer voice module.', fn: paneSound },
+  sound:    { title: 'Sound', sub: 'Voice and sounds from the SD card, on the board’s speaker.', fn: paneSound },
   link:     { title: 'Device & link', sub: 'Input mode, output, CRSF line, safety.', fn: paneLink },
   pio:      { title: 'Panel I/O', sub: 'Buttons and pots wired to the board’s pins, an ADS1115 or the RP2040 expander.', fn: panePio },
   live:     { title: 'Live channels', sub: 'What the board is sending right now.', fn: paneLive },
@@ -989,8 +1041,8 @@ function paneLibrary() {
     h('button', { class: 'btn', onclick: pickFile }, 'Restore from file…'),
     h('button', { class: 'btn', disabled: !connected(), onclick: async () => { await withBusy('', refreshLib); } }, 'Refresh')));
   if (!connected()) { root.append(h('div', { class: 'hint' }, h('b', null, 'Getting connected. '),
-    'Unplug the ELRS module and put a 3.3 V USB-serial adapter on its connector: adapter RX → IO32 (CRSF TX), adapter TX → IO33 (CRSF RX), GND → GND. ',
-    'Then press Connect and choose the adapter, or press Wi-Fi to use the panel (Settings > Wireless). You can still open a backup file to look through it without a board.')); return root; }
+    'Unplug the ELRS module and put a 3.3 V USB-serial adapter on its connector: adapter RX → the board’s CRSF TX, adapter TX → its CRSF RX, GND → GND. ' + CRSF_PINS + '. ',
+    'Then press Connect and choose the adapter, or press Wi-Fi to connect without a cable (System › Wireless on the display). You can still open a backup file to look through it without a board.')); return root; }
   root.append(h('div', { class: 'card' }, h('table', null, h('tr', null, h('td', null, h('b', null, 'Running now'),
       h('div', { class: 'note' }, 'What the board runs, including edits made on the device that are not saved yet')),
     h('td', { class: 'act' }, h('button', { class: 'btn sm', onclick: editLive }, 'Edit'))))));
@@ -1136,7 +1188,7 @@ function paneOutputs() {
       F('Upper limit %', numIn(o[2], 0, 100, v => edit(b => { b[2] = v; }))),
       F('Subtrim (0.1 %)', numIn(o[3], -1000, 1000, v => edit(b => { b[3] = v; }))),
       F('Curve', sel(['None', ...range(NCV).map(n => curveName(n + 1)), ...range(NCV).map(n => curveName(-(n + 1)))], [0, ...range(NCV).map(n => n + 1), ...range(NCV).map(n => -(n + 1))], o[4], v => edit(b => { b[4] = v; }))),
-      F('When the link drops', sel(FS_MODES, [0, 1], o[5], v => edit(b => { b[5] = v; }))),
+      F('If the input is lost', sel(FS_MODES, [0, 1], o[5], v => edit(b => { b[5] = v; }))),
       o[5] ? F('Failsafe value %', numIn(o[6], -100, 100, v => edit(b => { b[6] = v; }))) : null),
       h('div', { class: 'tools', style: 'margin-top:8px' }, h('button', { class: 'btn sm', onclick: () => setTab('mixes') }, 'Mixes…'),
         h('button', { class: 'btn sm', onclick: () => { S.cur[k] = '0,-100,100,0,0,0,0'; markDirty(); renderPane(); } }, 'Reset')));
@@ -1204,8 +1256,8 @@ function paneGvars() {
 }
 
 // ── Trims ──
-const TRIM_VALS = [255, ...range(32), ...range(NVIRT).map(i => 0x40 + i), ...range(NPBTN).map(i => 0x50 + i)];
-const TRIM_OPTS = () => ['None', ...range(32).map(i => opName(2, i)), ...VIRTS, ...range(NPBTN).map(i => opName(7, i))];
+const trimBtnSel = (cur, on) => { const pb = opList(7, cur >= 0x50 && cur < 255 ? cur - 0x50 : -1);
+  return sel(['None', ...range(32).map(i => opName(2, i)), ...VIRTS, ...pb.map(i => opName(7, i))], [255, ...range(32), ...range(NVIRT).map(i => 0x40 + i), ...pb.map(i => 0x50 + i)], cur, on); };
 function paneTrims() {
   if (!has('trim')) return emptyMsg();
   const t = L('trim'), tso = +L('tso')[0] || 0, tb = has('tbtn') ? L('tbtn') : null;
@@ -1215,8 +1267,8 @@ function paneTrims() {
     const own = trimOwner(k);
     g.append(h('div', { class: 'card', style: 'margin:0' }, h('h3', null, `T${k + 1}`, own ? h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, own) : null),
       F('Value %', numIn(t[k], -100, 100, v => { put('trim', k, v); renderPane(); })),
-      tb ? F('Up button', sel(TRIM_OPTS(), TRIM_VALS, tb[k], v => { put('tbtn', k, v); renderPane(); })) : null,
-      tb ? F('Down button', sel(TRIM_OPTS(), TRIM_VALS, tb[NTRIM + k], v => { put('tbtn', NTRIM + k, v); renderPane(); })) : null,
+      tb ? F('Up button', trimBtnSel(tb[k], v => { put('tbtn', k, v); renderPane(); })) : null,
+      tb ? F('Down button', trimBtnSel(tb[NTRIM + k], v => { put('tbtn', NTRIM + k, v); renderPane(); })) : null,
       F('Sounds at the ends / centre', chkIn(!(tso & (1 << k)), on => { const c = +L('tso')[0] || 0; S.cur.tso = String(on ? c & ~(1 << k) : c | (1 << k)); markDirty(); }))));
   }
   root.append(h('div', { class: 'card' }, F('Trim step % (model)', numIn(t[8], 1, 25, v => { put('trim', 8, v); renderPane(); })),
@@ -1226,6 +1278,7 @@ function paneTrims() {
 }
 
 // ── Controls (the radio) ──
+const rawName = (t, i) => t === 1 ? AXES[i] : t === 2 ? BTNS[i] : t === 6 ? slotName(i) : pbtnName(i) + ' button';
 const CTL_KINDS = [[1, 'Stick / axis'], [6, 'Panel pot'], [2, 'Button'], [7, 'Panel button']];
 function paneControls() {
   if (!has('cal.0')) return emptyMsg();
@@ -1236,12 +1289,12 @@ function paneControls() {
   for (const n of used) {
     const k = `ctl.${n}`, v = S.cur[k].split(','), t = +v[0], i = +v[1], tr = +v[2], name = v.slice(3).join(',').trim();
     const edit = (nt, ni, ntr, nn) => { S.cur[k] = `${nt},${ni},${ntr},${nn}`; markDirty(); renderPane(); };
-    root.append(h('div', { class: 'card' }, h('h3', null, name || 'Unnamed', h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, opName(t, i).replace(/^.*\((.*)\)$/, '$1')),
+    root.append(h('div', { class: 'card' }, h('h3', null, name || 'Unnamed', h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, rawName(t, i)),
         h('span', { class: 'spacer' }), h('button', { class: 'btn sm bad', onclick: () => { clearKey(k, '0,0,0,'); markDirty(); renderPane(); } }, 'Delete')),
       h('div', { class: 'grid' },
         F('Name', txtIn(name, 10, nn => edit(t, i, tr, nn))),
-        F('Kind', sel(CTL_KINDS.map(x => x[1]), CTL_KINDS.map(x => x[0]), t, nt => edit(nt, 0, nt === 1 || nt === 6 ? tr : 0, name))),
-        F('Which', sel(range(OP_COUNT[t]).map(j => ({ 1: AXES, 2: BTNS, 6: range(NSLOT).map(slotName), 7: range(NPBTN).map(pbtnName) })[t][j]), range(OP_COUNT[t]), i, ni => edit(t, ni, tr, name))),
+        F('Kind', sel(CTL_KINDS.map(x => x[1]), CTL_KINDS.map(x => x[0]), t, nt => edit(nt, firstOp(nt), nt === 1 || nt === 6 ? tr : 0, name))),
+        F('Which', sel(opList(t, i).map(j => rawName(t, j)), opList(t, i), i, ni => edit(t, ni, tr, name))),
         t === 1 || t === 6 ? F('Its trim', sel(TRIM_NAMES(), range(NTRIM + 1), tr, ntr => edit(t, i, ntr, name))) : null)));
   }
   const free = range(NCTL).find(n => !(has(`ctl.${n}`) && +L(`ctl.${n}`)[0]));
@@ -1326,6 +1379,12 @@ function paneLogic() {
 
 // ── Special functions, timers, telemetry alarms ──
 const pctOf = raw => Math.round(raw / 327.67), rawOf = p => Math.round(p * 327.67);
+// threshold of a trigger: a channel is stored in %, a stick or pot in raw units
+function thrField(k, i, isPct) {
+  const get = () => isPct ? L(k)[i] : pctOf(L(k)[i]);
+  return F(`Threshold (${get()}%)`, h('input', { type: 'range', min: -100, max: 100, value: get(), oninput: e => {
+    const p = +e.target.value; put(k, i, isPct ? p : rawOf(p)); e.target.closest('label').firstChild.textContent = `Threshold (${p}%)`; } }));
+}
 function paneSF() {
   if (!has('sf.0')) return emptyMsg();
   const root = h('div');
@@ -1333,7 +1392,7 @@ function paneSF() {
   const tg = h('div', { class: 'grid' });
   for (let i = 0; i < NTM; i++) {
     const k = `tm.${i}`, t = L(k);
-    tg.append(h('div', { class: 'card', style: 'margin:0' }, h('h3', null, 'Timer ' + (i + 1)), h('div', { class: 'f' },
+    tg.append(h('div', { class: 'card', style: 'margin:0' }, h('h3', null, 'Timer ' + (i + 1)), h('div', { class: 'stack' },
       FR('Enabled', ctl(k, 0, { t: 'chk', re: true })),
       t[0] ? [F('Kind', ctl(k, 1, { t: 'sel', opts: ['Countdown', 'Count up'], re: true })),
               t[1] === 0 ? F('Start (seconds)', ctl(k, 2, { t: 'num', min: 0, max: 5999 })) : null,
@@ -1341,23 +1400,29 @@ function paneSF() {
   }
   root.append(tg);
   root.append(h('h3', { style: 'margin-top:18px' }, 'Special functions'));
-  const thr = (k, f) => F(`Threshold (${pctOf(f[3])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(f[3]), oninput: e => { put(k, 3, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } }));
+  // changing the function or the trigger: the fields mean something else then, so they start from the defaults (as on the display)
+  const edit = (k, fn) => { const b = L(k); fn(b); S.cur[k] = b.join(','); markDirty(); renderPane(); };
+  const setType = (k, t) => edit(k, b => {
+    const own = [SF_SAY, SF_ADJGV];
+    if (own.includes(b[0]) || own.includes(t)) { b[6] = 0; b[8] = 0; b[9] = 0; b[11] = 0; b[12] = 30; }
+    b[0] = t;
+    if (t === SF_SAY) { b[6] = 1; b[10] = 0; }
+    if (t === SF_ADJGV) { b[11] = 12; b[12] = 0; }
+    if (t === 3 && !b[10]) b[10] = 330;
+  });
   for (let i = 0; i < NSF; i++) {
     const k = `sf.${i}`, f = L(k);
     const card = h('div', { class: 'card' }, h('h3', null, 'Row ' + (i + 1),
       f[0] ? h('button', { class: 'btn sm bad', onclick: () => { S.cur[k] = '0,0,0,0,1,1,0,0,0,0,330,0,30'; markDirty(); renderPane(); } }, 'Clear') : null));
-    card.append(F('Function', ctl(k, 0, { t: 'sel', opts: SF_TYPES, re: true })));
+    // a channel counts in %, the sticks and pots in raw units; an earlier version of this page wrote raw units for a channel too
+    if (f[0] && f[1] === 3 && Math.abs(f[3]) > 100) { f[3] = clampI(pctOf(f[3]), -100, 100); put(k, 3, f[3]); }
+    card.append(F('Function', sel(SF_TYPES, range(SF_TYPES.length), f[0], t => setType(k, t))));
     if (f[0]) {
       const g = h('div', { class: 'grid', style: 'margin-top:8px' });
-      g.append(F('Trigger source', ctl(k, 1, { t: 'sel', opts: TRIG_TYPES, vals: TRIG_VALS, none: 0, re: true })));
-      if (f[1] === 4) g.append(F('Virtual button', ctl(k, 2, { t: 'sel', opts: VIRTS, vals: range(NVIRT) })));
-      if (f[1] === 7) g.append(F('Panel pin', ctl(k, 2, { t: 'sel', opts: range(NPBTN).map(n => opName(7, n)), vals: range(NPBTN) })));
-      if (f[1] === 8) g.append(F('Logic switch', ctl(k, 2, { t: 'sel', opts: LSN, vals: range(NLS) })));
-      if (f[1] === 6) g.append(F('Panel pot', ctl(k, 2, { t: 'sel', opts: range(NSLOT).map(n => opName(6, n)), vals: range(NSLOT) })), thr(k, f), F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
-      if (f[1] === 1) g.append(F('Axis', ctl(k, 2, { t: 'sel', opts: range(NAX).map(n => opName(1, n)), vals: range(NAX) })), thr(k, f), F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
-      else if (f[1] === 2) g.append(F('Button', ctl(k, 2, { t: 'sel', opts: range(32).map(n => opName(2, n)), vals: range(32) })));
-      else if (f[1] === 3) g.append(F('Channel', ctl(k, 2, { t: 'sel', opts: range(NCH).map(n => opName(3, n)), vals: range(NCH) })), thr(k, f), F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
-      if (f[1]) g.append(F('Fires while the trigger is', ctl(k, 5, { t: 'sel', opts: ['Inactive', 'Active'] })));
+      g.append(F('Trigger source', sel(TRIG_TYPES, TRIG_VALS, f[1], t => edit(k, b => { b[1] = t; b[2] = firstOp(t); b[3] = 0; b[4] = 1; b[5] = 1; }))));
+      if (f[1]) g.append(F({ 1: 'Axis', 2: 'Button', 3: 'Channel', 4: 'Virtual button', 6: 'Panel pot', 7: 'Panel pin', 8: 'Logic switch' }[f[1]], opSel(k, 2, f[1])));
+      if ([1, 3, 6].includes(f[1]) && f[0] !== 7) g.append(thrField(k, 3, f[1] === 3), F('Active when', ctl(k, 4, { t: 'sel', opts: ['Below threshold', 'Above threshold'] })));
+      if (f[1] && f[0] !== 7) g.append(F('Fires while the trigger is', ctl(k, 5, { t: 'sel', opts: ['Inactive', 'Active'] })));
       const t = f[0];
       if (t === 1) g.append(F('Override channel', ctl(k, 6, { t: 'sel', opts: range(NCH).map(n => opName(3, n)), vals: range(NCH) })), F('Forced value %', ctl(k, 7, { t: 'num', min: -100, max: 100 })));
       if (t === 2) g.append(F('Sound', trackCtl(k, 8)));
@@ -1372,7 +1437,7 @@ function paneSF() {
           S.cur[k] = b.join(','); markDirty(); f.splice(0, f.length, ...b);
         }
         g.append(F('Global variable', ctl(k, 6, { t: 'sel', opts: range(NGV).map(n => opName(14, n)), vals: range(NGV) })),
-          F('How', sel(['Set to a value', 'Follow a source', 'Step by a value (each time)'], [0, 1, 2], f[9], v => { const b = L(k); b[9] = v; if (v === 1 && !opOk(SRC_GVADJ, b[11], b[12])) { b[11] = 12; b[12] = 0; } S.cur[k] = b.join(','); markDirty(); renderPane(); })));
+          F('How', sel(['Set to a value', 'Follow a source', 'Step by a value (each time)'], [0, 1, 2], f[9], v => { const b = L(k); b[9] = v; if (v === 2 && !b[8]) b[8] = 1; if (v === 1 && !opOk(SRC_GVADJ, b[11], b[12])) { b[11] = 12; b[12] = 0; } S.cur[k] = b.join(','); markDirty(); renderPane(); })));
         if (f[9] === 1) g.append(F('Source', srcSelect(SRC_GVADJ, f[11], f[12], (st, si) => { const b = L(k); b[11] = st; b[12] = si; S.cur[k] = b.join(','); markDirty(); renderPane(); })));
         else g.append(F(f[9] === 2 ? 'Step' : 'Value', ctl(k, 8, { t: 'num', min: -1024, max: 1024 })));
       }
@@ -1424,7 +1489,7 @@ function paneModel() {
 function paneSound() {
   if (!has('snd')) return emptyMsg();
   const root = h('div');
-  root.append(h('div', { class: 'card' }, h('h3', null, 'Voice module'),
+  root.append(h('div', { class: 'card' }, h('h3', null, 'Sound'),
     h('div', { class: 'grid' }, FR('Sound enabled', ctl('snd', 0, { t: 'chk' })), F('Volume (0–30)', ctl('snd', 1, { t: 'rng', min: 0, max: 30 })))));
   const ev = h('div', { class: 'grid' });
   EVENTS.forEach((n, i) => ev.append(F(n, trackCtl('snd.ev', i))));
@@ -1432,17 +1497,9 @@ function paneSound() {
     h('p', { class: 'note' }, 'The SD card holds the EdgeTX voice pack exactly as in its zip: SOUNDS/en/SYSTEM/… and SOUNDS/en/…. Type a number or start typing a phrase (“armed”, “gear up”…). 0 = off. Spoken numbers 0–99 are 1–100; with the default “timer 1 elapsed” every timer says its own number (timer 4: “warning”); the first link says “telemetry connected”, later ones “telemetry recovered”. Own files in SOUNDS/en get a number 2000–2999 from their name.')));
   for (let i = 0; i < NTG; i++) {
     const k = `snd.tg.${i}`, t = L(k);
-    const g = h('div', { class: 'grid' }, F('Source', ctl(k, 0, { t: 'sel', opts: SND_TYPES, vals: SND_VALS, none: 0, re: true })));
-    if (t[0] === 4) g.append(F('Virtual button', ctl(k, 1, { t: 'sel', opts: VIRTS, vals: range(NVIRT) })));
-    if (t[0] === 7) g.append(F('Panel pin', ctl(k, 1, { t: 'sel', opts: PBTNS(), vals: range(NPBTN) })));
-    if (t[0] === 8) g.append(F('Logic switch', ctl(k, 1, { t: 'sel', opts: LSN, vals: range(NLS) })));
-    if (t[0] === 6) g.append(F('Panel pot', ctl(k, 1, { t: 'sel', opts: POTS(), vals: range(NSLOT) })),
-      F(`Threshold (${pctOf(t[2])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(t[2]), oninput: e => { put(k, 2, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
-      F('Fires crossing', ctl(k, 3, { t: 'sel', opts: ['Downward', 'Upward'] })));
-    if (t[0] === 1) g.append(F('Axis', ctl(k, 1, { t: 'sel', opts: AXES, vals: range(NAX) })),
-      F(`Threshold (${pctOf(t[2])}%)`, h('input', { type: 'range', min: -100, max: 100, value: pctOf(t[2]), oninput: e => { put(k, 2, rawOf(+e.target.value)); e.target.closest('label').firstChild.textContent = `Threshold (${e.target.value}%)`; } })),
-      F('Fires crossing', ctl(k, 3, { t: 'sel', opts: ['Downward', 'Upward'] })));
-    if (t[0] === 2) g.append(F('Button', ctl(k, 1, { t: 'sel', opts: BTNS, vals: range(32) })));
+    const g = h('div', { class: 'grid' }, F('Source', sel(SND_TYPES, SND_VALS, SND_VALS.includes(t[0]) ? t[0] : 0, v => { S.cur[k] = [v, firstOp(v), 0, 1, t[4] || 0].join(','); markDirty(); renderPane(); })));
+    if (SND_VALS.includes(t[0]) && t[0]) g.append(F({ 1: 'Axis', 2: 'Button', 4: 'Virtual button', 6: 'Panel pot', 7: 'Panel pin', 8: 'Logic switch' }[t[0]], opSel(k, 1, t[0])));
+    if (t[0] === 1 || t[0] === 6) g.append(thrField(k, 2, false), F('Fires crossing', ctl(k, 3, { t: 'sel', opts: ['Downward', 'Upward'] })));
     if (t[0]) g.append(F('Sound', trackCtl(k, 4)));
     root.append(h('div', { class: 'card' }, h('h3', null, 'Sound trigger ' + (i + 1)), g));
   }
@@ -1459,17 +1516,17 @@ function paneLink() {
       F('Input mode', ctl('mode', 0, { t: 'sel', opts: DEVICE_MODES })),
       F('Output (device default)', ctl('out', 0, { t: 'sel', opts: ['CRSF (ELRS module)', 'PPM (trainer port)', 'USB joystick (to a PC)'] })),
       has('usb') && F('USB port used by', ctl('usb', 0, { t: 'sel', opts: ['USB controller (input)', 'PC'] })),
-      F('USB controller port', ctl('hidport', 0, { t: 'sel', opts: ['Port 1', 'Port 2'] }))),
-      h('p', { class: 'note' }, 'USB joystick: the USB-C (on the P4: the High speed one) becomes a game controller on the PC (“AnyTx Joystick”, no driver needed). CH1–8 are the 8 axes, CH9–16 are buttons 1–8 (above +50%) and 9–16 (below −50%). USB controllers can’t be used as input then; use Panel I/O, the ADS1115, the Pot/Btn UART or the virtual controls. Bluetooth gamepad: use the ELRS module’s own “BLE Joystick” mode (ELRS Lua / ELRS Setup), with CRSF output. A profile can choose its own output (Model). Over the serial adapter this page needs CRSF output; over Wi-Fi it works in every mode.')),
+      F('Two-pad adapter: use pad', ctl('hidport', 0, { t: 'sel', opts: ['Pad 1', 'Pad 2'] }))),
+      h('p', { class: 'note' }, 'USB joystick: the USB-C (on the P4: the High speed one) becomes a game controller on the PC (“AnyTx Joystick”, no driver needed). CH1–8 are the 8 axes, CH9–16 are buttons 1–8 (above +50%) and 9–16 (below −50%). USB controllers can’t be used as input then; use Panel I/O, the ADS1115, the Pot/Btn UART or the virtual controls. Bluetooth gamepad: use the ELRS module’s own “BLE Joystick” mode (ELRS Lua / ELRS Setup), with CRSF output. A model can choose its own output (Model settings). Over the serial adapter this page needs CRSF output; over Wi-Fi it works in every mode.')),
     h('div', { class: 'card' }, h('h3', null, 'CRSF line (restart needed)'), h('div', { class: 'grid' },
       FR('Inverted signal', ctl('inv', 0, { t: 'chk' })), FR('Half duplex', ctl('hd', 0, { t: 'chk' })),
-      FR('Single pin (IO32 only)', ctl('single', 0, { t: 'chk' })), FR('Search polarity automatically', ctl('autopol', 0, { t: 'chk' })))),
+      FR('Single pin (CRSF TX pin only)', ctl('single', 0, { t: 'chk' })), FR('Search polarity automatically', ctl('autopol', 0, { t: 'chk' })))),
     h('div', { class: 'card' }, h('h3', null, 'PPM output'), h('div', { class: 'grid' },
       F('Channels', ctl('ppm', 0, { t: 'num', min: 2, max: 16 })), F('Frame (µs)', ctl('ppm', 1, { t: 'num', min: 5000, max: 40000, step: 500 })),
       F('Pulse (µs)', ctl('ppm', 2, { t: 'num', min: 100, max: 1000, step: 50 })), FR('Inverted pulses', ctl('ppm', 3, { t: 'chk' })))),
     h('div', { class: 'card' }, h('h3', null, 'Safety'), h('div', { class: 'grid' },
       FR('Throttle must be low before output starts', ctl('thr', 0, { t: 'chk' })), F('Throttle channel', ctl('thr', 1, { t: 'sel', opts: CHS, vals: range(NCH) })),
-      F('If the input is lost', ctl('loss', 0, { t: 'sel', opts: ['Keep sending failsafe values', 'Cut TX (receiver failsafe)'] })),
+      F('If the input is lost', ctl('loss', 0, { t: 'sel', opts: ['Failsafe values', 'Cut TX'] })),
       F('Grace period (ms)', ctl('loss', 1, { t: 'num', min: 0, max: 5000, step: 100 })),
       FR('Force raw HID mode', ctl('raw', 0, { t: 'chk' })), FR('HID stall recovery', ctl('stall', 0, { t: 'chk' })))),
     h('div', { class: 'card' }, h('h3', null, 'Inactivity alarm'), h('div', { class: 'grid' },
@@ -1478,15 +1535,15 @@ function paneLink() {
   return root;
 }
 function panePio() {
-  if (!has('pin.0')) return h('div', { class: 'empty' }, connected() ? (S.ctx.kind === 'live' ? 'Reading from the device…' : 'The pins belong to the board, not to a profile: edit the running settings (Profiles › Running now › Edit).') : 'Connect to the board to set up the pins.');
+  if (!has('pin.0')) return h('div', { class: 'empty' }, connected() ? (S.ctx.kind === 'live' ? 'Reading from the device…' : 'The pins belong to the board, not to a model: edit the running settings (Input devices & models › Running now › Edit).') : 'Connect to the board to set up the pins.');
   const root = h('div'), live = [], adsLine = h('span', { class: 'mono' }, '–'), ioxLine = h('span', { class: 'mono' }, '–'), ioxBtn = h('span', { class: 'mono' }, '–');
-  root.append(h('p', { class: 'note' }, 'Whether a model uses these is switched per profile under Model. In a channel pick Source type “Panel pot” or “Panel button”. Buttons switch the pin to GND (internal pull-up) or, set to “To 3V3”, to 3.3 V (internal pull-down). Pots: ends on 3.3 V and GND, wiper on the pin (only the ones marked analog).'));
+  root.append(h('p', { class: 'note' }, 'Whether these are used is switched per input device under Controls. In an input or mix line pick a source from “Panel pots” or “Panel buttons”. Buttons switch the pin to GND (internal pull-up) or, set to “To 3V3”, to 3.3 V (internal pull-down). Pots: ends on 3.3 V and GND, wiper on the pin (only the ones marked analog).'));
   for (let i = 0; i < NSLOT; i++) {
     if (!has(`pin.${i}`)) continue;
     const k = `pin.${i}`, p = L(k), kind = p[7], analog = kind >= 1, ads = kind === 2, iox = kind === 3, potOnly = kind >= 2, fn = p[1], rmax = potOnly ? 32767 : 4095;
     if (!potOnly && p[0] < 0) continue;
     if (i === NPIN) root.append(h('h3', { style: 'margin:22px 0 6px' }, 'ADS1115 (I2C)'),
-      h('p', { class: 'note' }, 'An ADS1115 module on the JP1 SDA / SCL pins: VDD to 3V3 (not 5 V), GND, ADDR to GND. Pots between 3V3 and GND, wipers on A0–A3. The address (0x48–0x4B) is found automatically. It measures one input at a time, about 1.3 ms each, so leave unused inputs off.'),
+      h('p', { class: 'note' }, 'An ADS1115 module on the I2C pins (P4: SDA / SCL on JP1, S3: SDA IO4, SCL IO8): VDD to 3V3 (not 5 V), GND, ADDR to GND. Pots between 3V3 and GND, wipers on A0–A3. The address (0x48–0x4B) is found automatically. It measures one input at a time, about 1.3 ms each, so leave unused inputs off.'),
       h('div', { class: 'card' }, h('b', null, 'Status: '), adsLine));
     if (iox && i === 11) root.append(h('h3', { style: 'margin:22px 0 6px' }, 'RP2040 I/O expander'),
       h('p', { class: 'note' }, 'An RP2040-Zero with the AnyTx expander firmware: 5V, GND, and its GP0 to the board (S3: RXD on the F1 connector next to the USB port, P4: IO31). Buttons and switches between GP2–GP15 and GND need no setup. Pots between 3V3 and GND, wipers on GP26–GP29. On the P4 it shares the serial input with SBUS, CRSF receiver and Pot/Btn UART, so there it is off with those input modes. If it stops answering while a model uses it, the channels go to failsafe.'),
@@ -1552,6 +1609,8 @@ function renderNav() {
     if (PANES[id]) nav.append(h('button', { class: S.tab === id ? 'on' : '', onclick: () => setTab(id) }, PANES[id].title));
     else nav.append(h('div', { class: 'grp' }, id));
   }
+  const on = nav.querySelector('.on');          // on a phone the tabs scroll sideways: keep the open one in view
+  if (on) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
 }
 function setTab(t) {
   if ((S.tab === 'live' || S.tab === 'pio') && t !== S.tab && connected()) { S.live = null; S.livePanel = null; link.cmd('LIVE 0', 3000, true); }
@@ -1588,19 +1647,29 @@ function renderAll() {
 }
 
 $('#bLog').onclick = () => logEl.classList.toggle('open');
+// after a dropped connection the changes not written yet can be kept
+async function readAfterConnect() {
+  const n = unsaved(), keep = Object.fromEntries(changedKeys().map(k => [k, S.cur[k]])), old = { cur: S.cur, base: S.base, ctx: S.ctx };
+  await readLive(); await refreshLib();
+  if (!n || S.cur === old.cur || !confirm(`${n} change${n > 1 ? 's were' : ' was'} not written before the connection was lost. Keep in the editor?`)) return;
+  if (old.ctx.kind === 'stored') { const g = baseGlobals(); S.ctx = old.ctx; S.base = { ...old.base, ...g }; S.cur = { ...S.base, ...keep }; }
+  else Object.assign(S.cur, keep);
+}
 $('#bConnect').onclick = async () => {
-  if (connected()) { await link.close(); S.ctx = { kind: 'none' }; S.cur = {}; S.base = {}; renderAll(); return; }
+  if (connected()) { if (!mayDiscard()) return; await link.close(); S.ctx = { kind: 'none' }; S.cur = {}; S.base = {}; renderAll(); return; }
+  if (busyOp) return;
+  busyOp = true;
   const st = $('#status'); st.className = 'pill wait'; st.lastChild.textContent = 'Connecting…';
   try {
     await link.open();
-    await readLive(); await refreshLib();
+    await readAfterConnect();
     toast('Connected');
   } catch (e) {
     log('er', e.message); toast(e.message.length > 120 ? 'Could not connect – see the log' : e.message);
     if (!connected()) { try { await link.close(false); } catch {} }
     logEl.classList.add('open'); log('er', e.message);
   }
-  renderAll();
+  busyOp = false; renderAll();
 };
 /* ─── Wi-Fi ─────────────────────────────────────────────────────────────── */
 // If the panel itself serves the page, its address is known (location.host); otherwise the hotspot's default address is the prefilled value.
@@ -1629,7 +1698,7 @@ function wifiDialog() {
   const rem = h('input', { type: 'checkbox' }); rem.checked = !!store.get('anytx.key');
   dialog('Connect over Wi-Fi',
     h('div', null,
-      h('p', { class: 'note' }, 'On the panel open Settings > Wireless, switch Wi-Fi on and join the network it shows (or use your own network). Enter the address and the access key shown there.'),
+      h('p', { class: 'note' }, 'On the display open System › Wireless, switch Wi-Fi on and join the network it shows (or use your own network). Enter the address and the access key shown there.'),
       h('label', { class: 'f' }, h('span', null, 'Address'), host),
       h('div', { class: 'f' }, h('span', null, 'Access key'), pwField(key)),
       h('label', { class: 'f' }, h('span', null, 'Remember the key on this device'), rem)),
@@ -1641,21 +1710,24 @@ function wifiDialog() {
   key.focus();
 }
 async function connectWifi(hv, kv) {
+  if (busyOp) return;
+  busyOp = true;
   const st = $('#status'); st.className = 'pill wait'; st.lastChild.textContent = 'Connecting…';
   try {
     await link.openWs(hv, kv);
-    await readLive(); await refreshLib();
+    await readAfterConnect();
     toast('Connected over Wi-Fi');
   } catch (e) {
     log('er', e.message); toast(e.message.length > 120 ? 'Could not connect – see the log' : e.message);
     if (!connected()) { try { await link.close(false); } catch {} }
     logEl.classList.add('open');
   }
-  renderAll();
+  busyOp = false; renderAll();
 }
 $('#bWifi').onclick = () => { if (connected()) $('#bConnect').click(); else wifiDialog(); };
-addEventListener('beforeunload', () => { if (connected()) link.send('BYE\n').catch(() => {}); });
-if ('serial' in navigator) navigator.serial.addEventListener('disconnect', () => { if (link.via === 'serial') link.dropped(); });
+addEventListener('beforeunload', e => { if (unsaved()) e.preventDefault(); });
+addEventListener('pagehide', () => { if (connected()) link.send('BYE\n').catch(() => {}); });
+if ('serial' in navigator) navigator.serial.addEventListener('disconnect', e => { if (link.via === 'serial' && link.port && e.target === link.port) link.close(false); });
 else { $('#bConnect').hidden = true; $('#devinfo').textContent = 'No Web Serial here: connect over Wi-Fi'; }
 renderAll();
 </script>

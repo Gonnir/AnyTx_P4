@@ -723,6 +723,10 @@ int main(int argc, char** argv) {
         say("HELLO\n"); step(200); sink.got.clear(); say("GET\n"); step(300);
         CHECK(sink.got.find("pin.8=1,2,0,500,13100,26000,0,2") != std::string::npos);
         CHECK(sink.got.find("pin.10=3,0,0,200,13200,26200,0,2") != std::string::npos);
+        { const std::string old = "SET sf.11=0,0,0,0,1,1,0,0,0,0,330,0,30\n";      // channel trigger: % stays, the raw units of the old web page are converted
+          sink.got.clear(); say("SET sf.11=1,3,15,40,1,1,15,0,0,0,330,0,30\n"); say("GET\n"); CHECK(sink.got.find("sf.11=1,3,15,40,") != std::string::npos);
+          sink.got.clear(); say("SET sf.11=1,3,15,16384,1,1,15,0,0,0,330,0,30\n"); say("GET\n"); CHECK(sink.got.find("sf.11=1,3,15,50,") != std::string::npos);
+          say(old.c_str()); }
         sink.got.clear(); say("SET pin.9=2,1,0,200,13200,26200,0,2\n"); CHECK(sink.got.find("ERR") != std::string::npos);   // no button on the ADS
         sink.got.clear(); say("SET pin.9=2,2,1,1000,15000,30000,5,2\n"); CHECK(sink.got.find("OK") != std::string::npos);
         sink.got.clear(); say("APPLY\n"); step(1500);

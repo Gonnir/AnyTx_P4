@@ -17,7 +17,7 @@
 //  Talks to AnyTxCompanion.html (Web Serial) through a USB-serial adapter
 //  wired where the ELRS module normally goes:
 //
-//      adapter RX  <-  GP0 (board TX)        adapter TX  ->  GP1 (board RX)
+//      adapter RX  <-  PIN_CRSF_TX (P4 IO32, S3 IO17)        adapter TX  ->  PIN_CRSF_RX (P4 IO33, S3 IO18)
 //      adapter GND  -  GND                    3.3 V logic ONLY, 420000 baud
 //
 //  Disconnect the ELRS module first. Nothing changes while the page is not
@@ -473,7 +473,10 @@ private:
             f.trig_type = (SourceType)cl(a[1], 0, 8);   f.trig_index = cl(a[2], 0, 31);
             if (f.trig_type == SourceType::VAXIS || !panelSrcIndexOk(f.trig_type, f.trig_index) || (f.trig_type == SourceType::LOGIC && f.trig_index >= LS_MAX))
                 { f.trig_type = SourceType::NONE; f.trig_index = 0; }
-            f.trig_threshold = cl(a[3], -32768, 32767); f.trig_rising = a[4] != 0;
+            // a channel is compared in %; the web page used to write raw units here, those are converted (old backups too)
+            if (f.trig_type == SourceType::CHANNEL) f.trig_threshold = (int16_t)cl(a[3] < -100 || a[3] > 100 ? a[3] * 100 / 32767 : a[3], -100, 100);
+            else f.trig_threshold = cl(a[3], -32768, 32767);
+            f.trig_rising = a[4] != 0;
             f.fire_active = a[5] != 0;                  f.override_ch = cl(a[6], 0, f.type == SFType::SAY_VALUE ? TS_COUNT - 1 : f.type == SFType::ADJUST_GV ? GVAR_MAX - 1 : CRSF_NUM_CHANNELS - 1);
             f.override_pct = cl(a[7], -100, 100);       f.sound_track = f.type == SFType::ADJUST_GV ? (uint16_t)(int16_t)cl(a[8], -1024, 1024) : (uint16_t)cl(a[8], 0, 3000);
             f.timer_idx = cl(a[9], 0, MAX_TIMERS - 1);  f.timer_set_s = cl(a[10], 0, 5999);
