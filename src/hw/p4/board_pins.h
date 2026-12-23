@@ -43,6 +43,7 @@
 #define BOARD_IOX_WIRE    "GP0 to IO31"     // az RP2040-bővítő jelvezetéke
 #define BOARD_USB_SERIAL  "ANYTX-P4"        // a USB-joystick sorozatszáma
 #define BOARD_USB_PORT    "the high-speed USB-C port"
+#define BOARD_WIFI_NATIVE 0          // 1 = a Wi-Fi a lap saját chipjében van, teljesen leállítható
 #define BOARD_USB_SHARED  0                 // a vezérlő / joystick portja külön van a feltöltés és a napló portjától
 #define BOARD_IOX_UART0   0                 // a bővítő az AUX-UART-on jön
 #define BOARD_LOG_UART0   0

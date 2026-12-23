@@ -774,7 +774,9 @@ Nincs kipróbálva: valódi USB-vezérlővel és látható képes widgettel. A C
 
 Az "előtte" görgetés már az új küldéssel, 16 soros sávval mért érték. Mi hozta: a program a PSRAM-ból fut (`hw/s3/psram_code.cpp`), 48 soros belső rajzolósáv, a kép
 küldése külön taszkban DMA-val, két képkockával (`hw/s3/display.cpp`), közvetlen forgatás (`blit.h`), stílus-gyorsítótár.
-Wi-Fi bekapcsolásakor a sáv a PSRAM-ba költözik (`display_release_ram()`): ekkor a görgetés kb. 12 kép/mp a következő újraindításig.
+Wi-Fi bekapcsolásakor a sáv a PSRAM-ba költözik (`display_release_ram()`): ekkor a görgetés kb. 12 kép/mp, amíg a Wi-Fi be van kapcsolva. Kikapcsoláskor az S3 a rádiót teljesen
+leállítja (`BOARD_WIFI_NATIVE`), és a kijelző fél-egy másodpercen belül visszakapja a belső sávját (`display_reclaim_ram()`): mérve, négy be / ki kör után is
+14-15 kép/mp, 77 KB szabad belső RAM, szivárgás nélkül. A P4-en a rádió (C6) továbbra is csak alszik, ott a kijelző nem használ belső sávot.
 
 Szabad belső RAM mélypontja (1 perc, USB host + Wi-Fi hotspot + a lap saját magához csatlakozó Companion-kliens): **65 KB**, foglalási hiba nélkül, a leghosszabb
 RC-kerettáv 6,0 ms. Wi-Fi nélkül, USB hosttal 74 KB, PC-módban kb. 100 KB.

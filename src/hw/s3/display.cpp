@@ -185,6 +185,14 @@ void display_release_ram() {
     if (!g_disp || !g_band || esp_ptr_external_ram(g_band)) return;
     if (set_band(BAND_H_PSRAM, MALLOC_CAP_SPIRAM)) Log.println("display: band buffer moved to PSRAM (room for Wi-Fi)");
 }
+bool display_reclaim_ram() {
+    if (!g_disp || !g_band || !esp_ptr_external_ram(g_band)) return true;
+    const size_t need = (size_t)SCREEN_W * BAND_H_FAST * 2;
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < need + 48 * 1024) return false;      // a tartalék a többieknek marad
+    if (!set_band(BAND_H_FAST, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) return false;
+    Log.println("display: band buffer back in internal RAM");
+    return true;
+}
 
 void display_begin() {
     Arduino_DataBus* bus = new Arduino_ESP32QSPI(PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2, PIN_LCD_D3, true);   // true: a busz csak a parancs idejére foglalt

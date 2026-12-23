@@ -73,7 +73,7 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
 - **Indítóképernyő, gyorsabb kép (2026-12-23, S3-vason mérve):** az összes menü induláskor épül (`ui::boot_begin()` -> `init()` -> `boot_build()` -> `boot_end()`, S3: kb. 6 mp),
   mindkét lapon; új oldalt a `need()` switch-ébe kell felvenni. Görgetés 5,6 -> 15 kép/mp, kezdőképernyő 18 -> 27. A legtöbbet az hozta, hogy az S3 programja a PSRAM-ból
   fut (`hw/s3/psram_code.cpp`, 2,3 MB, a `setup()` elején): a flash volt a szűk keresztmetszet. Kijelző: `push` taszk (core 0, prio 4), két PSRAM-képkocka; közvetlenül
-  a PSRAM-ból az SPI nem küldhet (TX underflow). 48 soros belső sáv, Wi-Fi-nél PSRAM-ba (`display_release_ram()`), 12 kép/mp. Rajzolás közben az LVGL kis leírói
+  a PSRAM-ból az SPI nem küldhet (TX underflow). 48 soros belső sáv, Wi-Fi-nél PSRAM-ba (`display_release_ram()`), 12 kép/mp; Wi-Fi ki után vissza (`display_reclaim_ram()`, S3-on teljes rádióleállítás: `BOARD_WIFI_NATIVE`). Rajzolás közben az LVGL kis leírói
   belső készletből jönnek (`lv_mem_esp.cpp`, mindkét lap). Belső mélypont Wi-Fi + USB host + Companion alatt 65 KB. A képet a felhasználó az S3-on jónak találta. P4-vason is fut (2026-12-23, napló szerint): menük 1,6 mp, kész 3,0 mp-nél, 2000 kör/mp, kerettáv 3,4-4,6 ms, belső szabad 106 KB (min. 105 KB, Wi-Fi nélkül); a képet ott a felhasználó még nem nézte meg.
 - **Új widget és görbeszerkesztő (2026-12-23, mindkét lap):** `HW_CLASSIC` = a régi S3-as kezdőképernyő (5 egység, `build_classic`, a botjai a
   Gimbals beállítását használják: `home_two_sticks()`). A görbeszerkesztő grafikonja `FORM_CURVE_W` (340) széles, húzáskor a lap nem görög,

@@ -58,6 +58,7 @@ private:
     WifiScanItem _scan[16]; int _nscan = 0; bool _scanning = false;
 
     void applyMode();
+    uint8_t _reclaim = 0; uint32_t _t_reclaim = 0;   // hátralévő próbálkozások: a kijelző visszakéri a gyors memóriáját
     void staBegin(const char* why);
     bool _no_ram = false;          // a RAM-ellenőrzés nem engedte elindítani: a C6-hoz (WiFi.*) nem nyúlunk
     void startServer();

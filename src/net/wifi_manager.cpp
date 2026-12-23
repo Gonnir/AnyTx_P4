@@ -1,6 +1,7 @@
 #include "../hw/log.h"
 #include "wifi_manager.h"
 #include "../hw/display.h"
+#include "board_pins.h"
 #include "companion_page.h"
 #include <esp_random.h>
 
@@ -75,6 +76,7 @@ void WifiManager::applyMode() {
     // a mód- vagy hálózatváltás már nem kér ennyit. (Korábban minden váltásnál újra ellenőriztünk, és a már futó
     // kapcsolat saját foglalásai miatt a második próbálkozást hibásan elutasítottuk.)
     static bool s_hosted_started = false;
+    _reclaim = _mode == WIFI_M_OFF ? 20 : 0; _t_reclaim = millis();
     if (_mode != WIFI_M_OFF) display_release_ram();              // a memória-ellenőrzés előtt
     if (_mode != WIFI_M_OFF && !s_hosted_started &&
         (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 12000 || heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 40000)) {
@@ -88,8 +90,14 @@ void WifiManager::applyMode() {
     // (ESP-Hosted) is lebontja, az újraépítéséhez pedig DMA-képes belső RAM kell, ami addigra elfogy ("sdmmc_card_init
     // failed" -> a Wi-Fi a következő újraindításig nem jön vissza). Ezért módváltásnál közvetlenül váltunk
     // AP <-> STA között, a "Ki" pedig egy nem csatlakozó, energiatakarékos kliensmód: a rádió nem ad, csak alszik.
+    // Ahol a rádió a lap saját chipjében van (BOARD_WIFI_NATIVE, S3), a "Ki" teljes leállítás: a belső RAM felszabadul, és a
+    // következő indítás előtt újra kell a memória-ellenőrzés.
     WiFi.scanDelete();
     WiFi.disconnect(false, false); WiFi.softAPdisconnect(false);
+    if (_mode == WIFI_M_OFF && BOARD_WIFI_NATIVE) {
+        WiFi.setAutoReconnect(false); WiFi.mode(WIFI_OFF); s_hosted_started = false;
+        _state = WIFI_S_OFF; WLOG("radio stopped"); return;
+    }
     if (_mode == WIFI_M_OFF) {
         WiFi.setAutoReconnect(false); WiFi.mode(WIFI_STA); WiFi.setSleep(WIFI_PS_MAX_MODEM);
         _state = WIFI_S_OFF; WLOG("radio idle (off)"); return;
@@ -178,6 +186,10 @@ void WifiManager::staBegin(const char* why) {
 // ── fő ciklus ────────────────────────────────────────────────────────────────
 void WifiManager::loop() {
     uint32_t now = millis();
+    if (_reclaim && now - _t_reclaim >= 500) {               // a leállított taszkok memóriája késve szabadul fel, ezért több próba
+        _t_reclaim = now; _reclaim--;
+        if (display_reclaim_ram()) _reclaim = 0; else if (!_reclaim) WLOG("display stays in PSRAM");
+    }
     if (_mode == WIFI_M_OFF || _no_ram) return;
     _br.poll(now);
     if (now - _t_clean > 1000) { _t_clean = now; _ws.cleanupClients(2); }

@@ -37,6 +37,7 @@
 #define BOARD_IOX_WIRE    "GP0 to RXD (F1)"    // az RP2040-bővítő jelvezetéke
 #define BOARD_USB_SERIAL  "ANYTX-S3"        // a USB-joystick sorozatszáma
 #define BOARD_USB_PORT    "the USB-C port"
+#define BOARD_WIFI_NATIVE 1          // 1 = a Wi-Fi a lap saját chipjében van, teljesen leállítható
 #define BOARD_USB_SHARED  1                 // egyetlen USB-C: vezérlő VAGY PC (napló, feltöltés, joystick)
 #define BOARD_IOX_UART0   1                 // a bővítő a napló UART0-jának vevőjén jön: nem osztozik az AUX-szal
 #define BOARD_LOG_UART0   1                 // a napló az UART0-n is megy (F1 csatlakozó: IO43 TX, IO44 RX)
