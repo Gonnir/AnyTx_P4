@@ -7,6 +7,8 @@ The AnyTx RC transmitter (USB controller / SBUS / PPM / CRSF / Buttons and pots 
 > Still to do: CRSF with a real module, and trying sound and Wi-Fi on the S3 board. Where this document does not
 > mention the S3, it refers to the P4 board.
 
+**[User manual](docs/MANUAL.md)** for both boards ([PDF](docs/AnyTx_User_Manual.pdf)): wiring, first setup, every menu, troubleshooting.
+
 ## Structure
 
 ```
@@ -736,11 +738,13 @@ erases the NVS** (saved Wi-Fi network and password, access key, the panel's sett
 ```
 esptool.py --chip esp32p4 -b 921600 write_flash 0x0 bin/anytx_jc4880p443_rev1_factory.bin   # P4 rev 1.x
 esptool.py --chip esp32p4 -b 921600 write_flash 0x0 bin/anytx_jc4880p443_rev3_factory.bin   # P4 rev 3.x
+esptool.py --chip esp32s3 -b 921600 write_flash 0x0 bin/anytx_jc3248w535_factory.bin        # S3
 ```
 **Update** – only the application to address **0x10000**; the settings (NVS) and the contents of the SD card are kept:
 ```
 esptool.py --chip esp32p4 -b 921600 write_flash 0x10000 bin/anytx_jc4880p443_rev1_update.bin   # P4 rev 1.x
 esptool.py --chip esp32p4 -b 921600 write_flash 0x10000 bin/anytx_jc4880p443_rev3_update.bin   # P4 rev 3.x
+esptool.py --chip esp32s3 -b 921600 write_flash 0x10000 bin/anytx_jc3248w535_update.bin        # S3
 ```
 (In the browser-based esptool-js: address 0x10000 next to the file.) The input devices and models are on the SD card, not even the factory
 image erases them. The backup of the web editor (Input devices & models › Back up everything) also contains the panel's settings and the home

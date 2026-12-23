@@ -75,6 +75,9 @@ If a decision changes, update it in this file too, so that the next session star
 - **Phase 3 done: P4 <-> S3 model exchange (2026-12-23, simulator, both directions):** `sim/xchg.h`, run by `run_tests.sh` when both profiles are given.
   Library, layout, picture and channel values are identical, merely loading rewrites no file. `src/engine/file_layout.h`: static_asserts on the sizes and
   offsets of the SD files, checked by all three firmware builds too; after appending a field, update the size there. Not tried with a real card in the two boards.
+- **Phase 4, user manual (2026-12-23):** `docs/MANUAL.md` (English, both boards) is the source; `docs/AnyTx_User_Manual.pdf` and the pictures in
+  `docs/manual/` come from `tools/gen_manual.py`. It replaces the PDF of the old two-chip version. When a menu or a pin changes, update it too.
+  The S3 packages are in `bin/` as well. Open from phase 4: the hardware checklist (chapter 1.3 of the manual lists what has not been tried).
 
 ## Practical commands
 
@@ -88,7 +91,8 @@ If a decision changes, update it in this file too, so that the next session star
   The LVGL source can be given with `LVGL=...`. On Windows llvm-mingw + Git Bash (`sim/host/host_compat.h`).
 - Web tests: `node test/web/*.js` (needs jsdom: `npm i jsdom`).
 - Package of the RP2040 expander: `rp2040_io/.pio/build/rp2040_zero/firmware.uf2` -> `bin/anytx_io_expander_rp2040_zero.uf2`.
-- Package: copy `firmware.factory.bin` / `firmware.bin` to `bin/anytx_jc4880p443_rev{3,1}_{factory,update}.bin`.
+- Package: copy `firmware.factory.bin` / `firmware.bin` to `bin/anytx_jc4880p443_rev{3,1}_{factory,update}.bin` and `bin/anytx_jc3248w535_{factory,update}.bin`.
+- Manual: `python3 tools/gen_manual.py` after the simulation (pictures and PDF), `--pdf` for the PDF only.
 - Do not delete `.gitignore`.
 
 # Task: rebuilding AnyTx S3 from the P4 code base, in one common project
