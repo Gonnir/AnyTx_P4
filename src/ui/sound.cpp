@@ -36,7 +36,7 @@ struct Ctx {
     BeepPreviewFn beepPreview = nullptr;
     int view = V_MAIN, sel = -1; bool open = false;
 } c;
-// visszaszámlálás: a választható értékek (mp); 0 = ki
+// countdown: the selectable values (s); 0 = off
 const char* const CD_OPTS[] = { "Off", "5 s", "10 s", "20 s", "30 s" };
 const uint8_t     CD_VALS[] = { 0, 5, 10, 20, 30 };
 
@@ -60,7 +60,7 @@ void learned(bool ok, const TeachResult& r, void*) {
     if (r.type != SRC_AXIS && r.type != SRC_BUTTON) return;
     mut_trig([&](WireSoundTrig& t) {
         t.type = r.type; t.index = r.index;
-        if (r.type == SRC_AXIS) {                                 // mint a Special Functionsnél: a kitérés irányába, a végponttól 4000 egységre
+        if (r.type == SRC_AXIS) {                                 // as in Special Functions: in the direction of the deflection, 4000 units from the end point
             if (r.seen_max > -(int32_t)r.seen_min) { t.rising = 1; int x = r.seen_max - 4000; t.threshold = (int16_t)(x < -32000 ? -32000 : (x > 32000 ? 32000 : x)); }
             else                                   { t.rising = 0; int x = r.seen_min + 4000; t.threshold = (int16_t)(x < -32000 ? -32000 : (x > 32000 ? 32000 : x)); }
         } else { t.threshold = 0; t.rising = 1; }
@@ -120,7 +120,7 @@ static const char* trig_src_text(const WireSoundTrig& t, char* b, size_t n) {
 
 void sound_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Sound setup", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
@@ -128,7 +128,7 @@ void sound_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     static const NumSpec sVol = { 0, 30, 1, 0, "", "Voice volume" };
     static const NumSpec sThr = { -100, 100, 5, 0, "%", "Trigger fire level" };
 
-    // főoldal
+    // main page
     c.main = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     r = row_card(c.main, "Voice", "Spoken alerts and sounds");
     c.voice = switch_create(r, true, [](bool on, void*) { mut([&](WireSound& v) { v.enabled = on; }); }, nullptr); lv_obj_align(c.voice, LV_ALIGN_RIGHT_MID, -14, 0);
@@ -139,7 +139,7 @@ void sound_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     r = row_card(c.main, "Triggers", "Play a track from a button or axis");
     c.trBtn = pill_button(r, "Open  " LV_SYMBOL_RIGHT, 112, ACC); row_right(c.trBtn); lv_obj_add_event_cb(c.trBtn, [](lv_event_t*) { set_view(V_TRIGS); }, LV_EVENT_CLICKED, nullptr);
 
-    // csipogás: a panel hanggenerátora (külön csipogó nélkül); a panel saját beállítása
+    // beeping: the panel's tone generator (without a separate buzzer); the panel's own setting
     static const NumSpec sBl = { 10, 100, 10, 0, "%", "Beep volume" };
     r = row_card(c.main, "Beeps", "", &c.bpHint); c.bpRow = r; lv_obj_set_width(c.bpHint, 290); lv_label_set_long_mode(c.bpHint, LV_LABEL_LONG_DOT);
     lv_obj_set_style_bg_color(r, col(SUBROW), 0); make_pressable(r, SEL);
@@ -158,7 +158,7 @@ void sound_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     r = row_card(c.beeps, "Missing file", "Beep instead (no SD)"); c.bpFbRow = r;
     c.bpFb = switch_create(r, true, [](bool on, void*) { mut_prefs([&](PanelPrefs& p) { p.beep_fallback = on; }); }, nullptr); lv_obj_align(c.bpFb, LV_ALIGN_RIGHT_MID, -14, 0);
 
-    // események
+    // events
     c.events = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.events, false);
     for (int i = 0; i < LINK_SOUND_EVENTS; i++) {
         lv_obj_t* h; r = row_card(c.events, EVT[i], EVT_HINT[i], &h); lv_obj_set_width(h, 140);
@@ -167,14 +167,14 @@ void sound_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
         char tt[32]; snprintf(tt, sizeof tt, "Track: %s", EVT[i]);
         c.evField[i] = sound_field_create(r, tt, 0, ev_track_cb, (void*)(intptr_t)i); row_right(c.evField[i]);
     }
-    for (int k = 0; k < 2; k++) {                                         // akku-riasztások (a panel saját beállítása, a Settings > Battery szintjeihez)
+    for (int k = 0; k < 2; k++) {                                         // battery alarms (the panel's own setting, for the levels of Settings > Battery)
         lv_obj_t* h; r = row_card(c.events, k ? "Critical batt." : "Low battery", k ? "Repeats every 30 s" : "Warning level", &h); lv_obj_set_width(h, 140);
         lv_obj_t* pb = pill_button(r, LV_SYMBOL_PLAY, 52, 0); lv_obj_align(pb, LV_ALIGN_RIGHT_MID, -10 - FIELD_W - 8, 0);
         lv_obj_add_event_cb(pb, bat_play_click, LV_EVENT_CLICKED, (void*)(intptr_t)k);
         batField[k] = sound_field_create(r, k ? "Track: critical battery" : "Track: low battery", 0, bat_track_cb, (void*)(intptr_t)k); row_right(batField[k]);
     }
 
-    // trigger-lista
+    // trigger list
     c.trigs = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.trigs, false);
     for (int i = 0; i < LINK_MAX_TRIGGERS; i++) {
         char t[16]; snprintf(t, sizeof t, "Trigger %d", i + 1);
@@ -185,7 +185,7 @@ void sound_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
         lv_obj_add_event_cb(c.trRowBtn[i], tr_open, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }
 
-    // trigger-szerkesztő
+    // trigger editor
     c.edit = make_plain(c.page, 0, HEAD_H, SCR_W, CONTENT_H - HEAD_H); vis(c.edit, false);
     c.eList = make_list(c.edit, 0, CONTENT_H - HEAD_H);
     r = row_card(c.eList, "Source", "", &c.srcHint);
@@ -218,7 +218,7 @@ void sound_refresh() {
         else { int k = snprintf(b, sizeof b, "%u%%", p.beep_level); if (p.beep_trim) k += snprintf(b + k, sizeof b - k, ", trim");
                if (p.beep_countdown) k += snprintf(b + k, sizeof b - k, ", countdown %u s", p.beep_countdown); if (p.beep_fallback) snprintf(b + k, sizeof b - k, ", missing file"); }
         set_text_if_changed(c.bpHint, b);
-    } else vis(c.bpRow, false);                                                    // nincs panel-prefs: nincs mit állítani
+    } else vis(c.bpRow, false);                                                    // no panel prefs: nothing to set
     for (int i = 0; i < LINK_SOUND_EVENTS; i++) if (!sound_field_busy(c.evField[i])) sound_field_set(c.evField[i], s.event_track[i]);
     for (int i = 0; i < LINK_MAX_TRIGGERS; i++) {
         const WireSoundTrig& t = s.triggers[i]; char src[24]; trig_src_text(t, src, sizeof src);

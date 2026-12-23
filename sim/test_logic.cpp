@@ -1,4 +1,4 @@
-// Logikai kapcsolók: ls_valid és a LogicEval kiértékelése (függvények, tagadás, ÉS, késleltetés, impulzus, sticky, időzítő, láncolás)
+// Logic switches: ls_valid and the evaluation in LogicEval (functions, negation, AND, delay, pulse, sticky, timer, chaining)
 #include <cstdio>
 #include <cstring>
 #include "../src/engine/logic_eval.h"
@@ -32,46 +32,46 @@ int main() {
     in.axes[2] = 32767 * 6 / 10; in.axes[0] = 0; ch[3] = CRSF_CHANNEL_MID - 200;
     run(10); CHECK(on(0) && !on(1) && on(2));
     in.axes[2] = -32767 / 20; in.axes[0] = -32767; run(10); CHECK(!on(0) && on(1) && !on(2));
-    // telemetria: elavult adatnál a feltétel nem teljesül
+    // telemetry: with stale data the condition is not met
     ls[3] = L(LS_A_LT_X, LSO_TELEM, TS_VOLT, 0, 0, 105);
     tm.volt_dv = 100; tm.seen = TG_BAT; tm.fresh = 0; run(10); CHECK(!on(3));
     tm.fresh = TG_BAT; run(10); CHECK(on(3));
-    // időzítő: 125 s > 120 s
+    // timer: 125 s > 120 s
     ls[4] = L(LS_A_GT_X, LSO_TIMER, 1, 0, 0, 120); run(10); CHECK(on(4)); tv[1] = 60; run(10); CHECK(!on(4));
-    // AND / OR / XOR tagadással, láncolás egy kisebb sorszámú kapcsolóra
+    // AND / OR / XOR with negation, chained to a lower-numbered switch
     ls[5] = L(LS_AND, LSO_BUTTON, 1, LSO_LOGIC, 3);
     ls[6] = L(LS_OR, LSO_BUTTON, 1, LSO_VIRT, 2); ls[6].neg = LS_NEG_B;
     ls[7] = L(LS_XOR, LSO_LOGIC, 5, LSO_BUTTON, 2);
     in.buttons = 0; in.virt = 0x4; run(10); CHECK(!on(5) && !on(6) && !on(7));
-    in.buttons = 0x2; run(10); CHECK(on(5) && on(6) && on(7));      // L4 be (akku 10,0 V < 10,5)
+    in.buttons = 0x2; run(10); CHECK(on(5) && on(6) && on(7));      // L4 on (battery 10.0 V < 10.5)
     in.buttons = 0x2 | 0x4; run(10); CHECK(on(5) && !on(7));
-    in.virt = 0; in.buttons = 0; run(10); CHECK(on(6) && !on(5));     // OR: Virt 3 tagadva
-    // kiegészítő ÉS-feltétel tagadással
+    in.virt = 0; in.buttons = 0; run(10); CHECK(on(6) && !on(5));     // OR: Virt 3 negated
+    // additional AND condition with negation
     ls[8] = L(LS_A_LT_X, LSO_TELEM, TS_VOLT, 0, 0, 105); ls[8].and_type = LSO_BUTTON; ls[8].and_idx = 0; ls[8].neg = LS_NEG_AND;
     in.buttons = 0x1; run(10); CHECK(!on(8)); in.buttons = 0; run(10); CHECK(on(8));
-    // késleltetés: 1,0 s után kapcsol be, azonnal ki
+    // delay: switches on after 1.0 s, off immediately
     ls[9] = L(LS_A_GT_X, LSO_AXIS, 1, 0, 0, 50); ls[9].delay = 10;
     in.axes[1] = 32767; run(10); CHECK(!on(9)); run(900); CHECK(!on(9)); run(150); CHECK(on(9));
     in.axes[1] = 0; run(10); CHECK(!on(9));
-    // időtartam: 0,5 s impulzus élre, utána ki marad, amíg a feltétel újra nem indul
+    // duration: a 0.5 s pulse on the edge, then stays off until the condition starts again
     ls[10] = L(LS_A_GT_X, LSO_AXIS, 1, 0, 0, 50); ls[10].duration = 5;
     in.axes[1] = 32767; run(10); CHECK(on(10)); run(400); CHECK(on(10)); run(200); CHECK(!on(10)); run(2000); CHECK(!on(10));
     in.axes[1] = 0; run(10); in.axes[1] = 32767; run(10); CHECK(on(10));
-    // sticky: a beállít, b töröl (a törlés erősebb)
+    // sticky: a sets, b clears (clearing wins)
     ls[11] = L(LS_STICKY, LSO_BUTTON, 4, LSO_BUTTON, 5);
     in.buttons = 0x10; run(10); CHECK(on(11)); in.buttons = 0; run(10); CHECK(on(11));
     in.buttons = 0x30; run(10); CHECK(!on(11)); in.buttons = 0; run(10); CHECK(!on(11));
-    // időzítő-függvény: 0,3 s be, 0,7 s ki, csak amíg a gomb nyomva
+    // timer function: on 0.3 s, off 0.7 s, only while the button is pressed
     ls[12] = L(LS_TIMER, 0, 0, 0, 0, 3); ls[12].x2 = 7; ls[12].and_type = LSO_BUTTON; ls[12].and_idx = 6;
     run(10); CHECK(!on(12));
     in.buttons = 0x40; run(10); CHECK(on(12)); run(250); CHECK(on(12)); run(100); CHECK(!on(12)); run(600); CHECK(!on(12)); run(100); CHECK(on(12));
     in.buttons = 0; run(10); CHECK(!on(12));
-    // egy nagyobb sorszámú kapcsolóra: az előző ciklus állapota (egy ciklus késés)
+    // on a higher-numbered switch: the state of the previous cycle (one cycle of delay)
     ls[13] = L(LS_AND, LSO_LOGIC, 14, LSO_LOGIC, 14); ls[14] = L(LS_A_GT_X, LSO_AXIS, 3, 0, 0, 0);
     in.axes[3] = 32767; run(10); CHECK(on(14) && !on(13)); run(10); CHECK(on(13));
-    // reset: minden ki
+    // reset: everything off
     ev.reset(); CHECK(ev.state() == 0);
-    // panel-tengely csak panel_on mellett
+    // panel axis only with panel_on
     ls[15] = L(LS_A_GT_X, LSO_PAXIS, 3, 0, 0, 10); in.pax[3] = 32767; in.panel_on = false; run(10); CHECK(!on(15)); in.panel_on = true; run(10); CHECK(on(15));
     printf("test_logic: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

@@ -5,8 +5,8 @@
 #include "anytx_link.h"
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Az eredeti UIEngine logikája (ui.cpp) a kezelőfelület nélkül. A viselkedés szándékosan
-//  azonos: ugyanazok a küszöbök, ugyanaz a hiszterézis, ugyanaz a sorrend.
+//  The logic of the original UIEngine (ui.cpp) without the user interface. The behaviour is deliberately
+//  the same: the same thresholds, the same hysteresis, the same order.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 void Engine::begin(ConfigManager* cfg, CRSFEngine* crsf, InputManager* input,
@@ -22,26 +22,26 @@ void Engine::playEvent(SoundEvent se) {
     }
 }
 
-// Az EdgeTX hangcsomaghoz igazított változatok: ha az eseményhez az alapértelmezett hang tartozik,
-// a csomag pontosabb fájlját játsszuk (a sajátra cserélt hangot nem bántjuk).
+// Variants fitted to the EdgeTX sound pack: if the event has its default sound,
+// the more precise file of the pack is played (a sound replaced by the user is left alone).
 void Engine::playTimerOver(uint8_t i) {
     if (!_voice) return;
     uint16_t t = _cfg->cfg.sound.event_track[SE_TIMER_OVER];
-    if (t == ETX_TIMER1_OVER) {                       // "timer 1 elapsed" -> a lejárt időzítő saját száma
+    if (t == ETX_TIMER1_OVER) {                       // "timer 1 elapsed" -> the expired timer's own number
         static const uint16_t OVR[MAX_TIMERS] = { ETX_TIMER1_OVER, ETX_TIMER2_OVER, ETX_TIMER3_OVER, ETX_WARNING };
-        t = OVR[i < MAX_TIMERS ? i : 0];              // a csomagban 3 időzítő van: a 4. "warning"
+        t = OVR[i < MAX_TIMERS ? i : 0];              // the pack has 3 timers: the 4th is "warning"
     }
     if (t) _voice->play(t);
 }
 void Engine::playLinkUp() {
     if (!_voice) return;
     uint16_t t = _cfg->cfg.sound.event_track[SE_LINK_UP];
-    if (t == ETX_TELEM_OK && !_link_ever) t = ETX_TELEM_CONN;   // első kapcsolódás: "telemetry connected"
+    if (t == ETX_TELEM_OK && !_link_ever) t = ETX_TELEM_CONN;   // first connection: "telemetry connected"
     _link_ever = true;
     if (t) _voice->play(t);
 }
 
-// ── Hangesemények ────────────────────────────────────────────────────────────
+// ── Sound events ────────────────────────────────────────────────────────────
 void Engine::checkSoundTriggers(const InputState& in) {
     for (uint8_t i = 0; i < MAX_SOUND_TRIGGERS; i++) {
         const SoundTrigger& t = _cfg->cfg.sound.triggers[i];
@@ -72,21 +72,21 @@ void Engine::checkTrimEvents() {
         _trim_init = true;
         return;
     }
-    // Sok csatorna egyszerre (profilbetöltés, visszaállítás): az nem trimelés, ne csipogjon minden csatorna.
+    // Many channels at once (loading a profile, restore): that is not trimming, not every channel should beep.
     uint8_t nchg = 0;
     for (uint8_t i = 0; i < TRIM_MAX; i++) if (_cfg->cfg.md.trims.v[i] != _last_trim[i]) nchg++;
     bool beeps = _voice && nchg <= 2;
     for (uint8_t i = 0; i < TRIM_MAX; i++) {
         int8_t t = _cfg->cfg.md.trims.v[i];
         if (t == _last_trim[i]) continue;
-        // Csipogás minden lépésnél (a magasság a trim helyzetét követi), külön jelzés középen és a végeken.
+        // A beep at every step (the pitch follows the position of the trim), a separate signal at the centre and the ends.
         if (beeps && !((_cfg->cfg.md.trim_sound_off >> i) & 1u)) {
             if (t == 100 || t == -100) _voice->beep(BEEP_TRIM_LIMIT, t > 0 ? 1 : 0);
             else if (t == 0)           _voice->beep(BEEP_TRIM_CENTER, 0);
             else                       _voice->beep(BEEP_TRIM, (uint8_t)(t + 100));
         }
-        // Bármelyik csatorna, bárhogyan jutott oda (trim-gomb vagy kézi szerkesztés): a jelzés
-        // ugyanaz, mint egy valódi rádión - nem mondja meg, melyik csatorna, csak hogy elérte a határt.
+        // Any channel, however it got there (trim button or manual editing): the signal
+        // is the same as on a real radio - it does not say which channel, only that it has reached the limit.
         if (!((_cfg->cfg.md.trim_sound_off >> i) & 1u)) {
             if      (t == 100)  playEvent(SE_TRIM_MAX);
             else if (t == -100) playEvent(SE_TRIM_MIN);
@@ -112,7 +112,7 @@ void Engine::checkInactivity(const InputState& in, uint32_t now) {
         _last_pax_seen[i] = in.pax[i];
     }
     for (uint8_t i = 0; i < in.num_axes && i < MAX_INPUT_AXES; i++) {
-        // Kis tűrés: egy üresjáratban álló kar kalibrációs zaja ne számítson mozgásnak.
+        // Small tolerance: the calibration noise of an idle stick should not count as movement.
         if (abs((int32_t)in.axes[i] - _last_axes_seen[i]) > 1500) moved = true;
         _last_axes_seen[i] = in.axes[i];
     }
@@ -129,8 +129,8 @@ void Engine::checkInactivity(const InputState& in, uint32_t now) {
 
 // ── Special Functions ────────────────────────────────────────────────────────
 bool Engine::sfTriggerActive(const SpecialFunction& f, const InputState& in, const uint16_t* chv) const {
-    // Csatorna-trigger: a csatorna kimeneti értéke százalékban. chv = a keverő kimenete (override-
-    // kiértékeléskor, még az override-ok előtt), különben az előző ciklus kimenete.
+    // Channel trigger: the channel's output value in percent. chv = the mixer's output (during override
+    // evaluation, still before the overrides), otherwise the output of the previous cycle.
     if (f.trig_type == SourceType::CHANNEL && f.trig_index < CRSF_NUM_CHANNELS) {
         const uint16_t* src = chv ? chv : _live;
         if (!src) return false;
@@ -162,9 +162,9 @@ bool Engine::sfConditionMet(const SpecialFunction& f, const InputState& in, cons
     return sfTriggerActive(f, in, chv) == f.fire_active;
 }
 
-// Minden funkció (az Override Channel és a Volume kivételével) egyszer fut, abban a pillanatban,
-// amikor a feltétel teljesülni kezd. Az Override Channel szintalapú, a keverés közben fut
-// (applyOverrides), a Volume folyamatosan követi a tengelyt.
+// Every function (except Override Channel and Volume) runs once, at the moment
+// when its condition starts to hold. Override Channel is level-based and runs during mixing
+// (applyOverrides), Volume follows the axis continuously.
 void Engine::tickSpecialFunctions(const InputState& in) {
     for (uint8_t i = 0; i < MAX_SPECIAL_FUNCS; i++) {
         const SpecialFunction& f = _cfg->cfg.md.sf[i];
@@ -188,8 +188,8 @@ void Engine::tickSpecialFunctions(const InputState& in) {
             continue;
         }
 
-        // Run Timer szintalapú: a timer addig számol, amíg a feltétel áll. A lejárt visszaszámláló
-        // nem indul újra (és a "timer over" sem hangzik el minden ciklusban).
+        // Run Timer is level-based: the timer counts while the condition holds. An expired count-down timer
+        // does not start again (and "timer over" does not sound in every cycle either).
         if (f.type == SFType::TIMER_RUN) {
             _sf_was[i] = false;
             if (f.timer_idx < MAX_TIMERS) {
@@ -200,7 +200,7 @@ void Engine::tickSpecialFunctions(const InputState& in) {
             continue;
         }
 
-        // Say value: az élre felolvas, és ha van ismétlés, amíg a feltétel áll, annyi másodpercenként újra
+        // Say value: reads out on the edge, and with a repeat set, again every that many seconds while the condition holds
         if (f.type == SFType::SAY_VALUE) {
             bool met = sfConditionMet(f, in);
             if (met && (!_sf_was[i] || (f.timer_set_s && _now - _say_at[i] >= (uint32_t)f.timer_set_s * 1000u))) { sayTelem(f.override_ch); _say_at[i] = _now; }
@@ -213,7 +213,7 @@ void Engine::tickSpecialFunctions(const InputState& in) {
             if (met && (f.timer_idx != 2 || edge)) adjustGv(f, in, edge);
             continue;
         }
-        if (f.type == SFType::NONE || f.type == SFType::OVERRIDE_CHANNEL) { _sf_was[i] = false; continue; }   // szintalapúak: lásd lent
+        if (f.type == SFType::NONE || f.type == SFType::OVERRIDE_CHANNEL) { _sf_was[i] = false; continue; }   // level-based: see below
 
         bool met  = sfConditionMet(f, in);
         bool edge = met && !_sf_was[i];
@@ -252,7 +252,7 @@ void Engine::tickSpecialFunctions(const InputState& in) {
 }
 
 uint16_t Engine::overriddenChannelMask() const {
-    if (_mixer && _mixer->inFailsafe()) return 0;   // failsafe-ben az override sem érvényes
+    if (_mixer && _mixer->inFailsafe()) return 0;   // in failsafe the override is not valid either
     uint16_t mask = 0;
     for (uint8_t i = 0; i < MAX_SPECIAL_FUNCS; i++) {
         const SpecialFunction& f = _cfg->cfg.md.sf[i];
@@ -264,8 +264,8 @@ uint16_t Engine::overriddenChannelMask() const {
 }
 
 void Engine::applyOverrides(uint16_t ch[CRSF_NUM_CHANNELS], const InputState& in) {
-    // A beállított failsafe-érték arra való, hogy a csatorna szándékosan egy adott helyre kerüljön,
-    // ha a link elveszett - egy éppen aktív override nem írhatja felül.
+    // The configured failsafe value is there to put the channel deliberately in a given place
+    // when the link is lost - an override that happens to be active must not overwrite it.
     if (_mixer && _mixer->inFailsafe()) return;
 
     for (uint8_t i = 0; i < MAX_SPECIAL_FUNCS; i++) {
@@ -278,12 +278,12 @@ void Engine::applyOverrides(uint16_t ch[CRSF_NUM_CHANNELS], const InputState& in
     }
 }
 
-// ── Timerek ──────────────────────────────────────────────────────────────────
-// Minden ciklusban számolnak, akármi is van a panelen: a háttérben futó visszaszámláló is időben lejár.
+// ── Timers ──────────────────────────────────────────────────────────────────
+// They count in every cycle, whatever is on the panel: a count-down running in the background expires on time too.
 void Engine::tickTimers(uint32_t now) {
     uint32_t dt = now - _timer_last_ms;
     _timer_last_ms = now;
-    if (dt > 500) dt = 500;   // első hívás vagy hosszú megakadás: ne ugorjon előre
+    if (dt > 500) dt = 500;   // first call or a long stall: should not jump forward
 
     for (uint8_t i = 0; i < MAX_TIMERS; i++) {
         const TimerDef& td = _cfg->cfg.md.timers[i];
@@ -297,17 +297,17 @@ void Engine::tickTimers(uint32_t now) {
             tr.accum_ms -= 1000;
             if (td.kind == TimerKind::COUNTDOWN) {
                 if (tr.value_s > 0) tr.value_s--;
-                if (tr.value_s > 0 && tr.value_s <= 30 && _voice) _voice->beep(BEEP_COUNTDOWN, (uint8_t)tr.value_s);   // a kijelző dönti el, hány mp-től szól
+                if (tr.value_s > 0 && tr.value_s <= 30 && _voice) _voice->beep(BEEP_COUNTDOWN, (uint8_t)tr.value_s);   // the display decides from how many seconds it sounds
                 if (tr.value_s <= 0) {
                     tr.value_s = 0;
                     tr.running = false;
                     playTimerOver(i);
                 } else if (minute_call && tr.value_s % 60 == 0) {
-                    uint16_t mins = (uint16_t)(tr.value_s / 60);   // hátralévő percek
+                    uint16_t mins = (uint16_t)(tr.value_s / 60);   // minutes left
                     if (mins != tr.last_min) {
                         tr.last_min = mins;
                         if (_voice && mins <= 99) {
-                            _voice->play(SPOKEN_NUMBER_BASE + mins);   // kimondott szám
+                            _voice->play(SPOKEN_NUMBER_BASE + mins);   // spoken number
                             uint16_t t = _cfg->cfg.sound.event_track[mins == 1 ? SE_MIN_CALL : SE_MINS_CALL];
                             if (t) _voice->play(t);                    // "minute" / "minutes"
                         }
@@ -349,7 +349,7 @@ void Engine::timerConfigChanged(uint8_t i, bool full_reset) {
     if (!tr.running && td.kind == TimerKind::COUNTDOWN) { tr.value_s = td.start_s; tr.accum_ms = 0; tr.last_min = 0; }
 }
 
-// ── Failsafe-rögzítés ────────────────────────────────────────────────────────
+// ── Failsafe capture ────────────────────────────────────────────────────────
 void Engine::captureFailsafe(uint8_t first, uint8_t count) {
     if (!_live) return;
     for (uint8_t i = first; i < CRSF_NUM_CHANNELS && i < (uint16_t)first + count; i++) {
@@ -360,14 +360,14 @@ void Engine::captureFailsafe(uint8_t first, uint8_t count) {
     _cfg->markDirty();
 }
 
-// ── Ciklusonkénti frissítés ──────────────────────────────────────────────────
+// ── Per-cycle update ──────────────────────────────────────────────────
 void Engine::update(const uint16_t ch_out[CRSF_NUM_CHANNELS], const InputState& in, uint32_t now) {
     _live = ch_out;
     _in   = in;
     _now  = now;
 
-    // A Model ID-t minden alkalommal újra elküldjük, amikor a modul (újra) felbukkan: egy resetelt
-    // modul 0-s Model ID-val tér vissza, amíg nem kap újat (ugyanaz az ok, mint az EdgeTX-nél).
+    // The Model ID is sent again every time the module (re)appears: a module after a reset
+    // comes back with Model ID 0 until it gets a new one (the same reason as in EdgeTX).
     {
         bool found = _crsf->deviceFound();
         if (found && !_link_was_found) _crsf->sendModelId(_cfg->cfg.md.model_id);
@@ -381,21 +381,21 @@ void Engine::update(const uint16_t ch_out[CRSF_NUM_CHANNELS], const InputState& 
             _voice_link_was = link;
         }
 
-        // Az indulási gáz-figyelmeztetés abban a pillanatban, amikor először megjelenik.
+        // The start-up throttle warning at the moment it first appears.
         if (_thr_warn != _voice_thr_warn_was) {
             if (_thr_warn) playEvent(SE_THR_WARN);
             _voice_thr_warn_was = _thr_warn;
         }
 
-        // Linkminőség-szintek hiszterézissel, hogy a küszöb körül ingadozó érték ne váltogasson.
-        // Csak a romlást mondja be, a javulás néma.
+        // Link quality levels with hysteresis, so that a value hovering around the threshold does not keep switching.
+        // Only a deterioration is announced, an improvement is silent.
         LinkStats ls = _crsf->linkStats();
         if (ls.valid) {
             uint8_t tier = _voice_sig_tier;
             switch (tier) {
                 case 0: if (ls.lq < 50) tier = 2; else if (ls.lq < 70) tier = 1; break;
                 case 1: if (ls.lq < 50) tier = 2; else if (ls.lq >= 80) tier = 0; break;
-                default: if (ls.lq >= 60) tier = 1; break;   // kritikusból
+                default: if (ls.lq >= 60) tier = 1; break;   // from critical
             }
             if (tier > _voice_sig_tier) playEvent(tier == 2 ? SE_SIG_CRIT : SE_SIG_LOW);
             _voice_sig_tier = tier;
@@ -411,14 +411,14 @@ void Engine::update(const uint16_t ch_out[CRSF_NUM_CHANNELS], const InputState& 
     tickTimers(now);
 }
 
-// ── Telemetria-riasztások ────────────────────────────────────────────────────
-// Egy riasztás akkor szól, ha a szenzor friss és a feltétel 1 s-ig folyamatosan teljesül; amíg fennáll,
-// 15 s-onként ismétlődik. Nincs friss adat (pl. a vevő elveszett): nem szól, és újraindul a figyelés
-// (a kapcsolatvesztést a saját eseménye jelzi).
+// ── Telemetry alarms ────────────────────────────────────────────────────
+// An alarm sounds if the sensor is fresh and the condition has held continuously for 1 s; while it holds,
+// it repeats every 15 s. Without fresh data (e.g. the receiver is lost) it is silent and the monitoring restarts
+// (loss of the link is signalled by its own event).
 void Engine::sayTelem(uint8_t sensor) {
     if (!_voice || !_crsf) return;
     WireTelem t = _crsf->telemetry(_now); int32_t v;
-    if (!telem_get(t, sensor, &v)) { _voice->play(ETX_TELEM_LOST); return; }       // nincs friss adat: "telemetry lost"
+    if (!telem_get(t, sensor, &v)) { _voice->play(ETX_TELEM_LOST); return; }       // no fresh data: "telemetry lost"
     uint16_t seq[SAY_MAX]; int n = say_value(sensor, v, seq, SAY_MAX);
     for (int k = 0; k < n; k++) _voice->play(seq[k]);
 }
@@ -438,7 +438,7 @@ void Engine::updateLogic(InputState& in, const uint16_t* prev, uint32_t now) {
     in.logic = _lsev.update(_cfg->cfg.md.ls, x, now);
 }
 
-// Adjust GV (EdgeTX): érték és forrás szintalapú (amíg a feltétel áll), a léptetés az élre
+// Adjust GV (EdgeTX): value and source are level-based (while the condition holds), the step is on the edge
 void Engine::adjustGv(const SpecialFunction& f, const InputState& in, bool edge) {
     if (f.override_ch >= GVAR_MAX) return;
     WireGVar& g = _cfg->cfg.md.gv[f.override_ch];
@@ -470,13 +470,13 @@ void Engine::checkTelemAlarms(uint32_t now) {
     }
 }
 
-// ── Profilok ─────────────────────────────────────────────────────────────────
+// ── Profiles ─────────────────────────────────────────────────────────────────
 void Engine::setActive(uint16_t r, const char* rname, uint16_t m, const char* mname) {
-    char rn[sizeof _radio_name], mn[sizeof _model_name];               // a hívó gyakran a saját tárunkat adja: előbb másolat
+    char rn[sizeof _radio_name], mn[sizeof _model_name];               // the caller often passes our own storage: make a copy first
     snprintf(rn, sizeof rn, "%s", r && rname ? rname : ""); snprintf(mn, sizeof mn, "%s", r && m && mname ? mname : "");
     _radio = r; _model = r ? m : 0;
     memcpy(_radio_name, rn, sizeof rn); memcpy(_model_name, mn, sizeof mn);
-    if (_cfg && (_cfg->cfg.last_radio != _radio || _cfg->cfg.last_model != _model)) {   // újraindítás után is ezt töltjük be
+    if (_cfg && (_cfg->cfg.last_radio != _radio || _cfg->cfg.last_model != _model)) {   // this one is loaded after a restart too
         _cfg->cfg.last_radio = _radio; _cfg->cfg.last_model = _model; _cfg->markDirty();
     }
     if (_lib && _radio && _model) _lib->setLastModel(_radio, _model);
@@ -484,13 +484,13 @@ void Engine::setActive(uint16_t r, const char* rname, uint16_t m, const char* mn
 
 bool Engine::loadRadio(uint16_t r, bool send_model_id, bool persist) {
     if (!_lib) return false;
-    FsHold hold;                                          // az új rádió és a régi modell együtt ne vezéreljen
+    FsHold hold;                                          // the new radio and the old model should not control together
     RadioData* rd = new RadioData(); char nm[LIB_NAME] = {}; uint16_t last = 0;
     bool ok = _lib->loadRadio(r, *rd, nm, nullptr, nullptr, &last);
     if (ok) {
         _cfg->cfg.rd = *rd;
         setActive(r, nm, 0, nullptr);
-        // a legutóbbi modell, különben az első, különben alapértékek (mentetlen)
+        // the most recent model, otherwise the first, otherwise defaults (unsaved)
         if (!(last && loadModel(last, send_model_id, persist))) {
             LibItem first; int tot = 0;
             if (!(_lib->listModels(r, &first, 1, 0, &tot) == 1 && loadModel(first.id, send_model_id, persist))) {
@@ -509,10 +509,10 @@ bool Engine::loadModel(uint16_t m, bool send_model_id, bool persist) {
     bool ok = _lib->loadModel(_radio, m, *md, nm);
     if (ok) {
         _cfg->cfg.md = *md;
-        _lsev.reset();                                    // a logikai kapcsolók állapota (késleltetés, sticky) a modellé
+        _lsev.reset();                                    // the state of the logic switches (delay, sticky) belongs to the model
         resetTimers();
         if (persist) _cfg->markDirty();
-        if (send_model_id) _crsf->sendModelId(_cfg->cfg.md.model_id);   // azonnal, nem csak a következő újracsatlakozáskor
+        if (send_model_id) _crsf->sendModelId(_cfg->cfg.md.model_id);   // immediately, not only at the next reconnection
         setActive(_radio, _radio_name, m, nm);
     }
     delete md; return ok;
@@ -520,12 +520,12 @@ bool Engine::loadModel(uint16_t m, bool send_model_id, bool persist) {
 
 SaveResult Engine::saveActive() {
     if (!storeAvailable()) return SaveResult::FAILED;
-    if (!_radio) {                                        // még nincs rádió: a csatlakoztatott eszközhöz kötött újat
+    if (!_radio) {                                        // no radio yet: a new one bound to the connected device
         char nm[LIB_NAME]; snprintf(nm, sizeof nm, _vid ? "USB %04X:%04X" : "Radio", _vid, _pid);
         uint16_t r = _lib->newRadio(_vid ? _vid : MANUAL_VID, _vid ? _pid : 0, nm, _cfg->cfg.rd);
         if (!r) return SaveResult::FAILED;
         setActive(r, nm, 0, nullptr);
-    } else {                                              // a kötést (VID/PID) megtartja
+    } else {                                              // keeps the binding (VID/PID)
         RadioData* tmp = new RadioData(); uint16_t v = MANUAL_VID, p = 0;
         bool had = _lib->loadRadio(_radio, *tmp, nullptr, &v, &p); delete tmp;
         if (!had || !_lib->saveRadio(_radio, v, p, _radio_name, _model, _cfg->cfg.rd)) return SaveResult::FAILED;
@@ -542,13 +542,13 @@ SaveResult Engine::saveActive() {
 
 uint16_t Engine::newRadio(const char* name, uint8_t kind) {
     if (!storeAvailable()) return 0;
-    if (kind == RADIO_USB && !_vid) return 0;                           // nincs csatlakoztatott eszköz
-    FsHold hold;                                          // mint a loadRadio-nál
+    if (kind == RADIO_USB && !_vid) return 0;                           // no device connected
+    FsHold hold;                                          // as in loadRadio
     char nm[LIB_NAME];
     if (!sanitizeName(name, nm, sizeof nm)) snprintf(nm, sizeof nm, kind == RADIO_BUILTIN ? "BUILT-IN" : kind == RADIO_USB ? "USB %04X:%04X" : "DEVICE", _vid, _pid);
     RadioData* rd = new RadioData();
     if (kind == RADIO_MANUAL) *rd = _cfg->cfg.rd;
-    if (kind == RADIO_BUILTIN) rd->panel_io_on = true;                    // a saját gombok / potok
+    if (kind == RADIO_BUILTIN) rd->panel_io_on = true;                    // the own buttons / pots
     uint16_t r = _lib->newRadio(kind == RADIO_USB ? _vid : MANUAL_VID, kind == RADIO_USB ? _pid : 0, nm, *rd);
     if (r) {
         _cfg->cfg.rd = *rd; setActive(r, nm, 0, nullptr);
@@ -563,7 +563,7 @@ uint16_t Engine::newRadio(const char* name, uint8_t kind) {
 
 uint16_t Engine::newModel(const char* name, bool copyCurrent) {
     if (!storeAvailable()) return 0;
-    if (!_radio && saveActive() != SaveResult::OK) return 0;       // előbb legyen rádió (és benne a mostani modell)
+    if (!_radio && saveActive() != SaveResult::OK) return 0;       // first there should be a radio (with the current model in it)
     char nm[24]; if (!sanitizeName(name, nm, LIB_NAME)) snprintf(nm, sizeof nm, "MODEL %d", _lib->modelCount(_radio) + 1);
     ModelData* md = new ModelData();
     if (copyCurrent) *md = _cfg->cfg.md; else defaultModel(*md, _cfg->cfg.rd.panel_io_on);
@@ -574,7 +574,7 @@ uint16_t Engine::newModel(const char* name, bool copyCurrent) {
 
 bool Engine::deleteRadio(uint16_t r) {
     if (!_lib) return false;
-    {   LibItem it[16]; int tot = 0;                      // a modellek saját kezdőképernyői is
+    {   LibItem it[16]; int tot = 0;                      // the models' own home screens too
         for (int off = 0; ; off += 16) { int n = _lib->listModels(r, it, 16, off, &tot); for (int k = 0; k < n; k++) HomeFiles::remove(r, it[k].id); if (n < 16) break; } }
     if (!_lib->deleteRadio(r)) return false;
     if (r == _radio) setActive(0, nullptr, 0, nullptr);
@@ -619,7 +619,7 @@ void Engine::ensureBuiltinRadio() {
 
 void Engine::onDeviceConnected(uint16_t vid, uint16_t pid) {
     uint16_t r = _lib ? _lib->findRadio(vid, pid) : 0;
-    if (r && r != _radio) loadRadio(r, true, false);                    // nincs hozzá kötött rádió: marad a mostani (pl. a beépített)
+    if (r && r != _radio) loadRadio(r, true, false);                    // no radio bound to it: the current one stays (e.g. the built-in)
 }
 
 bool Engine::sanitizeName(const char* in, char* out, size_t out_sz) {
@@ -646,7 +646,7 @@ void Engine::applyNoProfileDefaults() {
     setActive(0, nullptr, 0, nullptr);
 }
 
-// Az aktív modell fájljába csak a kimenetet írja (újraindítás előtt, hogy induláskor ugyanaz legyen)
+// Writes only the output into the active model's file (before a restart, so that it is the same at start-up)
 void Engine::persistActiveOutput() {
     if (_lib && _radio && _model) _lib->setModelOut(_radio, _model, _cfg->cfg.md.profile_out);
 }

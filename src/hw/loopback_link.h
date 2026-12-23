@@ -1,13 +1,13 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Memórián belüli link a motor (LinkServer) és a kezelőfelület (LinkClient) között
+//  In-memory link between the engine (LinkServer) and the user interface (LinkClient)
 //
-//  Az RP2040 + panel felállásban a kettő egy 921600 baudos UART-on beszélt. Itt ugyanazon a chipen
-//  futnak, két külön taszkban (motor: core 1, UI: core 0), és a régi protokoll két egyirányú,
-//  zárolásmentes gyűrűpufferen (egy író, egy olvasó) megy át. A protokollt megtartottuk:
-//    - a motor és a UI így sosem nyúl egymás adataihoz közvetlenül (nincs szálbiztonsági kérdés),
-//    - a teljes, tesztelt szinkronizálási logika (HELLO, ACK/NAK, újraküldés, cache) változatlan,
-//    - egy külső kezelőfelület (pl. a régi ESP32-S3 panel) elvileg ugyanígy illeszthető maradna.
+//  In the RP2040 + panel setup the two talked over a 921600 baud UART. Here they run on the same
+//  chip, in two separate tasks (engine: core 1, UI: core 0), and the old protocol goes over two one-way,
+//  lock-free ring buffers (one writer, one reader). The protocol was kept:
+//    - this way the engine and the UI never touch each other's data directly (no thread safety questions),
+//    - the whole, tested synchronisation logic (HELLO, ACK/NAK, retransmission, cache) is unchanged,
+//    - an external user interface (e.g. the old ESP32-S3 panel) could in principle still be attached the same way.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <stdint.h>
 #include <stddef.h>
@@ -20,7 +20,7 @@ template <size_t N>
 struct SpscRing {
     static_assert((N & (N - 1)) == 0, "N must be a power of two");
     uint8_t buf[N];
-    std::atomic<size_t> head{0}, tail{0};      // head: író, tail: olvasó
+    std::atomic<size_t> head{0}, tail{0};      // head: writer, tail: reader
     size_t used() const { return head.load(std::memory_order_acquire) - tail.load(std::memory_order_acquire); }
     size_t space() const { return N - used(); }
     size_t push(const uint8_t* d, size_t n) {
@@ -41,13 +41,13 @@ struct SpscRing {
 
 class LoopbackLink {
 public:
-    // a motor oldala (LinkServer)
+    // the engine's side (LinkServer)
     struct EngineSide : LinkIO {
         LoopbackLink* o;
         int  read() override { return o->_toEng.pop(); }
         int  writable() override { return (int)o->_toUi.space(); }
         void write(const uint8_t* d, size_t n) override {
-            // A UI a másik magon üríti; ha (pl. egy hosszú companion-dump alatt) betelne, rövid ideig várunk.
+            // The UI drains it on the other core; if it filled up (e.g. during a long companion dump), we wait briefly.
             uint32_t waited = 0;
             while (n) {
                 size_t k = o->_toUi.push(d, n); d += k; n -= k;
@@ -55,7 +55,7 @@ public:
             }
         }
     };
-    // a UI oldala (LinkClient)
+    // the UI's side (LinkClient)
     struct UiSide : LinkTransport {
         LoopbackLink* o;
         size_t   write(const uint8_t* d, size_t n) override { return o->_toEng.push(d, n); }
@@ -69,7 +69,7 @@ public:
 
 private:
     SpscRing<16384> _toEng;
-    SpscRing<32768> _toUi;     // a motor küld többet (csatorna-folyam, ELRS-fa, tunnel); teli gyűrűnél a motor kicsit vár
+    SpscRing<32768> _toUi;     // the engine sends more (channel stream, ELRS tree, tunnel); with a full ring the engine waits a little
     uint32_t (*_ms)();
     void (*_yield)();
 };

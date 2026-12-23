@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Az EdgeTX angol hangcsomag (edgetx-sdcard-sounds, voices/en-US.csv) leírásából:
-  - src/audio/edgetx_en.h   : fájl -> azonosító -> szöveg táblázat (a firmware ebből építi a katalógust)
-  - src/audio/edgetx_ids.h  : a motor által használt azonosítók (időzítők, link, akku ...)
-  - web/AnyTxCompanion.html : a webes szerkesztő névtáblája (a /*ETX-NAMES*/ jelölők között)
+"""From the description of the EdgeTX English sound pack (edgetx-sdcard-sounds, voices/en-US.csv):
+  - src/audio/edgetx_en.h   : file -> id -> text table (the firmware builds the catalogue from this)
+  - src/audio/edgetx_ids.h  : ids used by the engine (timers, link, battery ...)
+  - web/AnyTxCompanion.html : name table of the web editor (between the /*ETX-NAMES*/ markers)
 
-Azonosítók (sávszámok) - VÁLTOZATLANOK MARADJANAK, a beállítások ezeket tárolják:
-  1..100   SYSTEM/0000..0099 (a kimondott 0..99 szám: SPOKEN_NUMBER_BASE + N, mint eddig)
-  111..123 a régi alapértelmezett eseményhangok helyén a megfelelő EdgeTX-fájl (így a meglévő
-           beállítások és alapértékek változtatás nélkül jók)
-  1000+N   minden más sor, N = a CSV "String ID" oszlopa
-  2000..2999 (futásidőben) a csomagban nem szereplő, saját .wav/.mp3 fájlok a nyelvi mappában
+Ids (track numbers) - MUST STAY UNCHANGED, the settings store these:
+  1..100   SYSTEM/0000..0099 (the spoken numbers 0..99: SPOKEN_NUMBER_BASE + N, as before)
+  111..123 the matching EdgeTX file in place of the old default event sounds (so the existing
+           settings and defaults are good without a change)
+  1000+N   every other row, N = the "String ID" column of the CSV
+  2000..2999 (at run time) own .wav/.mp3 files in the language folder that are not in the pack
 """
 import csv, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 rows = list(csv.DictReader(open(os.path.join(HERE, 'edgetx-en-US.csv'), encoding='utf-8')))
 
-COMPAT = {  # régi (OpenI6X-szerű) sávszám -> EdgeTX SYSTEM-fájl
+COMPAT = {  # old (OpenI6X-like) track number -> EdgeTX SYSTEM file
     111: 'minute0.wav', 112: 'minute1.wav', 113: 'timovr1.wav', 114: 'hello.wav', 115: 'telemok.wav',
     116: 'telemko.wav', 117: 'thralert.wav', 118: 'rssi_org.wav', 119: 'rssi_red.wav', 120: 'maxtrim.wav',
     121: 'mintrim.wav', 122: 'midtrim.wav', 123: 'inactiv.wav',
@@ -38,8 +38,8 @@ ent.sort()
 
 def cstr(s): return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 with open(os.path.join(ROOT, 'src/audio/edgetx_en.h'), 'w') as f:
-    f.write('#pragma once\n// GENERÁLT FÁJL - tools/gen_edgetx_sounds.py (forrás: tools/edgetx-en-US.csv, EdgeTX 2.12 hangcsomag)\n')
-    f.write('// Az SD-kártyán: /SOUNDS/en/SYSTEM/... és /SOUNDS/en/... (pontosan a hangcsomag zip-jének szerkezete).\n')
+    f.write('#pragma once\n// GENERATED FILE - tools/gen_edgetx_sounds.py (source: tools/edgetx-en-US.csv, EdgeTX 2.12 sound pack)\n')
+    f.write('// On the SD card: /SOUNDS/en/SYSTEM/... and /SOUNDS/en/... (exactly the structure of the sound pack\'s zip).\n')
     f.write('#include <stdint.h>\n\nstruct EtxSound { uint16_t id; const char* file; const char* text; const char* ctx; };\n\n')
     f.write('static const EtxSound EDGETX_EN[] = {\n')
     for fid, path, txt, ctx in ent: f.write('    { %d, %s, %s, %s },\n' % (fid, cstr(path), cstr(txt), cstr(ctx)))
@@ -59,11 +59,11 @@ named = {
     'ETX_TX_BAT_LOW': 'lowbatt.wav', 'ETX_BAT_CRIT': 'clobat.wav', 'ETX_WARNING': 'warnng.wav',
 }
 with open(os.path.join(ROOT, 'src/audio/edgetx_ids.h'), 'w') as f:
-    f.write('#pragma once\n// GENERÁLT FÁJL - tools/gen_edgetx_sounds.py. Az EdgeTX hangcsomag néhány fájljának sávszáma.\n')
-    f.write('// 1..100 = a kimondott 0..99 szám (SYSTEM/0000..0099), 111..123 = a régi eseményhangok helyén.\n\n')
+    f.write('#pragma once\n// GENERATED FILE - tools/gen_edgetx_sounds.py. Track numbers of some files of the EdgeTX sound pack.\n')
+    f.write('// 1..100 = the spoken numbers 0..99 (SYSTEM/0000..0099), 111..123 = in the places of the old event sounds.\n\n')
     for k, v in named.items(): f.write('#define %-18s %d   // %s\n' % (k, idof(v), v))
 
-# a webes szerkesztő névtáblája
+# name table of the web editor
 web = os.path.join(ROOT, 'web/AnyTxCompanion.html')
 if os.path.exists(web):
     s = open(web, encoding='utf-8').read()

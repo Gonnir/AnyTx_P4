@@ -1,7 +1,7 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Model: az RP2040 állapotának és beállításainak tükre a panelen.
-//  Arduino-független, hoston tesztelhető. A UI innen olvas; írni a LinkClient-en át.
+//  Model: a mirror of the RP2040's state and settings on the panel.
+//  Arduino-independent, testable on the host. The UI reads from here; it writes through LinkClient.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "anytx_link.h"
 #include <stdio.h>
@@ -9,59 +9,59 @@
 #define MODEL_MAX_ELRS     48
 
 struct Model {
-    // ── élő állapot ──
+    // ── live state ──
     WireFast fast = {};
     WireSlow slow = {};
     bool     have_fast = false, have_slow = false;
-    WireTelem telem = {};                // telemetria (MSG_TELEM, ~5 Hz)
+    WireTelem telem = {};                // telemetry (MSG_TELEM, ~5 Hz)
     bool     have_telem = false;
 
-    // ── kapcsolat ──
+    // ── connection ──
     uint32_t last_rx_ms   = 0;
-    bool     linked       = false;   // 2 s-on belül érkezett keret az RP-től
+    bool     linked       = false;   // a frame arrived from the RP within 2 s
     bool     hello_seen   = false;
     bool     proto_mismatch = false;
-    bool     synced       = false;   // a teljes beállításkészlet betöltve
+    bool     synced       = false;   // the complete set of settings is loaded
     uint16_t rp_fw = 0, rp_cfg_version = 0;
-    uint32_t err_count    = 0;       // elveszett / elutasított kérések
+    uint32_t err_count    = 0;       // lost / rejected requests
 
-    // ── beállítás-cache ──
+    // ── settings cache ──
     WireGlobal      global = {};
     WireSound       sound  = {};
     WireProfileMeta prof   = {};
     WireTimer       tm[LINK_MAX_TIMERS]   = {};
     WireSF          sf[LINK_MAX_SF]       = {};
     WireCal         cal[LINK_MAX_AXES]    = {};
-    WirePanelPin    pio[LINK_PANEL_SLOTS] = {};      // a panel JP1-lábai (0..6) és az ADS1115 A0..A3 (7..10) és a bővítő potméterei (11..14) funkciója (globális)
-    // a modell (EdgeTX-szerkezet, shared/model_def.h)
-    WireName        in_name[NUM_INPUTS] = {};        // a bemenetek neve
-    WireExpo        expo[EXPO_MAX] = {};             // a bemenetek sorai
-    WireMixLine     mixl[MIXL_MAX] = {};             // a keverősorok
-    WireOutput      out[NUM_OUTPUTS] = {};           // a kimenetek
+    WirePanelPin    pio[LINK_PANEL_SLOTS] = {};      // function of the panel's JP1 pins (0..6), the ADS1115 A0..A3 (7..10) and the expander's potentiometers (11..14) (global)
+    // the model (EdgeTX structure, shared/model_def.h)
+    WireName        in_name[NUM_INPUTS] = {};        // the names of the inputs
+    WireExpo        expo[EXPO_MAX] = {};             // the lines of the inputs
+    WireMixLine     mixl[MIXL_MAX] = {};             // the mix lines
+    WireOutput      out[NUM_OUTPUTS] = {};           // the outputs
     WireCurve       curve[CURVE_MAX] = {};           // CV1..CV16
     WireTrims       trims = {};                      // T1..T8
     WireGVar        gv[GVAR_MAX] = {};               // GV1..GV9
-    WireLogic       ls[LS_MAX] = {};                 // logikai kapcsolók; az állapotuk: fast.ls_state
-    WireTAlarm      talarm[TELEM_MAX_ALARMS] = {};   // telemetria-riasztások
-    // a rádió (input-profil)
-    WireControl     ctl[CTL_MAX] = {};               // a betanított vezérlők neve
-    WireTrimBtns    tbtn = {};                       // a trimek gombjai
-    uint16_t        sync_left = 0;                   // a szinkronból hátralévő kérések (a UI folyamatjelzéséhez)
-    uint32_t rev = 0;                // minden cache-változáskor nő: a UI ebből tudja, mikor frissítsen
+    WireLogic       ls[LS_MAX] = {};                 // logic switches; their state: fast.ls_state
+    WireTAlarm      talarm[TELEM_MAX_ALARMS] = {};   // telemetry alarms
+    // the radio (input profile)
+    WireControl     ctl[CTL_MAX] = {};               // names of the taught controls
+    WireTrimBtns    tbtn = {};                       // the buttons of the trims
+    uint16_t        sync_left = 0;                   // requests left in the synchronisation (for the UI's progress display)
+    uint32_t rev = 0;                // increases on every cache change: this tells the UI when to refresh
 
-    // ── könyvtár (lapozva): [LIB_RADIOS] a rádiók, [LIB_MODELS] a lib_radio rádió modelljei ──
+    // ── library (paged): [LIB_RADIOS] the radios, [LIB_MODELS] the models of radio lib_radio ──
     WireLibItem   lib[2][LINK_LIB_PAGE] = {};
-    uint8_t       lib_n[2] = {};                 // a lapon érkezett tételek
+    uint8_t       lib_n[2] = {};                 // items received on the page
     uint16_t      lib_total[2] = {}, lib_off[2] = {};
     uint16_t      lib_radio = 0;
-    bool          lib_have[2] = {};              // megjött-e a kért lap (az üres lap is)
+    bool          lib_have[2] = {};              // whether the requested page has arrived (an empty page too)
     WireDiag      diag = {};
     bool          have_diag = false;
     WireElrsParam elrs[MODEL_MAX_ELRS] = {};
     bool          elrs_valid[MODEL_MAX_ELRS] = {};
 
-    // ── segédek ──
-    // A bemenet neve ("Ail"), vagy "I3", ha nincs
+    // ── helpers ──
+    // Name of the input ("Ail"), or "I3" if it has none
     const char* inputName(uint8_t i, char* b, int n) const {
         if (i >= NUM_INPUTS) { b[0] = 0; return b; }
         io_name(in_name[i].name, IO_NAME, b, n);
@@ -75,9 +75,9 @@ struct Model {
         return b;
     }
     bool flag(uint8_t f) const { return have_slow && (slow.flags & f); }
-    int  chPercent(uint8_t i) const {               // -100..+100, a kimenetről
+    int  chPercent(uint8_t i) const {               // -100..+100, from the output
         if (i >= LINK_NUM_CHANNELS) return 0;
-        int d = ((int)fast.ch[i] - 992) * 100, v = (d + (d >= 0 ? 409 : -409)) / 819;   // kerekítve (a 6 állású kapcsoló +20%-a ne +19 legyen)
+        int d = ((int)fast.ch[i] - 992) * 100, v = (d + (d >= 0 ? 409 : -409)) / 819;   // rounded (the 6-position switch's +20% should not become +19)
         return v < -100 ? -100 : (v > 100 ? 100 : v);
     }
 };

@@ -1,6 +1,6 @@
 #pragma once
-// Special Functions: EdgeTX-stílusú, kapcsoló által vezérelt lista (max. 12 sor). Egy sor egy mondat:
-// "trigger, mikor, funkció, értékek", pl. "Button 3 pressed  ->  Play sound 217".
+// Special Functions: EdgeTX-style list driven by switches (max. 12 rows). One row is one sentence:
+// "trigger, when, function, values", e.g. "Button 3 pressed  ->  Play sound 217".
 #include <lvgl.h>
 #include "../app/model.h"
 #include "../app/link_client.h"

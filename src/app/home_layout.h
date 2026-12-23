@@ -1,6 +1,6 @@
 #pragma once
-// A kezdőképernyő elrendezése (oldalak és widgetek) és a virtuális gombok / tengelyek beállítása.
-// A panel saját beállítása (nem modellenként): a tárolón (SD / belső flash) a home.bin fájlban él.
+// Layout of the home screen (pages and widgets) and the settings of the virtual buttons / axes.
+// The panel's own setting (not per model): lives in the file home.bin on the storage (SD / internal flash).
 #include <atomic>
 #include <stdint.h>
 #include <string.h>
@@ -11,43 +11,43 @@
 
 #define HOME_MAX_PAGES    6
 #define HOME_MAX_WIDGETS  8
-#define HOME_VIRT_MAX     16          // virtuális gombok (Virt 1-16)
-#define HOME_VIRT_NAME    10          // a név legfeljebb 9 karakter + lezáró 0
-#define HOME_VAX_MAX      8           // virtuális tengelyek (VAxis 1-8)
-#define HOME_IMG_MAX      8           // képes widgetek képhelyei (a widget wstart-ja: 1..8)
-#define HOME_IMG_NAME     48          // a kép fájlneve az images mappában, legfeljebb 47 karakter
+#define HOME_VIRT_MAX     16          // virtual buttons (Virt 1-16)
+#define HOME_VIRT_NAME    10          // the name is at most 9 characters + a terminating 0
+#define HOME_VAX_MAX      8           // virtual axes (VAxis 1-8)
+#define HOME_IMG_MAX      8           // picture slots of the picture widgets (the widget's wstart: 1..8)
+#define HOME_IMG_NAME     48          // file name of the picture in the images folder, at most 47 characters
 
-// A virtuális tengely fajtája (a widgetje ehhez igazodik)
+// Kind of the virtual axis (its widget follows this)
 enum VaxKind : uint8_t { VAX_SLIDER = 0, VAX_SPRING, VAX_SW6, VAX_KIND_COUNT };
 inline const char* vax_kind_name(uint8_t k) { static const char* const N[] = { "Slider", "Spring slider", "6-pos switch" }; return k < VAX_KIND_COUNT ? N[k] : "?"; }
-// A 6 állású kapcsoló állásai (%): a -100..100 tartomány hat egyenlő lépésben
+// Positions of the 6-position switch (%): the -100..100 range in six equal steps
 inline int vax_sw6_value(int pos) { return -100 + pos * 40; }
 inline int vax_sw6_pos(int v) { int p = (v + 100 + 20) / 40; return p < 0 ? 0 : (p > 5 ? 5 : p); }
 
 enum HomeWidget : uint8_t {
     HW_NONE = 0,
-    HW_GIMBALS,      // a két bot (Mode 2) a trimekkel és az AETR-értékekkel
-    HW_TRIMS,        // csak a trimek: CH1-4 és minden csatorna, amelyhez trim-gomb tartozik
-    HW_TIMER,        // egy időzítő nagyban (ív, választható)
-    HW_TIMERS,       // az összes engedélyezett időzítő kicsiben
-    HW_LINK,         // teljes link-statisztika (3 × 3 csempe)
-    HW_LINK_BAR,     // tömör link-sor: LQ, RSSI, SNR, TX teljesítmény
-    HW_CH1_8,        // csatorna-sávok
+    HW_GIMBALS,      // the two sticks (Mode 2) with the trims and the AETR values
+    HW_TRIMS,        // only the trims: CH1-4 and every channel that has a trim button
+    HW_TIMER,        // one timer in large (arc, selectable)
+    HW_TIMERS,       // all enabled timers in small
+    HW_LINK,         // complete link statistics (3 × 3 tiles)
+    HW_LINK_BAR,     // compact link row: LQ, RSSI, SNR, TX power
+    HW_CH1_8,        // channel bars
     HW_CH5_12,
     HW_CH9_16,
     HW_CH_ALL,
-    HW_VIRT,         // virtuális gombok (2/4/6/8 db, a widget saját beállítása)
-    HW_MODEL,        // aktív modell / profil, bemenet
-    HW_VIRT_BIG,     // virtuális gombok nagyban: 2 oszlop, kétszeres magasság, nagy felirat
-    HW_VAX1,         // HW_VAX1 + i: a VAxis i+1 saját widgetje (csúszka vagy 6 állású kapcsoló, a fajtája szerint)
+    HW_VIRT,         // virtual buttons (2/4/6/8, the widget's own setting)
+    HW_MODEL,        // active model / profile, input
+    HW_VIRT_BIG,     // virtual buttons in large: 2 columns, double height, large label
+    HW_VAX1,         // HW_VAX1 + i: the own widget of VAxis i+1 (slider or 6-position switch, according to its kind)
     HW_VAX8 = HW_VAX1 + HOME_VAX_MAX - 1,
-    HW_TIMER_SLIM,   // időzítő egy vékony sorban (név, idő, állapot)
-    HW_TIMER_HUGE,   // időzítő nagyon nagy számokkal (messziről is olvasható)
-    HW_IMAGE,        // választott kép az SD images mappájából (egy nagy gomb méretében), mellette a preset neve (ui/model_image.h)
-    HW_TELEM,        // 1-3 telemetria-szenzor egy sorban (wstart = 1. TS_* szenzor, tsens = 2. és 3.; 0: nincs; shared/telem.h)
-    HW_GPS,          // a modell utolsó GPS-pozíciója QR-kóddal (ui/gpslog.h), 2 egység
-    HW_STICK,        // egy bot a trimjeivel és 4 választott csatorna sávja (wcfg), 2 egység
-    HW_CLASSIC,      // a régi S3-as kezdőképernyő: két bot trimekkel, köztük időzítő-gyűrű és link-chipek, alul CH5-8; 5 egység
+    HW_TIMER_SLIM,   // timer in one thin row (name, time, state)
+    HW_TIMER_HUGE,   // timer with very large digits (readable from a distance)
+    HW_IMAGE,        // a chosen picture from the SD images folder (the size of a big button), with the preset's name next to it (ui/model_image.h)
+    HW_TELEM,        // 1-3 telemetry sensors in a row (wstart = 1st TS_* sensor, tsens = 2nd and 3rd; 0: none; shared/telem.h)
+    HW_GPS,          // the model's last GPS position with a QR code (ui/gpslog.h), 2 units
+    HW_STICK,        // one stick with its trims and the bars of 4 chosen channels (wcfg), 2 units
+    HW_CLASSIC,      // the old S3 home screen: two sticks with trims, a timer ring and link chips between them, CH5-8 at the bottom; 5 units
     HW_COUNT
 };
 #define HOME_CLASSIC_UNITS 5
@@ -63,41 +63,41 @@ inline const char* home_widget_name(uint8_t w) {
     return w < HW_COUNT ? N[w] : "?";
 }
 
-// ─── v3 (aktuális) ───────────────────────────────────────────────────────────
-// A gomb-widgetek saját darabszámot kapnak (wcount), és alapból ott folytatják a számozást, ahol az előző
-// gomb-widget abbahagyta (oldalak sorrendjében, fentről lefelé). wstart > 0: a widget a Virt wstart-tól indul
-// (pl. ugyanaz a készlet egy másik oldalon is), és innen folytatódik tovább a számozás.
+// ─── v3 (current) ───────────────────────────────────────────────────────────
+// The button widgets get their own count (wcount), and by default continue the numbering where the previous
+// button widget left off (in page order, top to bottom). wstart > 0: the widget starts from Virt wstart
+// (e.g. the same set on another page), and the numbering continues from there.
 struct HomeLayout {
     uint8_t  magic   = 0xA7;
     uint8_t  version = 3;
     uint8_t  pages   = 1;
-    uint8_t  w[HOME_MAX_PAGES][HOME_MAX_WIDGETS]      = { { HOME_DEFAULT_PAGE } };   // a lapprofil adja: pont egy oldal
-    uint8_t  wcount[HOME_MAX_PAGES][HOME_MAX_WIDGETS] = {};   // gomb-widget: 2 / 4 / 6 / 8
-    uint8_t  wstart[HOME_MAX_PAGES][HOME_MAX_WIDGETS] = {};   // gomb-widget: 0 = folytatás, 1..16 = ettől a Virt-től
-    uint16_t virt_toggle = 0;                                  // bit i: a Virt i+1 a képernyőn reteszel
+    uint8_t  w[HOME_MAX_PAGES][HOME_MAX_WIDGETS]      = { { HOME_DEFAULT_PAGE } };   // given by the board profile: exactly one page
+    uint8_t  wcount[HOME_MAX_PAGES][HOME_MAX_WIDGETS] = {};   // button widget: 2 / 4 / 6 / 8
+    uint8_t  wstart[HOME_MAX_PAGES][HOME_MAX_WIDGETS] = {};   // button widget: 0 = continue, 1..16 = from this Virt
+    uint16_t virt_toggle = 0;                                  // bit i: Virt i+1 latches on the screen
     char     virt_name[HOME_VIRT_MAX][HOME_VIRT_NAME] = {};
     uint8_t  vax_kind[HOME_VAX_MAX]  = {};                     // VaxKind
-    int8_t   vax_value[HOME_VAX_MAX] = {};                     // utolsó állás, %: újraindítás után is ott marad, mint egy potméter
+    int8_t   vax_value[HOME_VAX_MAX] = {};                     // last position, %: stays there after a restart too, like a potentiometer
     char     vax_name[HOME_VAX_MAX][HOME_VIRT_NAME] = {};
-    // A képes widgetek (HW_IMAGE) választott képei: a widget wstart-ja a hely sorszáma (1..8, 0: nincs kép).
-    // A struktúra végén van: a régebbi (rövidebb) v3-as fájlok is betölthetők, akkor itt minden üres.
+    // Chosen pictures of the picture widgets (HW_IMAGE): the widget's wstart is the slot number (1..8, 0: no picture).
+    // At the end of the structure: older (shorter) v3 files can be loaded too, everything here is empty then.
     char     img_name[HOME_IMG_MAX][HOME_IMG_NAME] = {};
-    // A telemetria-widget (HW_TELEM) 2. és 3. szenzora (az 1. a wstart); 0 = nincs. A végén: a régebbi fájlokban 0.
+    // 2nd and 3rd sensors of the telemetry widget (HW_TELEM) (the 1st is wstart); 0 = none. At the end: 0 in older files.
     uint8_t  tsens[HOME_MAX_PAGES][HOME_MAX_WIDGETS][2] = {};
-    // A botos widgetek (HW_GIMBALS, HW_STICK) beállítása, 8 hely (home_cfg_*). A végén: a régebbi fájlokban 0 = alap.
+    // Settings of the stick widgets (HW_GIMBALS, HW_STICK), 8 slots (home_cfg_*). At the end: 0 = default in older files.
     uint8_t  wcfg[HOME_MAX_PAGES][HOME_MAX_WIDGETS][8] = {};
 };
 #define HOME_DEF_VIRT_COUNT 4
-#define HOME_V3_BASE offsetof(HomeLayout, img_name)   // a képhelyek nélküli v3-as fájl mérete
+#define HOME_V3_BASE offsetof(HomeLayout, img_name)   // size of the v3 file without picture slots
 
-// Érvényes képfájlnév-e: nem üres, csak látható ASCII, nincs benne útvonal (/, \) és nem ".." stb.
+// Is it a valid picture file name: not empty, only visible ASCII, contains no path (/, \) and is not ".." etc.
 inline bool home_image_name_ok(const char* n) {
     if (!n || !n[0] || n[0] == '.') return false;
     for (const char* c = n; *c; c++) if ((uint8_t)*c < 32 || (uint8_t)*c > 126 || *c == '/' || *c == '\\' || *c == ':') return false;
     return true;
 }
 
-// ─── a régi fájlok (v1: oldalak + 8 gomb, v2: + tengelyek) ─────────────────────
+// ─── the old files (v1: pages + 8 buttons, v2: + axes) ─────────────────────
 struct HomeLayoutV2 {
     uint8_t magic, version, pages;
     uint8_t w[HOME_MAX_PAGES][HOME_MAX_WIDGETS];
@@ -107,13 +107,13 @@ struct HomeLayoutV2 {
 };
 #define HOME_V1_SIZE offsetof(HomeLayoutV2, vax_kind)
 
-// ─── A botos widgetek beállítása (wcfg) ──────────────────────────────────────
-// Csatorna-hely: 0 = alap, 1..16 = CH1..CH16, + HCFG_INV: a mutatott állás fordítva. Trim-hely: 0 = alap, 1..8 = T1..T8, 9 = nincs.
-//   HW_GIMBALS, HW_CLASSIC: 0 bal X, 1 bal Y, 2 jobb X, 3 jobb Y (alap CH4, CH3, CH1, CH2 - Mode 2); 4..7 a trimjeik (alap T4, T3, T1, T2)
-//   HW_STICK:   0 X, 1 Y (alap CH1, CH2); 2, 3 a trimjeik (alap T1, T2); 4..7 a sávok csatornái (alap CH5..CH8)
+// ─── Settings of the stick widgets (wcfg) ──────────────────────────────────────
+// Channel slot: 0 = default, 1..16 = CH1..CH16, + HCFG_INV: the position shown is reversed. Trim slot: 0 = default, 1..8 = T1..T8, 9 = none.
+//   HW_GIMBALS, HW_CLASSIC: 0 left X, 1 left Y, 2 right X, 3 right Y (default CH4, CH3, CH1, CH2 - Mode 2); 4..7 their trims (default T4, T3, T1, T2)
+//   HW_STICK:   0 X, 1 Y (default CH1, CH2); 2, 3 their trims (default T1, T2); 4..7 the channels of the bars (default CH5..CH8)
 #define HCFG_INV       0x80
 #define HCFG_TRIM_NONE 9
-inline bool home_two_sticks(uint8_t t) { return t == HW_GIMBALS || t == HW_CLASSIC; }     // két bot, ugyanazzal a beállítással
+inline bool home_two_sticks(uint8_t t) { return t == HW_GIMBALS || t == HW_CLASSIC; }     // two sticks, with the same settings
 inline bool home_has_cfg(uint8_t t) { return home_two_sticks(t) || t == HW_STICK; }
 inline bool home_cfg_is_trim(uint8_t t, int k) { return home_two_sticks(t) ? k >= 4 : (k == 2 || k == 3); }
 inline int  home_cfg_default(uint8_t t, int k) {
@@ -124,12 +124,12 @@ inline bool home_cfg_byte_ok(uint8_t t, int k, uint8_t b) {
     if (home_cfg_is_trim(t, k)) return b <= HCFG_TRIM_NONE;
     return (b & 0x7F) <= 16;
 }
-inline int home_cfg_ch(const HomeLayout& l, int p, int i, int k, bool* inv) {      // a csatorna (0..15); inv: fordítva
+inline int home_cfg_ch(const HomeLayout& l, int p, int i, int k, bool* inv) {      // the channel (0..15); inv: reversed
     uint8_t b = l.wcfg[p][i][k]; int c = b & 0x7F;
     if (inv) *inv = (b & HCFG_INV) != 0;
     return c >= 1 && c <= 16 ? c - 1 : home_cfg_default(l.w[p][i], k);
 }
-inline int home_cfg_trim(const HomeLayout& l, int p, int i, int k) {               // a trim (0..7), -1: nincs
+inline int home_cfg_trim(const HomeLayout& l, int p, int i, int k) {               // the trim (0..7), -1: none
     uint8_t b = l.wcfg[p][i][k];
     if (b == HCFG_TRIM_NONE) return -1;
     return b >= 1 && b <= 8 ? b - 1 : home_cfg_default(l.w[p][i], k);
@@ -138,7 +138,7 @@ inline int home_page_widgets(const HomeLayout& l, int p) {
     int n = 0; while (n < HOME_MAX_WIDGETS && l.w[p][n] != HW_NONE) n++; return n;
 }
 
-// Betöltés után / szerkesztéskor: érvénytelen értékek javítása; a widget-listák tömörítése (nincs lyuk).
+// After loading / while editing: repairing invalid values; compacting the widget lists (no holes).
 inline void home_sanitize(HomeLayout& l) {
     if (l.magic != 0xA7 || l.version != 3) { l = HomeLayout{}; return; }
     for (int i = 0; i < HOME_VAX_MAX; i++) {
@@ -175,7 +175,7 @@ inline void home_sanitize(HomeLayout& l) {
         l.virt_name[i][HOME_VIRT_NAME - 1] = 0;
         for (char* c = l.virt_name[i]; *c; c++) if ((uint8_t)*c < 32 || (uint8_t)*c > 126) *c = '?';
     }
-    // képhelyek: a hibás nevek és a már egyik widget által sem használt helyek törlődnek
+    // picture slots: bad names and slots no longer used by any widget are deleted
     uint8_t usedImg = 0;
     for (int p = 0; p < l.pages; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++)
         if (l.w[p][i] == HW_IMAGE && l.wstart[p][i]) usedImg |= (uint8_t)(1u << (l.wstart[p][i] - 1));
@@ -185,13 +185,13 @@ inline void home_sanitize(HomeLayout& l) {
     }
 }
 
-// Egy képes widget választott képe ("" ha nincs).
+// The chosen picture of a picture widget ("" if none).
 inline const char* home_image_of(const HomeLayout& l, int p, int i) {
     if (p < 0 || p >= HOME_MAX_PAGES || i < 0 || i >= HOME_MAX_WIDGETS || l.w[p][i] != HW_IMAGE) return "";
     int s = l.wstart[p][i]; return (s >= 1 && s <= HOME_IMG_MAX) ? l.img_name[s - 1] : "";
 }
-// Kép választása egy képes widgethez (name == "" vagy nullptr: nincs kép). A widget saját helyet kap: a meglévőt,
-// ha csak ő használja, különben az első szabadot. false: mind a 8 hely foglalt.
+// Choosing a picture for a picture widget (name == "" or nullptr: no picture). The widget gets its own slot: the existing one
+// if only it uses that, otherwise the first free one. false: all 8 slots are taken.
 inline bool home_image_set(HomeLayout& l, int p, int i, const char* name) {
     if (p < 0 || p >= HOME_MAX_PAGES || i < 0 || i >= HOME_MAX_WIDGETS || l.w[p][i] != HW_IMAGE) return false;
     if (!name || !name[0]) { l.wstart[p][i] = 0; return true; }
@@ -208,14 +208,14 @@ inline bool home_image_set(HomeLayout& l, int p, int i, const char* name) {
     return true;
 }
 
-// A fájl tartalmából (bármelyik verzió) a mai elrendezés. A régi fájlokban minden gomb-widget a Virt 1-től
-// a régi közös darabszámig mutatta a gombokat: ezt tartja meg (wstart = 1).
-// Kívülről (companion: mentés visszaállítása) módosított elrendezés-fájlok számlálója; a panel ebből tölti újra.
+// The current layout from the contents of the file (any version). In old files every button widget showed the buttons from Virt 1
+// to the old common count: this is kept (wstart = 1).
+// Counter of layout files modified from outside (companion: restoring a backup); the panel reloads based on this.
 inline std::atomic<uint32_t>& home_file_rev() { static std::atomic<uint32_t> r{0}; return r; }
 
 inline bool home_from_bytes(const uint8_t* b, size_t n, HomeLayout& out) {
     if (n < 2 || b[0] != 0xA7) return false;
-    if (b[1] == 3) {                         // a képhelyek nélküli (régebbi, rövidebb) v3-as fájl is jó: ott üresek
+    if (b[1] == 3) {                         // a v3 file without the picture slots (older, shorter) is fine too: they are empty there
         if (n < HOME_V3_BASE) return false;
         HomeLayout l; memcpy(&l, b, n < sizeof l ? n : sizeof l); home_sanitize(l); out = l; return true;
     }
@@ -232,8 +232,8 @@ inline bool home_from_bytes(const uint8_t* b, size_t n, HomeLayout& out) {
     home_sanitize(l); out = l; return true;
 }
 
-// Egy gomb-widget első gombja (0 alapú) és darabszáma; a számozás oldalak / widgetek sorrendjében folytatódik.
-// A 16 fölé lógó gombok elmaradnak (count kisebb lesz).
+// First button (0-based) and count of a button widget; the numbering continues in the order of pages / widgets.
+// Buttons beyond 16 are left out (count becomes smaller).
 inline bool home_virt_range(const HomeLayout& l, int page, int idx, int* first, int* count) {
     int next = 0;
     for (int p = 0; p < l.pages; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++) {
@@ -246,18 +246,18 @@ inline bool home_virt_range(const HomeLayout& l, int page, int idx, int* first, 
     }
     *first = 0; *count = 0; return false;
 }
-// ─── Szabványos widget-méret ─────────────────────────────────────────────────
-// A kezdőképernyő egy oszlopa HOME_PAGE_UNITS egységnyi magas: ennyi 1 egységes widget görgetés nélkül kitölti.
-// Minden widget egész számú egység magas (1, 2, ...); k egység = k * HOME_UNIT_PX + (k - 1) * HOME_GAP_PX pixel.
-// Több egység egy oldalon: az oldal görgethető marad.
-// Az egységek száma és mérete a lapprofilból jön (ui/form.h): a fájlformátum és az elrendezés mindkét lapon azonos.
+// ─── Standard widget size ─────────────────────────────────────────────────
+// One column of the home screen is HOME_PAGE_UNITS units high: this many 1-unit widgets fill it without scrolling.
+// Every widget is a whole number of units high (1, 2, ...); k units = k * HOME_UNIT_PX + (k - 1) * HOME_GAP_PX pixels.
+// More units on a page: the page stays scrollable.
+// The number and size of the units come from the board profile (ui/form.h): the file format and the layout are the same on both boards.
 constexpr int home_units_px(int k) { return k <= 0 ? 0 : k * HOME_UNIT_PX + (k - 1) * HOME_GAP_PX; }
-// A virtuálisgomb-widget rácsa: oszlopok és sorok (normál: 1-4 oszlop, 1-2 sor; nagy: 2 oszlop, soronként 2 egység).
+// Grid of the virtual button widget: columns and rows (normal: 1-4 columns, 1-2 rows; big: 2 columns, 2 units per row).
 inline void home_virt_grid(bool big, int n, int* cols, int* rows) {
     int c = big ? (n <= 1 ? 1 : 2) : (n <= 4 ? (n < 1 ? 1 : n) : (n <= 6 ? 3 : 4));
     *cols = c; *rows = n <= 0 ? 1 : (n + c - 1) / c;
 }
-// Egy widget magassága egységekben. trims: a "Trims only" widget sorainak száma (a modelltől függ, csak ott számít).
+// Height of a widget in units. trims: number of rows in the "Trims only" widget (depends on the model, matters only there).
 inline int home_widget_units(const HomeLayout& l, int p, int i, int trimCount) {
     if (p < 0 || p >= HOME_MAX_PAGES || i < 0 || i >= HOME_MAX_WIDGETS) return 0;
     uint8_t t = l.w[p][i];
@@ -272,21 +272,21 @@ inline int home_widget_units(const HomeLayout& l, int p, int i, int trimCount) {
             int cols, rows; home_virt_grid(t == HW_VIRT_BIG, c, &cols, &rows);
             return t == HW_VIRT_BIG ? rows * 2 : rows;
         }
-        default: return t < HW_COUNT ? 1 : 0;              // idők, link-sor, csatornák (8), modell, tengelyek, telemetria
+        default: return t < HW_COUNT ? 1 : 0;              // times, link row, channels (8), model, axes, telemetry
     }
 }
 inline int home_page_units(const HomeLayout& l, int p, int trimCount) {
     int u = 0; for (int i = 0; i < HOME_MAX_WIDGETS; i++) u += home_widget_units(l, p, i, trimCount); return u;
 }
 
-// A telemetria-widget választott szenzorai sorban (a 0-k kimaradnak); a darabszám 0..3.
+// The chosen sensors of the telemetry widget in order (the 0s are left out); the count is 0..3.
 inline int home_telem_sensors(const HomeLayout& l, int p, int i, uint8_t out[3]) {
     if (p < 0 || p >= HOME_MAX_PAGES || i < 0 || i >= HOME_MAX_WIDGETS || l.w[p][i] != HW_TELEM) return 0;
     uint8_t v[3] = { l.wstart[p][i], l.tsens[p][i][0], l.tsens[p][i][1] }; int n = 0;
     for (uint8_t x : v) if (x && x < TS_COUNT) out[n++] = x;
     return n;
 }
-// Widget-adatok cseréje / másolása két hely között (sorrend, törlés a szerkesztőben)
+// Swapping / copying widget data between two places (order, delete in the editor)
 inline void home_widget_swap(HomeLayout& l, int p, int i, int j) {
     uint8_t t;
     t = l.w[p][i]; l.w[p][i] = l.w[p][j]; l.w[p][j] = t;
@@ -302,7 +302,7 @@ inline void home_widget_remove(HomeLayout& l, int p, int idx) {
     memset(l.wcfg[p][HOME_MAX_WIDGETS - 1], 0, 8);
 }
 
-// A kint lévő gomb-widgetek által használt Virt-ek (bitmaszk).
+// The Virts used by the placed button widgets (bit mask).
 inline uint16_t home_virt_used(const HomeLayout& l) {
     uint16_t m = 0;
     for (int p = 0; p < l.pages; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++) if (home_is_virt(l.w[p][i])) {
@@ -312,7 +312,7 @@ inline uint16_t home_virt_used(const HomeLayout& l) {
     return m;
 }
 
-// A Virt i+1 megjelenített neve (ha nincs saját neve: "Virt N").
+// Displayed name of Virt i+1 (if it has no name of its own: "Virt N").
 inline const char* home_virt_label(const HomeLayout* l, int i, char* b, int n) {
     if (l && i >= 0 && i < HOME_VIRT_MAX && l->virt_name[i][0]) { strncpy(b, l->virt_name[i], n - 1); b[n - 1] = 0; }
     else snprintf(b, n, "Virt %d", i + 1);

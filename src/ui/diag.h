@@ -1,6 +1,6 @@
 #pragma once
-// Input Info: USB-felsorolás diagnosztika (hol akad el a vezérlő), nyers jelentés hexben, élő tengelyek és
-// gombok, valamint a CRSF/ELRS vonal számlálói. Az adatot az RP2040 küldi, amíg az oldal nyitva van.
+// Input Info: USB enumeration diagnostics (where the controller gets stuck), the raw report in hex, live axes and
+// buttons, and the counters of the CRSF/ELRS line. The data is sent by the RP2040 while the page is open.
 #include <lvgl.h>
 #include "../app/model.h"
 #include "../app/link_client.h"

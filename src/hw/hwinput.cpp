@@ -1,5 +1,5 @@
-// Gombok (felhúzóval, GND-re húzva) és forgó enkóder. Az enkóder megszakítással megy, mert a loop() egy-egy köre a rajzolás alatt
-// akár 30-40 ms is lehet, és a gyors forgatás lépései elvesznének; a gombokat a loop() kérdezi le (20 ms-os szűréssel).
+// Buttons (with pull-up, pulled to GND) and a rotary encoder. The encoder uses an interrupt, because one round of loop() can take
+// as long as 30-40 ms while drawing, and the steps of a fast turn would be lost; the buttons are polled by loop() (with 20 ms filtering).
 #include "log.h"
 #include <Arduino.h>
 #include "hwinput.h"
@@ -33,7 +33,7 @@ void hwinput_begin() {
     if (encOn) {
         pinMode(PIN_ENC_A, INPUT_PULLUP); pinMode(PIN_ENC_B, INPUT_PULLUP);
         dec.stepsPerDetent = ENC_STEPS == 2 ? 2 : 4;
-        dec.step(digitalRead(PIN_ENC_A), digitalRead(PIN_ENC_B));        // kezdőállapot
+        dec.step(digitalRead(PIN_ENC_A), digitalRead(PIN_ENC_B));        // initial state
         attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), enc_isr, CHANGE);
         attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), enc_isr, CHANGE);
         any = true;

@@ -1,10 +1,10 @@
 #pragma once
-// Setup wizard: kérdésekkel végigvezet a modell csatornáinak és trim-gombjainak beállításán
-// (repülő: quad / repülő / V-tail / szárnyas elevon / ikermotoros differenciális tolóerő;
-//  autó: kormány + ESC, lánctalpas keverés; hajó: kormánylapát + motor, kétmotoros, vitorlás; a vezetési stílusok
-//  előre beállítják a kormány expóját / kitérését, a gáz expóját, az előre- és hátra/fék-korlátot), majd
-// egyetlen lépésben felírja a csatornákat. Csak a panelen él: a meglévő csatorna-modellt
-// (3 mix-forrás, súly, trim-gomb) használja, az RP2040-nek nem kell hozzá semmi új.
+// Setup wizard: leads through the setup of the model's channels and trim buttons with questions
+// (aircraft: quad / plane / V-tail / flying wing elevon / twin-motor differential thrust;
+//  car: steering + ESC, tank mixing; boat: rudder + motor, twin-motor, sailboat; the driving styles
+//  preset the expo / travel of the steering, the expo of the throttle, the forward and reverse/brake limit), then
+// writes the channels in a single step. Lives only on the panel: it uses the existing channel model
+// (3 mix sources, weight, trim button), the RP2040 needs nothing new for it.
 #include <lvgl.h>
 #include "../app/model.h"
 #include "../app/link_client.h"
@@ -16,17 +16,17 @@ void wizard_open();
 void wizard_close();
 bool wizard_is_open();
 void wizard_refresh();
-void wizard_update();         // ~30 Hz: élő tengelyérték a sorokban
+void wizard_update();         // ~30 Hz: live axis value in the rows
 
-int       wizard_dbg_step();          // 0-tól, a látható lépések között
+int       wizard_dbg_step();          // from 0, among the visible steps
 const char* wizard_dbg_step_name();
-void      wizard_dbg_assign(int fn, int axis);   // teszt: a függvény (0 kormány/roll, 1 vitorla/pitch, 2 yaw, 3 gáz) tengelye; -1 = nincs
+void      wizard_dbg_assign(int fn, int axis);   // test: axis of the function (0 steering/roll, 1 sail/pitch, 2 yaw, 3 throttle); -1 = none
 void      wizard_dbg_aux(int i, int type, int index);
 lv_obj_t* wizard_dbg_next();
 lv_obj_t* wizard_dbg_back();
 lv_obj_t* wizard_dbg_skip();
-lv_obj_t* wizard_dbg_none(int i);     // a Learn mellett lévő "None" gomb (ugyanaz az index)
-lv_obj_t* wizard_dbg_btn(int i);      // az aktuális lépés i. gombja (Learn)
-lv_obj_t* wizard_dbg_switch(int i);   // az aktuális lépés i. kapcsolója
+lv_obj_t* wizard_dbg_none(int i);     // the "None" button next to Learn (the same index)
+lv_obj_t* wizard_dbg_btn(int i);      // the i-th button of the current step (Learn)
+lv_obj_t* wizard_dbg_switch(int i);   // the i-th switch of the current step
 
 } // namespace ui

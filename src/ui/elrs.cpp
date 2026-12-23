@@ -15,16 +15,16 @@ namespace {
 struct Ctx {
     Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
     lv_obj_t *page = nullptr, *back = nullptr, *title = nullptr, *status = nullptr, *refresh = nullptr;
-    // lista
+    // list
     lv_obj_t *list = nullptr, *emptyCard = nullptr;
     static const int MAXR = 40;
     lv_obj_t *row[MAXR] = {}, *rowBtn[MAXR] = {}, *rowVal[MAXR] = {}, *rowHint[MAXR] = {}; uint8_t rowId[MAXR] = {}; int nrows = 0;
     uint32_t sig = 0xFFFFFFFF;
     uint8_t stack[4] = {}; int depth = 0; uint8_t folder = 0;
-    // számszerkesztő
+    // number editor
     lv_obj_t *numPage = nullptr, *numF = nullptr, *numRange = nullptr, *sendBtn = nullptr, *cancelBtn = nullptr; uint8_t numField = 0; int32_t numVal = 0;
     NumSpec spec{}; char unit[16] = {};
-    // parancs
+    // command
     lv_obj_t *cmdPage = nullptr, *cmdDot = nullptr, *cmdStatus = nullptr, *cmdText = nullptr, *cmdClose = nullptr; uint8_t cmdField = 0;
     int view = V_LIST; bool open = false;
 } c;
@@ -46,7 +46,7 @@ void option_at(const char* list, int idx, char* out, size_t n) {
 }
 int option_count(const char* list) { if (!list || !*list) return 0; int n = 1; for (const char* s = list; *s; s++) if (*s == ';') n++; return n; }
 
-// az érték szövege a sorban
+// text of the value in the row
 void value_text(const WireElrsParam& p, char* b, size_t n) {
     char t[24];
     switch (p.type) {
@@ -66,7 +66,7 @@ void write_cmd(uint8_t field) { WireElrsWrite w{}; w.field_id = field; w.kind = 
 void set_view(int v);
 void rebuild();
 
-// ── műveletek ──
+// ── operations ──
 char optBuf[24][20]; const char* optPtr[24];
 void sel_cb(int idx, void* u) { write_value((uint8_t)(intptr_t)u, idx); }
 void str_cb(bool ok, const char* text, void* u) {
@@ -198,7 +198,7 @@ void set_view(int v) {
 
 void elrs_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "ELRS Setup", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12)); lv_label_set_long_mode(c.title, LV_LABEL_LONG_DOT); lv_obj_set_width(c.title, 150);

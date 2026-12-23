@@ -9,7 +9,7 @@
 
 namespace ui {
 
-// ═══ közös segédek ═══════════════════════════════════════════════════════════
+// ═══ common helpers ═══════════════════════════════════════════════════════════
 static void fmt_value(char* out, size_t n, int32_t v, uint8_t dec) {
     if (!dec) { snprintf(out, n, "%ld", (long)v); return; }
     long div = 1; for (uint8_t i = 0; i < dec; i++) div *= 10;
@@ -17,7 +17,7 @@ static void fmt_value(char* out, size_t n, int32_t v, uint8_t dec) {
     snprintf(out, n, "%s%ld.%0*ld", v < 0 ? "-" : "", a / div, (int)dec, a % div);
 }
 
-// név szerinti nyilvántartás (csak teszteléshez, nincs költsége)
+// registry by name (only for testing, costs nothing)
 static lv_obj_t* g_reg[192]; static const char* g_reg_name[192]; static int g_reg_n = 0;
 static void reg_add(lv_obj_t* o, const char* name) { if (g_reg_n < 192) { g_reg[g_reg_n] = o; g_reg_name[g_reg_n++] = name; } }
 static void reg_del(lv_obj_t* o) { for (int i = 0; i < g_reg_n; i++) if (g_reg[i] == o) { g_reg[i] = g_reg[--g_reg_n]; g_reg_name[i] = g_reg_name[g_reg_n]; return; } }
@@ -28,7 +28,7 @@ lv_obj_t* dbg_find_field(const char* title) {
     return nullptr;
 }
 
-// ═══ billentyűzet ════════════════════════════════════════════════════════════
+// ═══ keypad ════════════════════════════════════════════════════════════
 namespace {
 struct Keypad {
     bool open = false;
@@ -36,12 +36,12 @@ struct Keypad {
              *hint = nullptr, *btn_pm = nullptr, *btn_dot = nullptr;
     NumSpec spec{};
     char    buf[16] = {0};
-    bool    fresh = false;                       // az első gombnyomás felülírja a régi értéket
+    bool    fresh = false;                       // the first key press overwrites the old value
     void  (*done)(bool ok, int32_t v, void* user) = nullptr;
     void*   user = nullptr;
 } kp;
 
-// A beírt szöveg → skálázott egész. false, ha nincs benne számjegy.
+// Typed text → scaled integer. false if there is no digit in it.
 bool kp_parse(int32_t* out) {
     const char* s = kp.buf; bool neg = false;
     if (*s == '-') { neg = true; s++; }
@@ -94,12 +94,12 @@ void kp_key(lv_event_t* e) {
     int k = (int)(intptr_t)lv_event_get_user_data(e);
     size_t n = strlen(kp.buf);
     if (k >= '0' && k <= '9') {
-        if (kp.fresh) {                              // az első számjegy felülírja a régi értéket, de az előjelet megtartja
+        if (kp.fresh) {                              // the first digit overwrites the old value but keeps the sign
             bool neg = kp.buf[0] == '-'; kp.buf[0] = neg ? '-' : 0; kp.buf[neg ? 1 : 0] = 0; n = neg ? 1 : 0; kp.fresh = false;
         }
-        // "0" / "-0" után a nulla helyére kerül az új számjegy (nincs "045")
+        // after "0" / "-0" the new digit goes in place of the zero (no "045")
         if ((n == 1 && kp.buf[0] == '0') || (n == 2 && kp.buf[0] == '-' && kp.buf[1] == '0')) { kp.buf[n - 1] = 0; n--; }
-        // legfeljebb 7 számjegy, a tizedesjegyek száma korlátozott
+        // at most 7 digits, the number of decimals is limited
         int digits = 0, fracd = 0; bool dot = false;
         for (size_t i = 0; i < n; i++) { if (kp.buf[i] == '.') dot = true; else if (kp.buf[i] != '-') { digits++; if (dot) fracd++; } }
         if (digits < 7 && (!dot || fracd < kp.spec.decimals)) { kp.buf[n] = (char)k; kp.buf[n + 1] = 0; }
@@ -153,10 +153,10 @@ static void keypad_open(const NumSpec& spec, int32_t cur, void (*done)(bool, int
     lv_obj_set_size(bd, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_opa(bd, LV_OPA_80, 0);
     lv_obj_set_style_bg_color(bd, col(0x02040A), 0);
-    lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE);               // elnyeli az érintést a háttér felől
+    lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE);               // swallows touches from the background
     kp.backdrop = bd;
-    // Ha a billentyűzetet nem a kp_close() zárja be (hanem valami más törli a felső réteget), ne maradjon "nyitva":
-    // a nyitott billentyűzet minden számmezőt "foglaltnak" mutat, és azok nem frissülnének többé.
+    // If the keypad is not closed by kp_close() (but something else deletes the top layer), it should not stay "open":
+    // an open keypad shows every number field as "busy", and they would never be refreshed again.
     lv_obj_add_event_cb(bd, [](lv_event_t* e) {
         if (kp.backdrop == lv_event_get_target(e)) { kp.backdrop = nullptr; kp.open = false; }
     }, LV_EVENT_DELETE, nullptr);
@@ -166,7 +166,7 @@ static void keypad_open(const NumSpec& spec, int32_t cur, void (*done)(bool, int
     lv_obj_set_style_shadow_width(p, 36, 0); lv_obj_set_style_shadow_color(p, col(ACC), 0); lv_obj_set_style_shadow_opa(p, LV_OPA_20, 0);
     lv_obj_center(p); kp.panel = p;
 
-    // bal oszlop: cím, érték, tartomány, mégse
+    // left column: title, value, range, cancel
     lv_obj_t* t = make_label(p, spec.title ? spec.title : "Value", F16, MUTED);
     lv_obj_set_pos(t, 16, SY(14)); lv_obj_set_width(t, 150);
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
@@ -187,7 +187,7 @@ static void keypad_open(const NumSpec& spec, int32_t cur, void (*done)(bool, int
 
     kp_button(p, 14, 236, 156, 50, "Cancel", 'X', CARD2, F16);
 
-    // jobb oldal: 4×4 számbillentyűzet
+    // right side: 4×4 number keypad
     const int X0 = 182, Y0 = SY(14), W = 58, H = SY(64), G = 8;
     auto pos = [&](int c, int r, int cw, const char* tx, int key, uint32_t bg, const lv_font_t* f = F24) {
         return kp_button(p, X0 + c * (W + G), Y0 + r * (H + SY(G)), cw * W + (cw - 1) * G, H, tx, key, bg, f); };
@@ -207,7 +207,7 @@ static void keypad_open(const NumSpec& spec, int32_t cur, void (*done)(bool, int
 
 void number_prompt(const NumSpec& spec, int32_t cur, void (*done)(bool, int32_t, void*), void* user) { keypad_open(spec, cur, done, user); }
 
-// ═══ számmező ════════════════════════════════════════════════════════════════
+// ═══ number field ════════════════════════════════════════════════════════════════
 namespace {
 struct NumState {
     NumSpec spec; int32_t v; NumCb cb; void* user;
@@ -228,7 +228,7 @@ void ns_apply(NumState* s, int32_t nv, bool fire) {
     if (fire && s->cb) s->cb(nv, s->user);
 }
 
-// gyorsítás: 10 ismétlés után ötszörös, 30 után tízszeres lépés (a tartományhoz igazítva)
+// acceleration: after 10 repeats five times, after 30 ten times the step (adjusted to the range)
 int32_t ns_step(NumState* s) {
     int mult = s->reps < 10 ? 1 : (s->reps < 30 ? 5 : 10);
     int32_t steps = (s->spec.max - s->spec.min) / (s->spec.step ? s->spec.step : 1);
@@ -240,7 +240,7 @@ int32_t ns_step(NumState* s) {
 void ns_rep_cb(lv_timer_t* t) {
     NumState* s = (NumState*)lv_timer_get_user_data(t);
     uint32_t now = lv_tick_get();
-    if (now - s->t0 < 400) return;                       // kis tartás után indul az ismétlés
+    if (now - s->t0 < 400) return;                       // the repeat starts after holding briefly
     uint32_t interval = s->reps < 10 ? 100 : 70;
     if (now - s->last < interval) return;
     s->last = now; s->reps++;
@@ -258,7 +258,7 @@ void ns_btn(lv_event_t* e) {
     lv_event_code_t c = lv_event_get_code(e);
     if (c == LV_EVENT_PRESSED) {
         s->dir = (tgt == s->plus) ? 1 : -1; s->reps = 0; s->t0 = s->last = lv_tick_get(); s->held = true;
-        ns_apply(s, s->v + s->dir * s->spec.step, true);   // az első lépés azonnal megtörténik
+        ns_apply(s, s->v + s->dir * s->spec.step, true);   // the first step happens immediately
         if (!s->rep) s->rep = lv_timer_create(ns_rep_cb, 20, s);
     } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
         ns_stop(s);
@@ -295,7 +295,7 @@ lv_obj_t* round_btn(lv_obj_t* parent, int x, const char* sym, uint32_t bg) {
     return b;
 }
 
-lv_obj_t* well(lv_obj_t* parent) {            // a süllyesztett mező közös váza
+lv_obj_t* well(lv_obj_t* parent) {            // common frame of the sunken field
     lv_obj_t* box = lv_obj_create(parent);
     lv_obj_remove_style_all(box);
     lv_obj_set_size(box, FIELD_W, FIELD_H);
@@ -333,7 +333,7 @@ lv_obj_t* num_field_create(lv_obj_t* parent, const NumSpec& spec, int32_t value,
     }
     lv_obj_add_event_cb(s->mid, ns_mid, LV_EVENT_CLICKED, s);
     lv_obj_add_event_cb(box, ns_delete, LV_EVENT_DELETE, s);
-    for (lv_obj_t* b : { s->minus, s->plus, s->mid }) lv_obj_add_flag(b, NAV_NOFOCUS);   // gombokkal/enkóderrel az egész mező egyetlen elem
+    for (lv_obj_t* b : { s->minus, s->plus, s->mid }) lv_obj_add_flag(b, NAV_NOFOCUS);   // with the buttons/encoder the whole field is a single element
     lv_obj_add_flag(box, NAV_IS_NUM);
     lv_obj_set_user_data(box, s);
     reg_add(box, spec.title);
@@ -351,7 +351,7 @@ void    num_field_nudge(lv_obj_t* f, int dir, int mult) {
 void    num_field_keypad(lv_obj_t* f) { NumState* s = (NumState*)lv_obj_get_user_data(f); keypad_open(s->spec, s->v, ns_kp_done, s); }
 bool    num_field_busy(lv_obj_t* f) { NumState* s = (NumState*)lv_obj_get_user_data(f); return s->held || kp.open; }
 
-// ═══ választó (enum) ═════════════════════════════════════════════════════════
+// ═══ picker (enum) ═════════════════════════════════════════════════════════
 namespace {
 struct ChState {
     const char* title; const char* const* opts; int n; int cur; ChoiceCb cb; void* user;
@@ -361,7 +361,7 @@ struct Sheet { bool open = false; lv_obj_t* backdrop = nullptr; ChState* st = nu
 
 void cs_render(ChState* s) { if (s->lbl) set_text_if_changed(s->lbl, s->opts[s->cur]); }
 void cs_apply(ChState* s, int idx, bool fire) {
-    if (idx < 0) idx = s->n - 1; if (idx >= s->n) idx = 0;      // körbeforog
+    if (idx < 0) idx = s->n - 1; if (idx >= s->n) idx = 0;      // wraps around
     if (idx == s->cur) return;
     s->cur = idx; cs_render(s); if (fire && s->cb) s->cb(idx, s->user);
 }
@@ -392,7 +392,7 @@ void cs_open_state(ChState* s) {
     lv_obj_set_style_border_color(p, col(ACC), 0); lv_obj_set_style_border_opa(p, LV_OPA_40, 0);
     lv_obj_center(p);
     lv_obj_t* t = make_label(p, s->title ? s->title : "Select", F16, MUTED); lv_obj_set_pos(t, 20, SY(16));
-    if (s->n > vis) { char hb[24]; snprintf(hb, sizeof hb, "%d options  " LV_SYMBOL_DOWN, s->n); lv_obj_t* hl = make_label(p, hb, F14, ACC); lv_obj_align(hl, LV_ALIGN_TOP_RIGHT, -20, SY(18)); }   // van még görgethető elem
+    if (s->n > vis) { char hb[24]; snprintf(hb, sizeof hb, "%d options  " LV_SYMBOL_DOWN, s->n); lv_obj_t* hl = make_label(p, hb, F14, ACC); lv_obj_align(hl, LV_ALIGN_TOP_RIGHT, -20, SY(18)); }   // there are more items to scroll to
     lv_obj_t* list = lv_obj_create(p); lv_obj_remove_style_all(list);
     lv_obj_set_pos(list, 10, SY(48)); lv_obj_set_size(list, 320, vis * pitch);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_row(list, SY(8), 0);
@@ -420,8 +420,8 @@ void cs_delete(lv_event_t* e) { ChState* s = (ChState*)lv_event_get_user_data(e)
 } // namespace
 
 lv_obj_t* choice_field_create(lv_obj_t* parent, const char* title, const char* const* opts, int n, int cur, ChoiceCb cb, void* user) {
-    // Egyetlen, lenyíló mező: a koppintás felcsúszó listát nyit, amiből közvetlenül a kívánt érték választható
-    // (nincs léptetés nyilakkal, ezért pl. az Input device váltása sem indít újra közbenső módoknál).
+    // A single drop-down field: a tap opens a list sliding up, from which the wanted value can be chosen directly
+    // (no stepping with arrows, so e.g. changing Input device does not restart at the modes in between either).
     ChState* s = new ChState{ title, opts, n, cur, cb, user, nullptr, nullptr };
     lv_obj_t* box = well(parent); s->box = box;
     lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE); make_pressable(box, ACC2);
@@ -439,7 +439,7 @@ lv_obj_t* choice_field_create(lv_obj_t* parent, const char* title, const char* c
 }
 void choice_sheet_open(const char* title, const char* const* opts, int n, int cur, ChoiceCb cb, void* user) {
     if (sheet.open) return;
-    adhoc = ChState{ title, opts, n, cur, cb, user, nullptr, nullptr };   // box == nullptr: nincs mező, csak a lista
+    adhoc = ChState{ title, opts, n, cur, cb, user, nullptr, nullptr };   // box == nullptr: no field, only the list
     cs_open_state(&adhoc);
 }
 lv_obj_t* choice_dbg_item(int i) { return (sheet.open && sheet.list && lv_obj_is_valid(sheet.list)) ? lv_obj_get_child(sheet.list, i) : nullptr; }
@@ -453,7 +453,7 @@ bool choice_dbg_is(lv_obj_t* f) {
 void choice_field_set(lv_obj_t* f, int idx) { ChState* s = (ChState*)lv_obj_get_user_data(f); if (idx >= 0 && idx < s->n) { s->cur = idx; cs_render(s); } }
 bool choice_field_busy(lv_obj_t* f) { (void)f; return sheet.open; }
 
-// ═══ kapcsoló ════════════════════════════════════════════════════════════════
+// ═══ switch ════════════════════════════════════════════════════════════════
 namespace { struct SwState { SwitchCb cb; void* user; }; 
 void sw_ev(lv_event_t* e) { SwState* s = (SwState*)lv_event_get_user_data(e); if (s->cb) s->cb(lv_obj_has_state((lv_obj_t*)lv_event_get_target(e), LV_STATE_CHECKED), s->user); }
 void sw_del(lv_event_t* e) { delete (SwState*)lv_event_get_user_data(e); } }
@@ -466,7 +466,7 @@ lv_obj_t* switch_create(lv_obj_t* parent, bool on, SwitchCb cb, void* user) {
     lv_obj_set_style_bg_color(sw, col(KOK), LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_set_style_bg_color(sw, col(SWKNOB), LV_PART_KNOB);
     lv_obj_set_style_bg_color(sw, col(OK), LV_PART_KNOB | LV_STATE_CHECKED);
-    lv_obj_set_style_pad_all(sw, -4, LV_PART_KNOB);   // negatív: a gomb a sínen BELÜL marad (a pozitív kinagyítaná)
+    lv_obj_set_style_pad_all(sw, -4, LV_PART_KNOB);   // negative: the knob stays INSIDE the track (a positive one would enlarge it)
     if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
     SwState* s = new SwState{ cb, user };
     lv_obj_add_event_cb(sw, sw_ev, LV_EVENT_VALUE_CHANGED, s);
@@ -477,7 +477,7 @@ void switch_set(lv_obj_t* sw, bool on) {
     if (on) lv_obj_add_state(sw, LV_STATE_CHECKED); else lv_obj_remove_state(sw, LV_STATE_CHECKED);
 }
 
-// ═══ közös oldal-elemek ══════════════════════════════════════════════════════
+// ═══ common page elements ══════════════════════════════════════════════════════
 static void card_bar_draw(lv_event_t* e) {
     lv_layer_t* layer = lv_event_get_layer(e); lv_obj_t* o = lv_event_get_target_obj(e);
     lv_area_t a; lv_obj_get_coords(o, &a); a.x2 = a.x1 + 3;
@@ -489,24 +489,24 @@ static void upcase(char* d, size_t n, const char* s) {
     for (; s && s[i] && i + 1 < n; i++) { char c = s[i]; d[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c; }
     d[i] = 0;
 }
-void set_title(lv_obj_t* lbl, const char* txt) { char b[128]; upcase(b, sizeof b, txt); fx_title(lbl, b); }   // váltáskor "dekódolódik"
+void set_title(lv_obj_t* lbl, const char* txt) { char b[128]; upcase(b, sizeof b, txt); fx_title(lbl, b); }   // "decoded" on a change
 lv_obj_t* make_title(lv_obj_t* parent, const char* txt, const lv_font_t* f, uint32_t color) { char b[128]; upcase(b, sizeof b, txt); return make_label(parent, b, f, color); }
 
 lv_obj_t* row_card(lv_obj_t* list, const char* title, const char* hint, lv_obj_t** hintOut) {
     lv_obj_t* r = make_card(list, 0, 0, 464, SY(64), SY(16));
-    if (g_cardBar) lv_obj_add_event_cb(r, card_bar_draw, LV_EVENT_DRAW_POST, nullptr);   // kiemelő sáv a kártya bal szélén (nincs extra gyerek-objektum, a sorok indexelése nem változik)
+    if (g_cardBar) lv_obj_add_event_cb(r, card_bar_draw, LV_EVENT_DRAW_POST, nullptr);   // accent bar on the left edge of the card (no extra child object, the indexing of the rows does not change)
     lv_obj_t* t = make_title(r, title, F16, TEXT);
     lv_obj_align(t, LV_ALIGN_LEFT_MID, 18, hint ? -SY(10) : 0);
     if (hint) {
         lv_obj_t* h = make_label(r, hint, F12, MUTED);
-        lv_label_set_long_mode(h, LV_LABEL_LONG_DOT); lv_obj_set_size(h, 196, LH(16));   // fix magasság: a hosszú szöveg "..."-ra végződik, nem tör sort
+        lv_label_set_long_mode(h, LV_LABEL_LONG_DOT); lv_obj_set_size(h, 196, LH(16));   // fixed height: a long text ends in "..." and does not wrap
         lv_obj_align(h, LV_ALIGN_LEFT_MID, 18, SY(12));
         if (hintOut) *hintOut = h;
     }
     return r;
 }
-// Görgethető lista: van lendület (kilökés), de nincs rugalmas túlfutás: a lista az elején és az alján
-// megáll, nem pattan vissza. Oldalt vékony görgetősáv mutatja, hol tartunk (csak akkor látszik, ha van mit görgetni).
+// Scrollable list: there is momentum (throwing), but no elastic overscroll: the list stops at its start and at its
+// bottom and does not bounce back. A thin scroll bar at the side shows where we are (visible only if there is something to scroll).
 void scroll_style(lv_obj_t* l) {
     lv_obj_remove_flag(l, LV_OBJ_FLAG_SCROLL_ELASTIC);
     lv_obj_add_flag(l, LV_OBJ_FLAG_SCROLL_MOMENTUM);
@@ -529,7 +529,7 @@ lv_obj_t* make_list(lv_obj_t* parent, int y, int h) {
 lv_obj_t* pill_button(lv_obj_t* parent, const char* text, int w, uint32_t accent, int h) {
     lv_obj_t* b = make_card(parent, 0, 0, w, h, h / 2); make_pressable(b, accent ? accent : ACC2);
     bool solid = g_solidBtn && accent;
-    if (solid) {                                            // tömör, sötét feliratú gomb (szögletes/neon témák)
+    if (solid) {                                            // solid button with dark text (square/neon themes)
         uint32_t prs = accent == BAD ? 0x7A2A36 : (accent == WARN ? 0x8A6A1C : ACC2);
         lv_obj_set_style_bg_color(b, col(accent), 0); lv_obj_set_style_bg_grad_color(b, col(accent), 0);
         lv_obj_set_style_border_width(b, 0, 0);
@@ -552,7 +552,7 @@ lv_obj_t* back_button(lv_obj_t* parent) {
 }
 void row_right(lv_obj_t* f, int dx) { lv_obj_align(f, LV_ALIGN_RIGHT_MID, dx, 0); }
 
-// ═══ megerősítő ablak ════════════════════════════════════════════════════════
+// ═══ confirmation window ════════════════════════════════════════════════════════
 namespace {
 struct Dlg {
     bool open = false, hold = false, holding = false; uint32_t t0 = 0;
@@ -602,7 +602,7 @@ void dialog_confirm(const char* title, const char* msg, const char* okLabel, uin
     lv_obj_t* t = make_title(p, title, F20, TEXT); lv_obj_set_pos(t, 24, SY(18));
     lv_obj_t* m = make_label(p, msg, F14, MUTED); lv_obj_set_width(m, 332); lv_obj_set_pos(m, 24, SY(54));
     lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
-    // gombok
+    // buttons
     dlg.cancelBtn = pill_button(p, "Cancel", 130, 0, SY(48)); lv_obj_set_pos(dlg.cancelBtn, 24, SY(214) - SY(48) - SY(18));
     lv_obj_add_event_cb(dlg.cancelBtn, dlg_cancel_ev, LV_EVENT_CLICKED, nullptr); lv_obj_add_flag(dlg.cancelBtn, NAV_IS_BACK);
     lv_obj_t* ok = pill_button(p, okLabel, OKW, okColor, SY(48)); lv_obj_set_pos(ok, 380 - 24 - OKW - 2, SY(214) - SY(48) - SY(18));

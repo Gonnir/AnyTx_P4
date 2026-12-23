@@ -1,16 +1,16 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  WAV-lejátszó mag (Arduino-független, hoston tesztelt).
-//  PCM 8/16 bites, mono/sztereo, bármilyen mintavétel → 44,1 kHz sztereo int16 kimenet,
-//  lineáris átmintavételezéssel és szoftveres hangerővel. A fájl-elérést a ByteSource
-//  absztrahálja (ESP-n SD-fájl, hoston memória).
+//  WAV player core (Arduino-independent, tested on the host).
+//  PCM 8/16 bit, mono/stereo, any sample rate → 44.1 kHz stereo int16 output,
+//  with linear resampling and software volume. File access is abstracted by
+//  ByteSource (an SD file on the ESP, memory on the host).
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <string.h>
 #include "audio_stream.h"
 
 class WavPlayer : public AudioStream {
 public:
-    // Megnyitja és előkészíti a lejátszást. false: nem támogatott / sérült fájl.
+    // Opens and prepares the playback. false: unsupported / damaged file.
     bool open(ByteSource* src) override {
         _src = src; _ok = false; _eof = false; _bufPos = _bufLen = 0; _frac = 0;
         uint8_t h[12];
@@ -30,21 +30,21 @@ public:
             } else if (!memcmp(ch, "data", 4)) {
                 dataPos = pos + 8; dataLen = len; haveData = true; break;
             }
-            pos += 8 + len + (len & 1);                       // a chunkok páros címre igazítottak
+            pos += 8 + len + (len & 1);                       // chunks are aligned to an even address
         }
         if (!haveFmt || !haveData) return false;
         _frameBytes = (size_t)_chn * (_bits / 8);
-        _remain = dataLen;                                    // 0 / hibás hossz esetén az EOF dönt
+        _remain = dataLen;                                    // with a length of 0 / a wrong length EOF decides
         if (!src->seek(dataPos)) return false;
         _step = (uint32_t)(((uint64_t)_rate << 16) / WAV_OUT_RATE);
         _ok = true;
-        if (!fetch(_l0, _r0)) { _ok = false; return false; }  // üres adat
+        if (!fetch(_l0, _r0)) { _ok = false; return false; }  // empty data
         if (!fetch(_l1, _r1)) { _l1 = _l0; _r1 = _r0; _eof = true; }
         return true;
     }
 
-    // Legfeljebb `frames` sztereo képkockát ír ki (L,R,L,R…). A visszaadott szám < frames,
-    // ha a fájl véget ért; a maradékot a hívó nullával tölti.
+    // Writes at most `frames` stereo frames (L,R,L,R…). The number returned is < frames
+    // if the file has ended; the caller fills the rest with zeros.
     size_t render(int16_t* out, size_t frames, uint8_t volume /*0..30*/) override {
         if (!_ok) return 0;
         uint32_t gain = (uint32_t)volume * volume * 256 / (30 * 30);
@@ -79,7 +79,7 @@ private:
     static uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
     static uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 
-    bool getBytes(uint8_t* dst, size_t n) {                   // pufferelt olvasás (az SD-t nem bájtonként hívjuk)
+    bool getBytes(uint8_t* dst, size_t n) {                   // buffered read (the SD card is not called byte by byte)
         while (n) {
             if (_bufPos == _bufLen) {
                 size_t want = sizeof _buf;
@@ -99,7 +99,7 @@ private:
         if (_bits == 16) {
             l = (int16_t)(f[0] | (f[1] << 8));
             r = _chn == 2 ? (int16_t)(f[2] | (f[3] << 8)) : l;
-        } else {                                              // 8 bit: előjel nélküli
+        } else {                                              // 8 bit: unsigned
             l = (int16_t)((f[0] - 128) * 256);
             r = _chn == 2 ? (int16_t)((f[1] - 128) * 256) : l;
         }

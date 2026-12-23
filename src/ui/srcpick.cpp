@@ -9,7 +9,7 @@ namespace ui {
 
 namespace {
 Model* g_m = nullptr;
-// A forrásfajták sorrendje a listában (az EdgeTX-hez hasonlóan: bemenetek, botok, kapcsolók, a többi)
+// Order of the source kinds in the list (similar to EdgeTX: inputs, sticks, switches, the rest)
 const uint8_t ORDER[] = { LSO_INPUT, LSO_AXIS, LSO_PAXIS, LSO_VAXIS, LSO_MAX, LSO_TRIM, LSO_GVAR, LSO_CHANNEL, LSO_BUTTON, LSO_PBTN, LSO_VIRT, LSO_LOGIC };
 
 struct SrcState {
@@ -19,7 +19,7 @@ struct SrcState {
 void src_del(lv_event_t* e) { delete (SrcState*)lv_event_get_user_data(e); }
 void src_pick(int k, void* u) { SrcState* s = (SrcState*)u; if (k >= 0 && k < s->n && s->cb) s->cb(s->t[k], s->i[k], s->user); }
 
-// Egy fajta elemei közül azok, amelyeket érdemes kínálni (a betanított vezérlők mindig, a nyers gombok a készülék számáig)
+// Of the items of one kind those worth offering (taught controls always, raw buttons up to the device's count)
 int item_count(uint8_t t) {
     int n = ls_op_count(t);
     if (t == LSO_BUTTON && g_m) {
@@ -33,7 +33,7 @@ int item_count(uint8_t t) {
 struct WvState { NumCb cb; void* user; lv_obj_t* num; NumSpec spec; };
 const char* GV_OPTS[1 + 2 * GVAR_MAX]; char GV_N[1 + 2 * GVAR_MAX][10];
 void wv_del(lv_event_t* e) { delete (WvState*)lv_event_get_user_data(e); }
-// A mezőcímek tartósak legyenek (a választó és a tesztregiszter a mutatót tartja): kis, újrahasznosított tár
+// The field titles have to be persistent (the picker and the test registry keep the pointer): a small, reused store
 const char* intern(const char* s) {
     static char pool[24][48]; static int n = 0;
     for (int i = 0; i < n; i++) if (!strcmp(pool[i], s)) return pool[i];
@@ -74,7 +74,7 @@ lv_obj_t* src_field_create(lv_obj_t* parent, const char* title, uint32_t kinds, 
         if (!(kinds & (1u << k))) continue;
         int cnt = item_count(k);
         for (int x = 0; x < cnt; x++) {
-            if ((k == LSO_PAXIS || k == LSO_PBTN) && !pio_src_here(k == LSO_PAXIS, x) && !(k == t && x == i)) continue;   // ezen a lapon nincs ilyen láb
+            if ((k == LSO_PAXIS || k == LSO_PBTN) && !pio_src_here(k == LSO_PAXIS, x) && !(k == t && x == i)) continue;   // no such pin on this board
             char b[28]; logic_op_label(k, (uint8_t)x, b, sizeof b);
             if (k == LSO_LOGIC) snprintf(b, sizeof b, "L%d", x + 1);
             add(k, (uint8_t)x, b);
@@ -87,7 +87,7 @@ lv_obj_t* src_field_create(lv_obj_t* parent, const char* title, uint32_t kinds, 
 
 void src_field_set(lv_obj_t* f, uint8_t t, uint8_t i) {
     if (!f || choice_field_busy(f)) return;
-    // a SrcState a DELETE-esemény felhasználói adata: a mezőhöz tartozó lista
+    // SrcState is the user data of the DELETE event: the list belonging to the field
     uint32_t n = lv_obj_get_event_count(f);
     for (uint32_t k = 0; k < n; k++) {
         lv_event_dsc_t* d = lv_obj_get_event_dsc(f, k);

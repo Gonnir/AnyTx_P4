@@ -1,10 +1,10 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  MP3-dekóder (minimp3, CC0) → 44,1 kHz sztereo int16, lineáris átmintavételezéssel.
-//  Folyamatos olvasás: a fájlt nem kell a memóriába tölteni, 16 KiB-os bemeneti puffer elég.
-//  Támogatott: MPEG-1/2/2.5 Layer 3 (8-48 kHz), mono/sztereo, CBR/VBR, ID3v2 címke az elején.
-//  Egy lejátszóobjektum kb. 30 KiB RAM-ot használ; a dekódolás ~6 KiB vermet igényel.
-//  EGY fordítási egységből szabad include-olni (a minimp3 implementációját húzza be).
+//  MP3 decoder (minimp3, CC0) → 44.1 kHz stereo int16, with linear resampling.
+//  Streaming read: the file does not have to be loaded into memory, a 16 KiB input buffer is enough.
+//  Supported: MPEG-1/2/2.5 Layer 3 (8-48 kHz), mono/stereo, CBR/VBR, ID3v2 tag at the start.
+//  One player object uses about 30 KiB of RAM; decoding needs ~6 KiB of stack.
+//  May be included from ONE translation unit only (it pulls in the minimp3 implementation).
 // ═══════════════════════════════════════════════════════════════════════════════
 #define MINIMP3_ONLY_MP3
 #define MINIMP3_IMPLEMENTATION
@@ -22,10 +22,10 @@ public:
         if (!src->seek(0)) return false;
         if (src->read(h, 10) == 10 && !memcmp(h, "ID3", 3) && !((h[6] | h[7] | h[8] | h[9]) & 0x80)) {
             pos = 10 + (((size_t)h[6] << 21) | ((size_t)h[7] << 14) | ((size_t)h[8] << 7) | h[9]);
-            if (h[5] & 0x10) pos += 10;                       // lábléc
+            if (h[5] & 0x10) pos += 10;                       // footer
         }
         if (!src->seek(pos)) return false;
-        if (!nextFrame()) return false;                       // az első érvényes keret megadja a formátumot
+        if (!nextFrame()) return false;                       // the first valid frame gives the format
         _ok = true;
         if (!fetch(_l0, _r0)) { _ok = false; return false; }
         if (!fetch(_l1, _r1)) { _l1 = _l0; _r1 = _r0; _eof = true; }
@@ -73,15 +73,15 @@ private:
             if (!k) _inEnd = true; else _inLen += k;
         }
     }
-    // Dekódolja a következő keretet a _pcm-be. false: vége a fájlnak (vagy nincs több érvényes keret).
+    // Decodes the next frame into _pcm. false: end of the file (or no more valid frames).
     bool nextFrame() {
-        for (int guard = 0; guard < 4096; guard++) {          // a sérült részek átugrása korlátos
+        for (int guard = 0; guard < 4096; guard++) {          // skipping damaged parts is limited
             refill();
             mp3dec_frame_info_t info;
             int n = mp3dec_decode_frame(&_dec, _in + _inPos, (int)(_inLen - _inPos), _pcm, &info);
-            if (info.frame_bytes <= 0) {                      // nincs elég adat egy kerethez: vége
+            if (info.frame_bytes <= 0) {                      // not enough data for a frame: end
                 if (_inEnd) return false;
-                _inPos = _inLen;                              // nem érhető el keret: eldobjuk a puffert és újratöltünk
+                _inPos = _inLen;                              // no frame within reach: drop the buffer and refill
                 continue;
             }
             _inPos += (size_t)info.frame_bytes;

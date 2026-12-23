@@ -1,6 +1,6 @@
-// Fájlból betöltött bool-ok és a könyvtár (SD: rádiók és modellek): a 0/1-től eltérő bájt (pl. 245 egy régi mentésben)
-// 0 lesz, és nem szivárog tovább; a hibás elemek törlődnek; a lista lapozható; a rádió törlése a modelljeit is viszi.
-// -O2-vel is fordítandó: a hiba (a fordító a bool-t 0/1-nek feltételezi) csak optimalizált kódban jön elő.
+// Bools loaded from a file and the library (SD: radios and models): a byte other than 0/1 (e.g. 245 in an old save)
+// becomes 0 and does not leak any further; bad items are deleted; the list can be paged; deleting a radio takes its models too.
+// Build it with -O2 as well: the bug (the compiler assumes a bool is 0/1) shows only in optimised code.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string>
@@ -16,11 +16,11 @@ static int fails = 0, checks = 0;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
 static unsigned raw(const bool& b) { unsigned char r; memcpy(&r, &b, 1); return r; }
 static void poke(bool& b, unsigned char v) { memcpy(&b, &v, 1); }
-__attribute__((noinline)) static int as_int(const bool* b) { return *b ? 1 : 0; }   // ahogy a companion kiírja
+__attribute__((noinline)) static int as_int(const bool* b) { return *b ? 1 : 0; }   // the way the companion writes it out
 
 int main() {
     char tmpl[] = "anytx_bool_XXXXXX"; g_root = mkdtemp(tmpl);
-    // 1) AppConfig: minden bool-ba szemét
+    // 1) AppConfig: garbage in every bool
     AppConfig* c = new AppConfig();
     poke(c->rd.panel_io_on, 245); poke(c->crsf_invert, 47); poke(c->md.sf[2].fire_active, 9);
     poke(c->md.timers[1].enabled, 128); poke(c->pio[4].invert, 77); poke(c->ads[1].invert, 3); poke(c->sound.triggers[5].rising, 2);
@@ -31,10 +31,10 @@ int main() {
     CHECK(raw(c->md.timers[1].enabled) == 0 && raw(c->pio[4].invert) == 0 && raw(c->ads[1].invert) == 0 && raw(c->sound.triggers[5].rising) == 0);
     CHECK(raw(c->md.timer_minute_call[2]) == 0 && raw(c->thr_check) == 0);
     CHECK(as_int(&c->rd.panel_io_on) == 0);
-    AppConfig* d = new AppConfig(); CHECK(normConfigBools(*d) == 0);                // ép beállításon nem változtat
+    AppConfig* d = new AppConfig(); CHECK(normConfigBools(*d) == 0);                // does not change an intact setting
     CHECK(d->crsf_half_duplex && d->sound.enabled && d->md.timer_minute_call[0]);
 
-    // 2) a könyvtár: rádió + modell mentése, betöltése, szemét a fájlban
+    // 2) the library: saving and loading a radio + model, garbage in the file
     Library lib; CHECK(lib.begin() && lib.available());
     RadioData* rd = new RadioData(); rd->panel_io_on = true; io_set_name(rd->ctl[0].name, CTL_NAME, "Aileron"); rd->ctl[0].type = LSO_AXIS; rd->ctl[0].idx = 0; rd->ctl[0].trim = 1;
     rd->tbtn.up[0] = 4; rd->tbtn.dn[0] = TRIM_BTN_VIRT0 + 1;
@@ -48,7 +48,7 @@ int main() {
     CHECK(!strcmp(nm, "PAD") && v == 0x045E && p == 0x028E && last == 0 && rb->panel_io_on && rb->ctl[0].trim == 1 && rb->tbtn.dn[0] == TRIM_BTN_VIRT0 + 1);
     ModelData* mb = new ModelData(); CHECK(lib.loadModel(1, 1, *mb, nm));
     CHECK(!strcmp(nm, "QUAD") && mb->trims.v[2] == -7 && mb->gv[0].value == 33 && mb->expo[1].weight == -100 && mb->mixl[4].flags == MIXL_STICKY);
-    // szemét bool-ok és hibás elemek a modellfájlban
+    // garbage bools and bad items in the model file
     { char path[128]; snprintf(path, sizeof path, "%s/r/0001/0001.bin", g_root.c_str());
       FILE* f = fopen(path, "r+b"); CHECK(f != nullptr);
       if (f) { ModelFile* mf = new ModelFile(); size_t n = fread(mf, 1, sizeof *mf, f);
@@ -56,31 +56,31 @@ int main() {
                fseek(f, 0, SEEK_SET); fwrite(mf, 1, n, f); fclose(f); delete mf; } }
     CHECK(lib.loadModel(1, 1, *mb, nm));
     CHECK(raw(mb->timer_minute_call[0]) == 0 && raw(mb->sf[0].fire_active) == 0 && mb->expo[0].src_type == LSO_NONE && mb->mixl[1].src_type == LSO_NONE && mb->curve[3].points == 5);
-    // rövidebb (régi / félbeírt) fájl: a hiányzó rész alapértékű, nem az előző modellé
+    // shorter (old / half-written) file: the missing part has default values, not those of the previous model
     { char path[128]; snprintf(path, sizeof path, "%s/r/0001/0001.bin", g_root.c_str());
       CHECK(truncate(path, (off_t)(offsetof(ModelFile, md) + offsetof(ModelData, curve))) == 0); }
     mb->gv[0].value = 99; CHECK(lib.loadModel(1, 1, *mb, nm)); CHECK(mb->gv[0].value == 0 && mb->mixl[0].src_type == LSO_INPUT);
-    // átnevezés, kimenet, utolsó modell, kötés
+    // renaming, output, last model, binding
     CHECK(lib.renameModel(1, 1, "QUAD X") && lib.setModelOut(1, 1, 3) && lib.setLastModel(1, 1) && lib.bindRadio(1, 0x1234, 0x5678));
     LibItem it[8]; int tot = 0;
     CHECK(lib.listModels(1, it, 8, 0, &tot) == 1 && tot == 1 && !strcmp(it[0].name, "QUAD X") && it[0].out_sel == 3);
     CHECK(lib.loadRadio(1, *rb, nm, &v, &p, &last) && v == 0x1234 && last == 1 && lib.findRadio(0x1234, 0x5678) == 1);
-    // a modell képe: a fájlban helyben, a listában is; útvonal nem lehet
+    // the model's picture: in place in the file, in the list too; a path is not allowed
     CHECK(lib.setModelImage(1, 1, "Quad X.png") && !lib.setModelImage(1, 1, "../a.png") && !lib.setModelImage(1, 1, ".hidden.png") && !lib.setModelImage(1, 9, "a.png"));
     CHECK(lib.listModels(1, it, 8, 0, &tot) == 1 && !strcmp(it[0].image, "Quad X.png"));
     CHECK(lib.loadModel(1, 1, *mb, nm) && !strcmp(mb->image, "Quad X.png") && mb->gv[0].value == 0);
     { ModelData x; strcpy(x.image, "a/b.png"); normModelData(x); CHECK(!x.image[0]); }
-    // lapozás: 20 modell, 8-as lapok
+    // paging: 20 models, pages of 8
     for (int i = 0; i < 19; i++) { char n2[16]; snprintf(n2, sizeof n2, "M%02d", i); CHECK(lib.newModel(1, n2, *md) == i + 2); }
     CHECK(lib.listModels(1, it, 8, 0, &tot) == 8 && tot == 20 && it[0].id == 1 && it[7].id == 8);
     CHECK(lib.listModels(1, it, 8, 16, &tot) == 4 && it[3].id == 20 && !strcmp(it[3].name, "M18"));
-    // második rádió, majd az első törlése a modelljeivel
+    // a second radio, then deleting the first one with its models
     CHECK(lib.newRadio(MANUAL_VID, 0, "BUILT-IN", *rd) == 2);
     CHECK(lib.listRadios(it, 8, 0, &tot) == 2 && tot == 2 && !strcmp(it[1].name, "BUILT-IN") && it[1].vid == MANUAL_VID);
     CHECK(lib.deleteRadio(1) && !lib.radioExists(1) && !lib.modelExists(1, 5));
     { char dir[128]; snprintf(dir, sizeof dir, "%s/r/0001", g_root.c_str()); struct stat st; CHECK(stat(dir, &st) != 0); }
     CHECK(lib.listRadios(it, 8, 0, &tot) == 1 && it[0].id == 2 && lib.newRadio(MANUAL_VID, 0, "NEXT", *rd) == 3);
-    // szemét a rádiófájlban
+    // garbage in the radio file
     { char path[128]; snprintf(path, sizeof path, "%s/r/0002/radio.bin", g_root.c_str());
       FILE* f = fopen(path, "r+b"); if (f) { RadioFile* rf = new RadioFile(); size_t n = fread(rf, 1, sizeof *rf, f); poke(rf->rd.panel_io_on, 245); rf->rd.ctl[0].type = 77; rf->rd.tbtn.up[1] = 0x99;
                fseek(f, 0, SEEK_SET); fwrite(rf, 1, n, f); fclose(f); delete rf; } }

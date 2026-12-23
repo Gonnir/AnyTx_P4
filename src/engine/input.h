@@ -42,31 +42,31 @@ struct InputState {
     bool        connected                   = false;
     bool        failsafe                    = false;
     InputSource source                      = InputSource::NONE;
-    // A kijelző virtuális gombjai (nem az eszközé): a motor tölti ki a pillanatképbe (engine_main.cpp).
-    uint16_t    virt                        = 0;     // bit i = Virt i+1 lenyomva (16 gomb)
-    bool        vtoggles[MAX_VIRT_BUTTONS]  = {};    // latched (sticky) állapot
-    int16_t     vaxes[MAX_VIRT_AXES]        = {};    // a kijelző virtuális tengelyei, mint az axes[] (-32767..32767)
-    // A panelre közvetlenül kötött gombok / tengelyek (PanelIO, a motor tölti ki). panel_on = a profil használja őket;
-    // ha nem, a pax / pbtn nulla, de a praw (nyers érték a kijelző beállító-képernyőjéhez) akkor is él.
+    // The display's virtual buttons (not the device's): the engine fills them into the snapshot (engine_main.cpp).
+    uint16_t    virt                        = 0;     // bit i = Virt i+1 pressed (16 buttons)
+    bool        vtoggles[MAX_VIRT_BUTTONS]  = {};    // latched (sticky) state
+    int16_t     vaxes[MAX_VIRT_AXES]        = {};    // the display's virtual axes, like axes[] (-32767..32767)
+    // The buttons / axes wired directly to the panel (PanelIO, filled by the engine). panel_on = the profile uses them;
+    // if not, pax / pbtn are zero, but praw (raw value for the display's setup screen) is alive then too.
     bool        panel_on                    = false;
-    // hely: 0..6 a lap lábai, 7..10 az ADS1115 A0..A3, 11..14 az RP2040-bővítő potméterei; gomb: 0..6 a lábak, 7..20 a bővítőé
-    int16_t     pax[PANEL_SLOTS]            = {};    // feldolgozott érték (-32768..32767); gombnál ±32767
-    uint32_t    pbtn                        = 0;     // bit i = a láb gombja lenyomva
-    bool        ptoggles[PANEL_BTNS]        = {};    // latched (sticky) állapot
-    int16_t     praw[PANEL_SLOTS]           = {};    // ADC 0..4095 (ADS: 0..32767) vagy a láb szintje (0/1)
-    int16_t     pval[PANEL_SLOTS]           = {};    // feldolgozott érték a panel_on-tól függetlenül (beállításhoz)
-    uint32_t    pbtn_live                   = 0;     // a gombok állapota a panel_on-tól függetlenül (beállításhoz)
-    uint8_t     ads_addr                    = 0;     // ADS1115: 0 ki, 1 nem található, 0x48..0x4B megvan
-    uint8_t     iox                         = 0;     // RP2040 I/O-bővítő (IoxStatus): 0 az UART foglalt, 1 nem található, 2 él
-    bool        iox_lost                    = false; // a modell használja a bővítőt, de az nem válaszol: failsafe
-    uint16_t    logic                       = 0;     // bit i = L(i+1) logikai kapcsoló be (a motor tölti ki, a keverés előtt)
+    // slot: 0..6 the board's pins, 7..10 the ADS1115 A0..A3, 11..14 the RP2040 expander's potentiometers; button: 0..6 the pins, 7..20 the expander's
+    int16_t     pax[PANEL_SLOTS]            = {};    // processed value (-32768..32767); ±32767 for a button
+    uint32_t    pbtn                        = 0;     // bit i = the pin's button is pressed
+    bool        ptoggles[PANEL_BTNS]        = {};    // latched (sticky) state
+    int16_t     praw[PANEL_SLOTS]           = {};    // ADC 0..4095 (ADS: 0..32767) or the pin level (0/1)
+    int16_t     pval[PANEL_SLOTS]           = {};    // processed value regardless of panel_on (for setup)
+    uint32_t    pbtn_live                   = 0;     // state of the buttons regardless of panel_on (for setup)
+    uint8_t     ads_addr                    = 0;     // ADS1115: 0 off, 1 not found, 0x48..0x4B found
+    uint8_t     iox                         = 0;     // RP2040 I/O expander (IoxStatus): 0 the UART is taken, 1 not found, 2 alive
+    bool        iox_lost                    = false; // the model uses the expander but it does not answer: failsafe
+    uint16_t    logic                       = 0;     // bit i = logic switch L(i+1) is on (filled by the engine, before mixing)
 };
 
 // PPM ISR globals
 extern volatile uint16_t g_ppm_raw[PPM_MAX_CH];
 extern volatile uint8_t  g_ppm_count;
 extern volatile bool     g_ppm_updated;
-void ppm_isr(uint32_t dt_us);       // egy felfutó él, az előző óta eltelt idővel
+void ppm_isr(uint32_t dt_us);       // one rising edge, with the time since the previous one
 
 class InputManager {
 public:
@@ -160,8 +160,8 @@ private:
     bool                _cal_bypass = false;
     bool                _force_raw  = false;
 
-    SbusParser _sbus; uint32_t _aux_at = 0;        // az utolsó soros bájt ideje (SBUS: keretek közti csend)
-    uint32_t   _frames = 0;                       // elfogadott SBUS / PPM / ELRS-vevő keretek
+    SbusParser _sbus; uint32_t _aux_at = 0;        // time of the last serial byte (SBUS: silence between frames)
+    uint32_t   _frames = 0;                       // accepted SBUS / PPM / ELRS receiver frames
     uint8_t _crsf_buf[64] = {};             uint8_t _crsf_len = 0;
     uint8_t _cdc_buf[64]  = {};             uint8_t _cdc_len  = 0;
 
@@ -183,7 +183,7 @@ private:
     void parseSBUSByte(uint8_t b);
     void parseCRSFRxByte(uint8_t b);
     void parsePotBtnByte(uint8_t b);
-    IoxLink _iox;                                   // RP2040 I/O-bővítő
+    IoxLink _iox;                                   // RP2040 I/O expander
     void storeCRSFChannels(const uint8_t* payload, InputSource src);
     void edges(uint32_t nb);               // sticky-button latching
 };
@@ -191,13 +191,13 @@ private:
 // ─── CHANNEL MIXER ───────────────────────────────────────────────────────────
 class ChannelMixer {
 public:
-    // Az EdgeTX-ét követő keverő (shared/model_def.h): bemenet-sorok (az első aktív sor bemenetenként) ->
-    // keverősorok (sorrendben a csatornákra, késleltetés, lassítás, Add / Multiply / Replace) -> kimenetek (görbe,
-    // subtrim, min / max skálázás, irány) -> CRSF. Belül az EdgeTX egysége: -1024..1024 = -100..100 %.
+    // The mixer that follows EdgeTX (shared/model_def.h): input lines (the first active line per input) ->
+    // mix lines (in order for the channels, delay, slow, Add / Multiply / Replace) -> outputs (curve,
+    // subtrim, min / max scaling, direction) -> CRSF. Internally in EdgeTX units: -1024..1024 = -100..100 %.
     void mix(const ModelData& md, const InputState& in, uint16_t out[CRSF_NUM_CHANNELS]);
-    const int16_t* inputValues() const { return _inv; }     // a bemenetek értéke a trimmel (-1024..1024)
-    const uint8_t* activeLines() const { return _iline; }   // bemenetenként az aktív sor sorszáma (0xFF: nincs)
-    const int32_t* channelValues() const { return _chv; }   // a csatornák a kimeneti réteg előtt (-1024..)
+    const int16_t* inputValues() const { return _inv; }     // value of the inputs with the trim (-1024..1024)
+    const uint8_t* activeLines() const { return _iline; }   // index of the active line per input (0xFF: none)
+    const int32_t* channelValues() const { return _chv; }   // the channels before the output layer (-1024..)
 
     // True while the input link is considered lost
     bool inFailsafe() const { return _fs; }
@@ -206,7 +206,7 @@ public:
     // the configuration, and only on the press edge - holding a button must
     // not run the trim away.
     // Returns true when a value changed, so the caller can schedule a save.
-    // A T1..T8 trimek a rádió gombjaival. Visszaadja, melyik trim változott (bit i = T i+1).
+    // The trims T1..T8 with the radio's buttons. Returns which trim changed (bit i = T i+1).
     uint8_t applyTrimButtons(WireTrims& tr, const WireTrimBtns& btn, const InputState& in);
 
 private:
@@ -216,11 +216,11 @@ private:
     bool     _slow_have = false;
     uint32_t _slow_ms = 0;
     bool     _have      = false;
-    int16_t  _inv[NUM_INPUTS] = {}, _inv_nt[NUM_INPUTS] = {};   // a bemenetek értéke trimmel / trim nélkül
+    int16_t  _inv[NUM_INPUTS] = {}, _inv_nt[NUM_INPUTS] = {};   // value of the inputs with / without the trim
     uint8_t  _iline[NUM_INPUTS] = {};
-    int32_t  _chv[CRSF_NUM_CHANNELS] = {};          // a csatornák (előző ciklus: a CHANNEL forrás)
+    int32_t  _chv[CRSF_NUM_CHANNELS] = {};          // the channels (previous cycle: the CHANNEL source)
     struct MixRT { bool act = false, raw = false, prev = false, tgl = false; uint32_t t0 = 0; int32_t q8 = 0; bool have = false; };
-    MixRT    _mrt[MIXL_MAX];                        // a keverősorok állapota: késleltetés, lassítás, váltó
+    MixRT    _mrt[MIXL_MAX];                        // state of the mix lines: delay, slow, toggle
     bool     _seen_link = false;   // a good link has existed at least once
     // Held-button auto-repeat for trim buttons (EdgeTX-style): one step on
     // press, then repeats after a delay, faster the longer it is held, and

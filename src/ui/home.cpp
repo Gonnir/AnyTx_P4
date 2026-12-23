@@ -13,14 +13,14 @@
 namespace ui {
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  A Home fül oldalai vízszintesen lapozhatók (tileview), mindegyik egy függőleges widget-oszlop.
-//  Több oldalnál alul pöttyök jelzik, hol tartunk. Az oldal hátterén hosszan nyomva a szerkesztő nyílik.
-//  A virtuális gombok állapotát a home_tick() 30 Hz-en átadja a LinkClient-nek; a motor a
-//  forrásokat (Virt 1-16) a csatornákban, a trim-gombokban és a Special Functions-ben használja.
+//  The pages of the Home tab can be swiped horizontally (tileview), each is a vertical column of widgets.
+//  With several pages dots at the bottom show where we are. A long press on the page background opens the editor.
+//  home_tick() hands the state of the virtual buttons to LinkClient at 30 Hz; the engine uses the
+//  sources (Virt 1-16) in the channels, the trim buttons and the Special Functions.
 // ═══════════════════════════════════════════════════════════════════════════════
-constexpr int SW = SCR_W, WW = SCR_W - 16;          // widget-szélesség (8 px margó)
+constexpr int SW = SCR_W, WW = SCR_W - 16;          // widget width (8 px margin)
 constexpr int DOTS_H = HOME_DOTS_PX;
-// Alacsony egység (S3: 45 px, a P4-en 86): a widgetek rajza ettől függ, nem a laptól. hy(magas, alacsony) a kettő közül választ.
+// Low unit (S3: 45 px, 86 on the P4): the drawing of the widgets depends on this, not on the board. hy(tall, low) picks one of the two.
 constexpr bool LOW = HOME_UNIT_PX < 64;
 constexpr int hy(int tall, int low) { return LOW ? low : tall; }
 static const lv_font_t* hf(const lv_font_t* tall, const lv_font_t* low) { return LOW ? low : tall; }
@@ -29,27 +29,27 @@ static const char* const MODE_NAMES[] = { "USB controller", "SBUS input", "PPM i
 
 struct WInst {
     uint8_t type = HW_NONE; lv_obj_t* root = nullptr;
-    // botok
+    // sticks
     lv_obj_t *dotL = nullptr, *dotR = nullptr, *trim[4] = {}, *stick[4] = {}, *scap[4] = {}; int last[4] = { 999, 999, 999, 999 };
-    int wp = 0, wi = 0;                                  // a widget helye (a beállítása: HomeLayout::wcfg)
-    // trimek / csatornák
+    int wp = 0, wi = 0;                                  // the widget's slot (its settings: HomeLayout::wcfg)
+    // trims / channels
     int n = 0, first = 0; uint8_t chs[8] = {}; uint16_t sig = 0;
     lv_obj_t *bar[16] = {}, *val[16] = {};
-    // időzítő(k)
+    // timer(s)
     lv_obj_t *tmBar = nullptr, *arc = nullptr, *timeLbl = nullptr, *timeBig = nullptr, *tmName = nullptr, *tmBtn = nullptr, *tmKind = nullptr, *tmState = nullptr, *tmOthers = nullptr;
     lv_obj_t *tile[LINK_MAX_TIMERS] = {}, *tName[LINK_MAX_TIMERS] = {}, *tTime[LINK_MAX_TIMERS] = {}, *empty = nullptr;
     // link
     lv_obj_t *lv[9] = {};
-    // virtuális gombok
-    lv_obj_t *vb[8] = {}, *vl[8] = {}; int vcount = 0, vfirst = 0;     // a widget a Virt vfirst+1 .. vfirst+vcount gombokat mutatja
-    // modell
+    // virtual buttons
+    lv_obj_t *vb[8] = {}, *vl[8] = {}; int vcount = 0, vfirst = 0;     // the widget shows buttons Virt vfirst+1 .. vfirst+vcount
+    // model
     lv_obj_t *mName = nullptr, *mSub = nullptr;
-    // modellkép
+    // model picture
     lv_obj_t *imgCard = nullptr, *imgObj = nullptr, *imgHint = nullptr, *imgName = nullptr, *imgSub = nullptr; char imgFile[HOME_IMG_NAME] = "";
-    // telemetria
+    // telemetry
     uint8_t ts[3] = {}; int tn = 0; lv_obj_t *tlName[3] = {}, *tlVal[3] = {};
     lv_obj_t *gpQr = nullptr, *gpLat = nullptr, *gpLon = nullptr, *gpAge = nullptr, *gpInfo = nullptr; uint32_t gpAt = 0;
-    // virtuális tengely
+    // virtual axis
     int vx = -1; lv_obj_t *vxSlider = nullptr, *vxVal = nullptr, *vxBtn[6] = {}, *vxLbl[6] = {};
 };
 
@@ -70,8 +70,8 @@ static void vis(lv_obj_t* o, bool show) { if (!o) return; if (show) lv_obj_remov
 static void fmt_pct(char* b, size_t n, int v) { snprintf(b, n, "%+d", v); }
 static void fmt_clock(char* b, size_t n, int v) { int av = v < 0 ? -v : v; snprintf(b, n, "%s%02d:%02d", v < 0 ? "-" : "", av / 60, av % 60); }
 static lv_obj_t* cap(lv_obj_t* p, const char* t, int x, int y) { lv_obj_t* l = make_title(p, t, F12, MUTED); lv_obj_set_pos(l, x, y); return l; }
-// A widget gyökere: szabványos magasság (units egység, home_layout.h). content > 0: a tartalom ennyi magas, függőlegesen
-// középre kerül (felül-alul belső margó), így a régi, abszolút pozíciós elrendezés változatlanul használható.
+// Root of the widget: standard height (units, home_layout.h). content > 0: the contents are this high and are centred
+// vertically (inner margin at the top and bottom), so the old layout with absolute positions can be used unchanged.
 static lv_obj_t* wroot(lv_obj_t* col, int units, bool card, int content = 0) {
     int hgt = home_units_px(units);
     lv_obj_t* r = card ? make_card(col, 0, 0, WW, hgt, 20) : make_plain(col, 0, 0, WW, hgt);
@@ -80,8 +80,8 @@ static lv_obj_t* wroot(lv_obj_t* col, int units, bool card, int content = 0) {
     return r;
 }
 
-// ─── Botok ────────────────────────────────────────────────────────────────────
-constexpr int TRIM_T = hy(10, 7), TRIM_G = hy(10, 5);                                   // a trimsáv vastagsága és távolsága a bot dobozától
+// ─── Sticks ────────────────────────────────────────────────────────────────────
+constexpr int TRIM_T = hy(10, 7), TRIM_G = hy(10, 5);                                   // thickness of the trim bar and its distance from the stick's box
 constexpr int PAD = home_units_px(2) - TRIM_T - TRIM_G - hy(8, 2), PAD_DOT = hy(26, 18), PAD_TRAVEL = PAD / 2 - PAD_DOT / 2 - hy(8, 4);
 constexpr int PAD_RING = hy(80, 44), STICKS_H = PAD + TRIM_G + TRIM_T;
 static lv_obj_t* make_pad(lv_obj_t* p, int x, int y, lv_obj_t** dotOut, const int PAD = ui::PAD, const int PAD_DOT = ui::PAD_DOT, const int PAD_RING = ui::PAD_RING) {
@@ -99,11 +99,11 @@ static lv_obj_t* make_pad(lv_obj_t* p, int x, int y, lv_obj_t** dotOut, const in
     lv_obj_set_style_border_width(dot, 2, 0); lv_obj_set_style_border_color(dot, col(theme_light() ? 0xFFFFFF : TEXT), 0); lv_obj_set_style_border_opa(dot, theme_light() ? LV_OPA_COVER : LV_OPA_60, 0);
     *dotOut = dot; return pad;
 }
-// A botos widgetek beállítása (home_layout.h, home_cfg_*): melyik csatorna melyik tengely, fordítva-e, melyik trim
+// Settings of the stick widgets (home_layout.h, home_cfg_*): which channel is which axis, whether reversed, which trim
 static int cfg_ch(const WInst& w, int k, bool* inv) { return home_cfg_ch(*h.L, w.wp, w.wi, k, inv); }
 static int cfg_trim(const WInst& w, int k) { return home_cfg_trim(*h.L, w.wp, w.wi, k); }
 static int axis_val(const Model& m, const WInst& w, int k) { bool inv; int c = cfg_ch(w, k, &inv); int v = m.chPercent((uint8_t)c); return inv ? -v : v; }
-static const char* ch_short(const Model& m, int c, char* b, int n) {          // a kimenet neve, különben "CH1"
+static const char* ch_short(const Model& m, int c, char* b, int n) {          // name of the output, otherwise "CH1"
     char nm[16]; m.outputName((uint8_t)c, nm, sizeof nm);
     const char* sp = strchr(nm, ' '); snprintf(b, n, "%s", sp && sp[1] ? sp + 1 : nm); return b;
 }
@@ -111,32 +111,32 @@ static void trim_bar(lv_obj_t* bar, const Model& m, int t) {
     vis(bar, t >= 0);
     if (t >= 0) lv_bar_set_value(bar, m.trims.v[t], LV_ANIM_OFF);
 }
-// Két bot (Mode 2 alapból): bal X / Y, jobb X / Y csatornája és trimje a widget beállítása; középen a 4 csatorna értéke
+// Two sticks (Mode 2 by default): the channels and trims of left X / Y, right X / Y are the widget's settings; the values of the 4 channels in the middle
 static void build_gimbals(WInst& w, lv_obj_t* c, int p, int i) {
     w.wp = p; w.wi = i;
     w.root = wroot(c, 2, false, STICKS_H);
     const int LX = hy(36, 24), RX = WW - LX - PAD;
     make_pad(w.root, LX, 0, &w.dotL);
-    w.trim[0] = make_bar(w.root, TRIM_T, PAD, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[0], LX - TRIM_T - 12, 0);         // bal Y trimje
-    w.trim[1] = make_bar(w.root, PAD, TRIM_T, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[1], LX, PAD + TRIM_G);       // bal X
+    w.trim[0] = make_bar(w.root, TRIM_T, PAD, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[0], LX - TRIM_T - 12, 0);         // trim of left Y
+    w.trim[1] = make_bar(w.root, PAD, TRIM_T, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[1], LX, PAD + TRIM_G);       // left X
     make_pad(w.root, RX, 0, &w.dotR);
-    w.trim[2] = make_bar(w.root, TRIM_T, PAD, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[2], RX + PAD + 12, 0);   // jobb Y
-    w.trim[3] = make_bar(w.root, PAD, TRIM_T, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[3], RX, PAD + TRIM_G);       // jobb X
-    const int CX = LX + PAD + TRIM_T, CWD = RX - TRIM_T - CX, NW = hy(50, 62);           // a két bot közötti hely
+    w.trim[2] = make_bar(w.root, TRIM_T, PAD, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[2], RX + PAD + 12, 0);   // right Y
+    w.trim[3] = make_bar(w.root, PAD, TRIM_T, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[3], RX, PAD + TRIM_G);       // right X
+    const int CX = LX + PAD + TRIM_T, CWD = RX - TRIM_T - CX, NW = hy(50, 62);           // the space between the two sticks
     for (int k = 0; k < 4; k++) {
         int y = hy(10 + k * 36, 3 + k * 23);
         w.scap[k] = cap(w.root, "", CX, y + hy(3, 1)); lv_obj_set_width(w.scap[k], NW); lv_label_set_long_mode(w.scap[k], LV_LABEL_LONG_CLIP);
         w.stick[k] = make_label(w.root, "+0", F16, TEXT); lv_obj_set_width(w.stick[k], 44); lv_obj_set_style_text_align(w.stick[k], LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_set_pos(w.stick[k], RX - 10 - 44, y);
-        if (CWD >= 180) { w.bar[k] = make_bar(w.root, CWD - NW - 44 - 12, 8, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.bar[k], CX + NW + 4, y + 5); }   // van hely: sáv is
+        if (CWD >= 180) { w.bar[k] = make_bar(w.root, CWD - NW - 44 - 12, 8, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.bar[k], CX + NW + 4, y + 5); }   // there is room: a bar too
     }
 }
 static void update_gimbals(WInst& w, const Model& m) {
-    int v[4] = { axis_val(m, w, 0), axis_val(m, w, 1), axis_val(m, w, 2), axis_val(m, w, 3) };   // bal X, bal Y, jobb X, jobb Y
+    int v[4] = { axis_val(m, w, 0), axis_val(m, w, 1), axis_val(m, w, 2), axis_val(m, w, 3) };   // left X, left Y, right X, right Y
     const int c0 = PAD / 2 - PAD_DOT / 2 - 1;
     if (v[0] != w.last[0] || v[1] != w.last[1]) { w.last[0] = v[0]; w.last[1] = v[1]; lv_obj_set_pos(w.dotL, c0 + v[0] * PAD_TRAVEL / 100, c0 - v[1] * PAD_TRAVEL / 100); }
     if (v[2] != w.last[2] || v[3] != w.last[3]) { w.last[2] = v[2]; w.last[3] = v[3]; lv_obj_set_pos(w.dotR, c0 + v[2] * PAD_TRAVEL / 100, c0 - v[3] * PAD_TRAVEL / 100); }
-    static const int ORD[4] = { 2, 3, 1, 0 };            // a sorok: jobb X, jobb Y, bal Y, bal X (alapból AIL, ELE, THR, RUD)
+    static const int ORD[4] = { 2, 3, 1, 0 };            // the rows: right X, right Y, left Y, left X (by default AIL, ELE, THR, RUD)
     char b[16];
     for (int k = 0; k < 4; k++) {
         int ch = cfg_ch(w, ORD[k], nullptr);
@@ -147,14 +147,14 @@ static void update_gimbals(WInst& w, const Model& m) {
     trim_bar(w.trim[0], m, cfg_trim(w, 5)); trim_bar(w.trim[1], m, cfg_trim(w, 4));
     trim_bar(w.trim[2], m, cfg_trim(w, 7)); trim_bar(w.trim[3], m, cfg_trim(w, 6));
 }
-// Egy bot a két trimjével, mellette 4 választott csatorna sávja (névvel, értékkel)
+// One stick with its two trims, next to it the bars of 4 chosen channels (with name and value)
 static void build_stick(WInst& w, lv_obj_t* c, int p, int i) {
     w.wp = p; w.wi = i;
     w.root = wroot(c, 2, false, STICKS_H);
     const int LX = hy(36, 24);
     make_pad(w.root, LX, 0, &w.dotL);
-    w.trim[0] = make_bar(w.root, TRIM_T, PAD, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[0], LX - TRIM_T - 12, 0);         // Y trimje
-    w.trim[1] = make_bar(w.root, PAD, TRIM_T, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[1], LX, PAD + TRIM_G);       // X trimje
+    w.trim[0] = make_bar(w.root, TRIM_T, PAD, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[0], LX - TRIM_T - 12, 0);         // trim of Y
+    w.trim[1] = make_bar(w.root, PAD, TRIM_T, true, BAR2, BAR, -100, 100); lv_obj_set_pos(w.trim[1], LX, PAD + TRIM_G);       // trim of X
     const int BX = LX + PAD + hy(22, 26), BW = WW - BX;
     for (int k = 0; k < 4; k++) {
         int y = hy(4 + k * 40, k * 23);
@@ -179,8 +179,8 @@ static void update_stick(WInst& w, const Model& m) {
     }
 }
 
-// ─── Csak trimek ─────────────────────────────────────────────────────────────
-// T1-T4 mindig, továbbá minden trim, amelyhez a rádióban gomb tartozik (legfeljebb 8).
+// ─── Trims only ─────────────────────────────────────────────────────────────
+// T1-T4 always, plus every trim that has a button in the radio (at most 8).
 static uint16_t trim_set(const Model& m, uint8_t* chs, int* n) {
     uint16_t s = 0; int k = 0;
     for (int i = 0; i < TRIM_MAX && k < 8; i++)
@@ -188,11 +188,11 @@ static uint16_t trim_set(const Model& m, uint8_t* chs, int* n) {
     if (n) *n = k;
     return s;
 }
-static int trim_count() { int n = 0; if (h.m) trim_set(*h.m, nullptr, &n); else n = 4; return n; }   // a "Trims only" widget sorai (egység-számításhoz)
+static int trim_count() { int n = 0; if (h.m) trim_set(*h.m, nullptr, &n); else n = 4; return n; }   // rows of the "Trims only" widget (for counting units)
 static void build_trims(WInst& w, lv_obj_t* c, const Model& m) {
     w.sig = trim_set(m, w.chs, &w.n);
-    int rows = (w.n + 1) / 2; bool small = w.n <= 4;                  // legfeljebb 4 trim: 1 egység, sűrűbb sorokkal
-    int top = LOW ? (small ? 4 : (home_units_px(2) - rows * 21) / 2) : small ? 28 : 30, rh = LOW ? 21 : small ? 28 : 34;   // alacsony egység: cím nélkül
+    int rows = (w.n + 1) / 2; bool small = w.n <= 4;                  // at most 4 trims: 1 unit, with denser rows
+    int top = LOW ? (small ? 4 : (home_units_px(2) - rows * 21) / 2) : small ? 28 : 30, rh = LOW ? 21 : small ? 28 : 34;   // low unit: without a title
     w.root = small ? wroot(c, 1, true) : wroot(c, 2, true, LOW ? 0 : 30 + rows * 34);
     if (!LOW) cap(w.root, "TRIMS", 14, small ? 6 : 8);
     static const char* const AETR[4] = { "AIL", "ELE", "THR", "RUD" };
@@ -206,12 +206,12 @@ static void build_trims(WInst& w, lv_obj_t* c, const Model& m) {
     }
 }
 static void update_trims(WInst& w, const Model& m) {
-    if (trim_set(m, nullptr, nullptr) != w.sig) { h.dirty = true; return; }      // új trim-gomb került egy csatornára: újraépítés
+    if (trim_set(m, nullptr, nullptr) != w.sig) { h.dirty = true; return; }      // a new trim button was assigned to a channel: rebuild
     char b[12];
     for (int k = 0; k < w.n; k++) { int t = m.trims.v[w.chs[k]]; lv_bar_set_value(w.bar[k], t, LV_ANIM_OFF); fmt_pct(b, sizeof b, t); set_text_if_changed(w.val[k], b); }
 }
 
-// ─── Időzítő ─────────────────────────────────────────────────────────────────
+// ─── Timer ─────────────────────────────────────────────────────────────────
 static int tmMap[LINK_MAX_TIMERS]; static char tmTxt[LINK_MAX_TIMERS][12]; static const char* tmOpt[LINK_MAX_TIMERS];
 static void timer_menu(lv_event_t*) {
     const Model& m = *h.m; int n = 0, cur = 0;
@@ -224,7 +224,7 @@ static void timer_menu(lv_event_t*) {
 }
 static void build_timer(WInst& w, lv_obj_t* c) {
     lv_obj_t* tc = w.root = wroot(c, 2, true, hy(168, 0));
-    const int AD = hy(148, 86), AX = hy(10, 28), TX = hy(190, 146), RX = hy(200, 150);      // az ív átmérője, a jobb oldali szövegek helye
+    const int AD = hy(148, 86), AX = hy(10, 28), TX = hy(190, 146), RX = hy(200, 150);      // diameter of the arc, places of the texts on the right
     w.arc = lv_arc_create(tc);
     lv_obj_set_size(w.arc, AD, AD); lv_obj_set_pos(w.arc, AX, hy(8, 5));
     lv_arc_set_rotation(w.arc, 135); lv_arc_set_bg_angles(w.arc, 0, 270); lv_arc_set_range(w.arc, 0, 1000); lv_arc_set_value(w.arc, 0);
@@ -280,8 +280,8 @@ static void update_timer(WInst& w, const Model& m) {
     }
 }
 
-// ─── Időzítő: kompakt (egy vékony sor) és nagy (messziről is olvasható számok) ─────────
-// A kiválasztott időzítő közös a három időzítő-widgetben; a nevére koppintva választható másik.
+// ─── Timer: compact (one thin row) and big (digits readable from a distance) ─────────
+// The selected timer is shared by the three timer widgets; tapping its name selects another one.
 static int sel_timer(const Model& m, bool* several) {
     int n = 0, first = -1; for (int i = 0; i < LINK_MAX_TIMERS; i++) if (m.tm[i].enabled) { n++; if (first < 0) first = i; }
     if (h.selTimer < 0 || h.selTimer >= LINK_MAX_TIMERS || !m.tm[h.selTimer].enabled) h.selTimer = first < 0 ? 0 : first;
@@ -313,14 +313,14 @@ static void build_timer_huge(WInst& w, lv_obj_t* c) {
     lv_obj_set_pos(w.timeBig, 0, HUGE_Y);
     w.tmBar = make_tbar(w.root, 18, hy(158, 81), WW - 36, hy(10, 6));
 }
-// mindkét változat frissítése (a nagy a "--:--" helyett is számokat mutat)
+// refreshing both variants (the big one shows digits instead of "--:--" too)
 static void update_timer_alt(WInst& w, const Model& m, bool huge) {
     bool several; int ti = sel_timer(m, &several); char b[24];
     if (several) lv_obj_add_flag(w.tmBtn, LV_OBJ_FLAG_CLICKABLE); else lv_obj_remove_flag(w.tmBtn, LV_OBJ_FLAG_CLICKABLE);
     if (ti < 0 || !m.have_slow) {
         set_text_if_changed(w.tmName, ti < 0 ? "NO TIMER" : "TIMER"); set_text_if_changed(w.tmState, ti < 0 ? "Model > Timers" : "");
         set_text_if_changed(w.timeBig, "--:--"); lv_obj_set_style_text_color(w.timeBig, col(DIM), 0);
-        if (huge) { lv_obj_set_style_text_font(w.timeBig, F48, 0); lv_obj_set_y(w.timeBig, hy(70, 28)); }     // nincs adat: kisebb jel (a nagy számkészletben a kötőjel túl hangos)
+        if (huge) { lv_obj_set_style_text_font(w.timeBig, F48, 0); lv_obj_set_y(w.timeBig, hy(70, 28)); }     // no data: a smaller sign (the dash is too loud in the big digit font)
         lv_bar_set_value(w.tmBar, 0, LV_ANIM_OFF); return;
     }
     int v = m.slow.timers[ti].value_s; bool up = m.tm[ti].kind == 1, run = m.slow.timers[ti].running; int av = v < 0 ? -v : v;
@@ -335,19 +335,19 @@ static void update_timer_alt(WInst& w, const Model& m, bool huge) {
     lv_obj_set_style_bg_color(w.tmBar, col(c2), LV_PART_INDICATOR); lv_obj_set_style_bg_grad_color(w.tmBar, col(c2), LV_PART_INDICATOR);
 }
 
-// ─── A régi S3-as kezdőképernyő egy widgetben (5 egység) ─────────────────────
-// Két bot a trimjeivel, középen az időzítő-gyűrű; LQ / RSSI / SNR; CH5-8. A magas egységen (P4) a chipek és a sávok egész sorban.
+// ─── The old S3 home screen in one widget (5 units) ─────────────────────
+// Two sticks with their trims, the timer ring in the middle; LQ / RSSI / SNR; CH5-8. On the tall unit (P4) the chips and the bars take whole rows.
 constexpr int CL_PAD = hy(154, 128), CL_DOT = hy(26, 22), CL_T = hy(9, 7), CL_G = 7, CL_H = home_units_px(HOME_CLASSIC_UNITS);
 constexpr int CL_C0 = CL_PAD / 2 - CL_DOT / 2 - 1, CL_TRAVEL = CL_PAD / 2 - CL_DOT / 2 - hy(8, 7);
-constexpr int CL_MX = CL_T + CL_G + CL_PAD + 1, CL_MW = WW - 2 * CL_MX, CL_ARC = CL_MW < hy(124, 116) ? CL_MW : hy(124, 116);     // a két bot közötti hely
+constexpr int CL_MX = CL_T + CL_G + CL_PAD + 1, CL_MW = WW - 2 * CL_MX, CL_ARC = CL_MW < hy(124, 116) ? CL_MW : hy(124, 116);     // the space between the two sticks
 static void build_classic(WInst& w, lv_obj_t* c, int p, int i) {
     w.wp = p; w.wi = i;
     w.root = wroot(c, HOME_CLASSIC_UNITS, false); lv_obj_t* r = w.root;
     const int LX = CL_T + CL_G, RX = WW - LX - CL_PAD, TY = CL_PAD + CL_G;
     auto bar = [&](int wd, int ht, int x, int y) { lv_obj_t* b = make_bar(r, wd, ht, true, BAR2, BAR, -100, 100); lv_obj_set_pos(b, x, y); return b; };
     make_pad(r, LX, 0, &w.dotL, CL_PAD, CL_DOT, CL_PAD * 2 / 5); make_pad(r, RX, 0, &w.dotR, CL_PAD, CL_DOT, CL_PAD * 2 / 5);
-    w.trim[0] = bar(CL_T, CL_PAD, 0, 0);          w.trim[1] = bar(CL_PAD, CL_T, LX, TY);      // bal Y, bal X
-    w.trim[2] = bar(CL_T, CL_PAD, WW - CL_T, 0);  w.trim[3] = bar(CL_PAD, CL_T, RX, TY);      // jobb Y, jobb X
+    w.trim[0] = bar(CL_T, CL_PAD, 0, 0);          w.trim[1] = bar(CL_PAD, CL_T, LX, TY);      // left Y, left X
+    w.trim[2] = bar(CL_T, CL_PAD, WW - CL_T, 0);  w.trim[3] = bar(CL_PAD, CL_T, RX, TY);      // right Y, right X
     const int AX = (WW - CL_ARC) / 2;
     w.arc = lv_arc_create(r);
     lv_obj_set_size(w.arc, CL_ARC, CL_ARC); lv_obj_set_pos(w.arc, AX, 0);
@@ -368,7 +368,7 @@ static void build_classic(WInst& w, lv_obj_t* c, int p, int i) {
         lv_obj_align(make_title(k1, LC[k], F12, MUTED), LV_ALIGN_TOP_MID, 0, hy(9, 4));
         w.lv[k] = make_label(k1, "--", hf(F24, F16), TEXT); lv_obj_align(w.lv[k], LV_ALIGN_BOTTOM_MID, 0, -hy(8, 4));
     }
-    for (int k = 0; k < 4; k++) {                                                             // S3: négy egymás mellett; P4: két sorban kettő
+    for (int k = 0; k < 4; k++) {                                                             // S3: four side by side; P4: two in each of two rows
         const int cols = hy(2, 4), gx = hy(20, 12), bw = (WW - (cols - 1) * gx) / cols, x = (k % cols) * (bw + gx), y = hy(290, 199) + (k / cols) * hy(86, 0);
         w.scap[k] = make_label(r, "", F14, MUTED); lv_obj_set_pos(w.scap[k], x, y); lv_obj_set_width(w.scap[k], bw - 46); lv_label_set_long_mode(w.scap[k], LV_LABEL_LONG_CLIP);
         w.val[k] = make_label(r, "+0", F14, TEXT); lv_obj_set_width(w.val[k], 44); lv_obj_set_style_text_align(w.val[k], LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(w.val[k], x + bw - 44, y);
@@ -407,7 +407,7 @@ static void update_classic(WInst& w, const Model& m) {
     }
 }
 
-// ─── Összes időzítő ──────────────────────────────────────────────────────────
+// ─── All timers ──────────────────────────────────────────────────────────
 static void build_timers(WInst& w, lv_obj_t* c) {
     w.root = wroot(c, 1, true, hy(84, 0));
     const int TW = (WW - 16 - 3 * 8) / LINK_MAX_TIMERS;
@@ -441,7 +441,7 @@ static void build_link(WInst& w, lv_obj_t* c) {
         lv_obj_t* tile = make_card(w.root, (i % 3) * 157, (i / 3) * hy(61, 32), 150, hy(56, 30), hy(16, 10)); lv_obj_add_flag(tile, LV_OBJ_FLAG_EVENT_BUBBLE);
         cap(tile, lcap[i], hy(12, 10), hy(5, 7));
         w.lv[i] = make_label(tile, "--", F20, TEXT); lv_obj_set_pos(w.lv[i], 12, 25);
-        if (LOW) { lv_obj_set_style_text_font(w.lv[i], i < 6 ? F16 : F14, 0); lv_obj_align(w.lv[i], LV_ALIGN_RIGHT_MID, -8, 0); }      // egy sorban: név balra, érték jobbra
+        if (LOW) { lv_obj_set_style_text_font(w.lv[i], i < 6 ? F16 : F14, 0); lv_obj_align(w.lv[i], LV_ALIGN_RIGHT_MID, -8, 0); }      // in one row: name on the left, value on the right
     }
 }
 static void link_text(const WireLink& l, int i, char* b, size_t n) {
@@ -478,9 +478,9 @@ static void build_linkbar(WInst& w, lv_obj_t* c) {
     }
 }
 
-// ─── Csatornák ───────────────────────────────────────────────────────────────
+// ─── Channels ───────────────────────────────────────────────────────────────
 static void build_chans(WInst& w, lv_obj_t* c, int first, int n) {
-    // 4 oszlop; cellánként fent a név és az érték, alatta a sáv. 8 csatorna: 1 egység, 16: 2 egység.
+    // 4 columns; in each cell the name and the value at the top, the bar below. 8 channels: 1 unit, 16: 2 units.
     w.first = first; w.n = n; int rows = (n + 3) / 4, units = rows <= 2 ? 1 : 2;
     const int CG = 18, CW = (WW - 24 - 3 * CG) / 4, RH = LOW ? (units == 1 ? 21 : 23) : units == 1 ? 38 : 42, CELL = hy(32, 20);
     w.root = wroot(c, units, true, RH * (rows - 1) + CELL);
@@ -500,7 +500,7 @@ static void update_chans(WInst& w, const Model& m) {
     }
 }
 
-// ─── Virtuális gombok ────────────────────────────────────────────────────────
+// ─── Virtual buttons ────────────────────────────────────────────────────────
 static void virt_ev(lv_event_t* e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e); uint16_t bit = (uint16_t)(1u << i);
     lv_event_code_t code = lv_event_get_code(e);
@@ -508,7 +508,7 @@ static void virt_ev(lv_event_t* e) {
     if (latch) { if (code == LV_EVENT_CLICKED) h.vLatch ^= bit; }
     else if (code == LV_EVENT_PRESSED) h.vMoment |= bit;
     else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) h.vMoment &= (uint16_t)~bit;
-    h.vShown = -1;                                 // a megjelenés frissüljön
+    h.vShown = -1;                                 // the appearance should be refreshed
 }
 static void build_virt(WInst& w, lv_obj_t* c, bool big, int page, int idx) {
     int first = 0, n = 0; home_virt_range(*h.L, page, idx, &first, &n);
@@ -520,8 +520,8 @@ static void build_virt(WInst& w, lv_obj_t* c, bool big, int page, int idx) {
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0); lv_obj_center(l);
         return;
     }
-    // normál: 2 / 4 / 3+3 / 4+4 oszlop; nagy: 2 oszlop, kétszeres magasság. (A 16 végén levágott, páratlan darabszám is elfér.)
-    // a sorok a rácsra illeszkednek: normál gomb 1 egység, nagy gomb 2 egység magas
+    // normal: 2 / 4 / 3+3 / 4+4 columns; big: 2 columns, double height. (An odd count cut off at the end of the 16 fits too.)
+    // the rows fit the grid: a normal button is 1 unit high, a big one 2 units
     int cols, rows; home_virt_grid(big, n, &cols, &rows);
     int units = big ? rows * 2 : rows, gap = HOME_GAP_PX;
     int bh = (home_units_px(units) - gap * (rows - 1)) / rows, bw = (WW - gap * (cols - 1)) / cols;
@@ -530,7 +530,7 @@ static void build_virt(WInst& w, lv_obj_t* c, bool big, int page, int idx) {
         lv_obj_t* b = make_card(w.root, (i % cols) * (bw + gap), (i / cols) * (bh + gap), bw, bh, big ? 26 : 18);
         lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE); lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
         lv_obj_set_style_border_width(b, big ? 3 : 2, 0);
-        int g = first + i;                               // a gomb globális sorszáma (0 alapú)
+        int g = first + i;                               // global number of the button (0-based)
         char t[HOME_VIRT_NAME + 8]; home_virt_label(h.L, g, t, sizeof t);
         w.vl[i] = make_label(b, t, big ? F32 : (cols >= 4 ? F14 : F16), TEXT); lv_obj_set_width(w.vl[i], bw - 12);
         lv_obj_set_style_text_align(w.vl[i], LV_TEXT_ALIGN_CENTER, 0); lv_label_set_long_mode(w.vl[i], LV_LABEL_LONG_DOT); if (LOW) lv_obj_set_height(w.vl[i], lv_font_get_line_height(lv_obj_get_style_text_font(w.vl[i], 0))); lv_obj_center(w.vl[i]);
@@ -552,13 +552,13 @@ static void style_virt(WInst& w, uint16_t mask) {
     }
 }
 
-// ─── Virtuális tengely: csúszka (tartó / rugós) vagy 6 állású kapcsoló ───────────────
+// ─── Virtual axis: slider (staying / sprung) or 6-position switch ───────────────
 static void vax_set(int i, int v) {
     if (i < 0 || i >= HOME_VAX_MAX) return;
     if (v < -100) v = -100; if (v > 100) v = 100;
     if (h.L->vax_value[i] == v) return;
     h.L->vax_value[i] = (int8_t)v;
-    if (h.store && h.L->vax_kind[i] != VAX_SPRING) h.store->changed(false, lv_tick_get());   // az állás megmarad újraindítás után is (a rugós mindig középen indul)
+    if (h.store && h.L->vax_kind[i] != VAX_SPRING) h.store->changed(false, lv_tick_get());   // the position is kept after a restart too (a sprung one always starts in the middle)
 }
 static void vax_slider_ev(lv_event_t* e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e); lv_obj_t* s = (lv_obj_t*)lv_event_get_target(e);
@@ -567,7 +567,7 @@ static void vax_slider_ev(lv_event_t* e) {
     else if ((code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) && h.L->vax_kind[i] == VAX_SPRING) { lv_slider_set_value(s, 0, LV_ANIM_ON); vax_set(i, 0); }
 }
 static void vax_sw_ev(lv_event_t* e) {
-    int code = (int)(intptr_t)lv_event_get_user_data(e);                 // tengely * 8 + állás
+    int code = (int)(intptr_t)lv_event_get_user_data(e);                 // axis * 8 + position
     vax_set(code / 8, vax_sw6_value(code % 8));
 }
 static void vax_label_txt(int i, char* b, size_t n) {
@@ -578,7 +578,7 @@ static void build_vax(WInst& w, lv_obj_t* c, int i) {
     bool sw = h.L->vax_kind[i] == VAX_SW6;
     w.root = wroot(c, 1, true);
     lv_obj_t* nm = make_label(w.root, t, F16, TEXT); lv_obj_set_pos(nm, 16, hy(8, 5));
-    lv_obj_t* kd = make_label(w.root, sw ? "6-POS" : (h.L->vax_kind[i] == VAX_SPRING ? "SPRING" : "SLIDER"), F12, DIM); lv_obj_set_pos(kd, 16 + lv_text_get_width(t, strlen(t), F16, 0) + 10, 12); if (LOW) lv_obj_set_pos(kd, 16, 24);           // alacsony: a név alá; a kezelőszerv a sor közepére
+    lv_obj_t* kd = make_label(w.root, sw ? "6-POS" : (h.L->vax_kind[i] == VAX_SPRING ? "SPRING" : "SLIDER"), F12, DIM); lv_obj_set_pos(kd, 16 + lv_text_get_width(t, strlen(t), F16, 0) + 10, 12); if (LOW) lv_obj_set_pos(kd, 16, 24);           // low: below the name; the control to the middle of the row
     w.vxVal = make_label(w.root, "+0", F20, ACC); lv_obj_set_width(w.vxVal, 120); lv_obj_set_style_text_align(w.vxVal, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_align(w.vxVal, LV_ALIGN_TOP_RIGHT, -16, 4); if (LOW) lv_obj_align(w.vxVal, LV_ALIGN_RIGHT_MID, -14, 0);
     const int SX = hy(32, 140), SW_ = LOW ? WW - 140 - 84 : WW - 64;
     if (!sw) {
@@ -586,14 +586,14 @@ static void build_vax(WInst& w, lv_obj_t* c, int i) {
         lv_obj_set_size(s, SW_, hy(16, 12)); lv_obj_set_pos(s, SX, hy(54, 16));
         lv_slider_set_mode(s, LV_SLIDER_MODE_SYMMETRICAL); lv_slider_set_range(s, -100, 100); lv_slider_set_value(s, h.L->vax_value[i], LV_ANIM_OFF);
         lv_obj_set_style_bg_color(s, col(CARD2), LV_PART_MAIN); lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_MAIN); lv_obj_set_style_radius(s, R(8), LV_PART_MAIN);
-        lv_obj_set_style_bg_color(s, col(ACC), LV_PART_INDICATOR); lv_obj_set_style_bg_grad_color(s, col(g_solidBtn ? ACC : ACC2), LV_PART_INDICATOR); lv_obj_set_style_bg_grad_dir(s, g_flat ? LV_GRAD_DIR_NONE : LV_GRAD_DIR_VER, LV_PART_INDICATOR);   // a vízszintes átmenet nem renderel
-        lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_INDICATOR); lv_obj_set_style_radius(s, R(8), LV_PART_INDICATOR);   // a sávnak a szögletes témában nincs lekerekítése, a gombóc kerek marad
+        lv_obj_set_style_bg_color(s, col(ACC), LV_PART_INDICATOR); lv_obj_set_style_bg_grad_color(s, col(g_solidBtn ? ACC : ACC2), LV_PART_INDICATOR); lv_obj_set_style_bg_grad_dir(s, g_flat ? LV_GRAD_DIR_NONE : LV_GRAD_DIR_VER, LV_PART_INDICATOR);   // the horizontal gradient does not render
+        lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_INDICATOR); lv_obj_set_style_radius(s, R(8), LV_PART_INDICATOR);   // the bar has no rounding in the square theme, the knob stays round
         lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_KNOB); lv_obj_set_style_radius(s, LV_RADIUS_CIRCLE, LV_PART_KNOB);
         lv_obj_set_style_bg_color(s, col(theme_light() ? 0xFFFFFF : TEXT), LV_PART_KNOB); lv_obj_set_style_pad_all(s, hy(14, 10), LV_PART_KNOB);
         lv_obj_set_style_border_width(s, 3, LV_PART_KNOB); lv_obj_set_style_border_color(s, col(ACC), LV_PART_KNOB);
         lv_obj_set_style_shadow_width(s, 14, LV_PART_KNOB); lv_obj_set_style_shadow_color(s, col(ACC), LV_PART_KNOB); lv_obj_set_style_shadow_opa(s, LV_OPA_40, LV_PART_KNOB);
         lv_obj_set_ext_click_area(s, 22);
-        lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLL_CHAIN_HOR); lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLL_CHAIN_VER);   // húzáskor ne lapozzon / görgessen
+        lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLL_CHAIN_HOR); lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLL_CHAIN_VER);   // should not change page / scroll while dragging
         lv_obj_t* mid = make_plain(w.root, SX + SW_ / 2 - 1, hy(44, 7), 2, hy(36, 30)); lv_obj_set_style_bg_opa(mid, LV_OPA_40, 0); lv_obj_set_style_bg_color(mid, col(MUTED), 0);
         lv_obj_move_to_index(mid, 0);
         lv_obj_add_event_cb(s, vax_slider_ev, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)i);
@@ -606,7 +606,7 @@ static void build_vax(WInst& w, lv_obj_t* c, int i) {
             lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_style_border_width(b, 2, 0);
             char n[4]; snprintf(n, sizeof n, "%d", k + 1);
             w.vxLbl[k] = make_label(b, n, F24, TEXT); lv_obj_center(w.vxLbl[k]);
-            lv_obj_add_event_cb(b, vax_sw_ev, LV_EVENT_PRESSED, (void*)(intptr_t)(i * 8 + k));   // már érintéskor vált, mint egy kapcsoló
+            lv_obj_add_event_cb(b, vax_sw_ev, LV_EVENT_PRESSED, (void*)(intptr_t)(i * 8 + k));   // changes on touch already, like a switch
             w.vxBtn[k] = b;
         }
     }
@@ -623,7 +623,7 @@ static void show_vax(WInst& w, int v) {
     }
 }
 
-// ─── Modell ──────────────────────────────────────────────────────────────────
+// ─── Model ──────────────────────────────────────────────────────────────────
 static void build_model(WInst& w, lv_obj_t* c) {
     w.root = wroot(c, 1, true, hy(64, 0));
     cap(w.root, "MODEL", 14, hy(8, 4));
@@ -637,12 +637,12 @@ static void update_model(WInst& w, const Model& m) {
     set_text_if_changed(w.mSub, b);
 }
 
-// ─── Modellkép ───────────────────────────────────────────────────────────────
-// A kép egy nagy virtuális gomb méretű kártyán (bal), mellette a preset neve (jobb). Hogy melyik kép, azt a szerkesztőben
-// kell kiválasztani (a widget ✎ gombja: az SD images mappájának fájljai), a preset nevétől független.
-// A kitömörített, kicsinyített képek fájlnév szerint egy közös gyorsítótárban vannak (egy kép csak egyszer): ha egy
-// képet már egyik widget sem mutat, vagy újra kell tölteni, előbb MINDEN képes widget átáll, és csak utána szabadul fel
-// a régi puffer, így egyik oldal sem rajzolhat felszabadított memóriából.
+// ─── Model picture ───────────────────────────────────────────────────────────────
+// The picture on a card the size of a big virtual button (left), the name of the preset next to it (right). Which picture it is has to be
+// chosen in the editor (the widget's ✎ button: the files of the SD images folder), independently of the preset's name.
+// The decompressed, scaled-down pictures are in a common cache by file name (each picture only once): if a
+// picture is no longer shown by any widget, or has to be reloaded, first EVERY picture widget is switched over, and only then is the
+// old buffer freed, so no page can draw from freed memory.
 constexpr int IMG_H = home_units_px(2), IMG_GAP = 10, IMG_W = (WW - IMG_GAP) / 2, IMG_PAD = hy(8, 5);
 static char g_img_dir[160] = "";
 struct ImgEnt { char name[HOME_IMG_NAME] = ""; char err[48] = ""; lv_draw_buf_t* buf = nullptr; uint32_t tried = 0; bool missing = false, stale = true; };
@@ -653,7 +653,7 @@ static ImgEnt* img_find(const char* n) {
     for (auto& e : g_imgs) if (e.name[0] && !strcmp(e.name, n)) return &e;
     return nullptr;
 }
-static void img_invalidate(const char* n) {           // nullptr: mind (pl. új mappa / kártya)
+static void img_invalidate(const char* n) {           // nullptr: all (e.g. new folder / card)
     for (auto& e : g_imgs) if (e.name[0] && (!n || !strcmp(e.name, n))) { e.stale = true; e.tried = 0; }
 }
 static const char* model_img() { return (h.m && h.m->have_slow) ? h.m->slow.model_img : ""; }
@@ -661,7 +661,7 @@ static void image_apply(WInst& w) {
     if (!w.imgObj) return;
     ImgEnt* e = img_find(w.imgFile);
     lv_draw_buf_t* b = e ? e->buf : nullptr;
-    if (lv_image_get_src(w.imgObj) != b) lv_image_set_src(w.imgObj, b);     // nullptr: üres
+    if (lv_image_get_src(w.imgObj) != b) lv_image_set_src(w.imgObj, b);     // nullptr: empty
     if (b) { lv_obj_remove_flag(w.imgObj, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(w.imgHint, LV_OBJ_FLAG_HIDDEN); lv_obj_center(w.imgObj); return; }
     lv_obj_add_flag(w.imgObj, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(w.imgHint, LV_OBJ_FLAG_HIDDEN);
     char t[160];
@@ -673,8 +673,8 @@ static void image_apply(WInst& w) {
 static void apply_all_images() {
     for (int p = 0; p < h.pages; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++) if (h.w[p][i].type == HW_IMAGE) image_apply(h.w[p][i]);
 }
-// A kirakott widgetek képeinek betöltése: új / újratöltendő képek, hiányzó kép esetén 5 mp-enként új próba (pl. később
-// felmásolt fájl vagy betett kártya); a már egyik widget által sem mutatott képek felszabadítása.
+// Loading the pictures of the placed widgets: new / to be reloaded pictures, for a missing picture a new attempt every 5 s (e.g. a file
+// copied later or a card inserted); freeing the pictures no longer shown by any widget.
 static void refresh_images() {
     const char* want[HOME_MAX_PAGES * HOME_MAX_WIDGETS]; int nw = 0;
     for (int p = 0; p < h.pages; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++) {
@@ -685,7 +685,7 @@ static void refresh_images() {
     }
     bool chg = false;
     lv_draw_buf_t* drop[HOME_IMG_MAX * 2]; int nd = 0;
-    for (auto& e : g_imgs) {                                     // már nem kell
+    for (auto& e : g_imgs) {                                     // no longer needed
         if (!e.name[0]) continue;
         bool need = false; for (int k = 0; k < nw; k++) if (!strcmp(want[k], e.name)) need = true;
         if (need) continue;
@@ -697,7 +697,7 @@ static void refresh_images() {
         ImgEnt* e = img_find(want[k]);
         if (!e) {
             for (auto& f : g_imgs) if (!f.name[0]) { e = &f; break; }
-            if (!e) continue;                                    // nem fordulhat elő: legfeljebb 8 különböző kép
+            if (!e) continue;                                    // cannot happen: at most 8 different pictures
             *e = ImgEnt{}; snprintf(e->name, sizeof e->name, "%s", want[k]);
         }
         bool retry = !e->buf && now - e->tried >= 5000;
@@ -707,7 +707,7 @@ static void refresh_images() {
         FILE* f = g_img_dir[0] ? fopen(path, "rb") : nullptr;
         bool exists = f != nullptr; if (f) fclose(f);
         char err[48] = ""; lv_draw_buf_t* nb = exists ? model_image_load(path, IMG_W - 2 * IMG_PAD, IMG_H - 2 * IMG_PAD, err, sizeof err) : nullptr;
-        if (!nb && !e->buf && e->missing == !exists && !strcmp(err, e->err)) continue;   // továbbra sincs kép: nincs mit cserélni
+        if (!nb && !e->buf && e->missing == !exists && !strcmp(err, e->err)) continue;   // still no picture: nothing to replace
         if (e->buf) drop[nd++] = e->buf;
         e->buf = nb; e->missing = !exists; snprintf(e->err, sizeof e->err, "%s", err);
         chg = true;
@@ -717,7 +717,7 @@ static void refresh_images() {
     for (int k = 0; k < nd; k++) { lv_image_cache_drop(drop[k]); lv_draw_buf_destroy(drop[k]); }
 }
 static void build_image(WInst& w, lv_obj_t* c, int p, int i) {
-    (void)p; (void)i; snprintf(w.imgFile, sizeof w.imgFile, "%s", model_img());       // a modell saját képe (Model › Models)
+    (void)p; (void)i; snprintf(w.imgFile, sizeof w.imgFile, "%s", model_img());       // the model's own picture (Model › Models)
     w.root = wroot(c, 2, false);
     w.imgCard = make_card(w.root, 0, 0, IMG_W, IMG_H, hy(26, 16));
     lv_obj_remove_flag(w.imgCard, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(w.imgCard, LV_OBJ_FLAG_EVENT_BUBBLE);
@@ -731,23 +731,23 @@ static void build_image(WInst& w, lv_obj_t* c, int p, int i) {
     w.imgName = make_label(nc, "", hf(F32, F20), TEXT); lv_obj_set_width(w.imgName, WW - IMG_W - IMG_GAP - 28);
     lv_label_set_long_mode(w.imgName, LV_LABEL_LONG_WRAP); lv_obj_set_style_max_height(w.imgName, IMG_H - hy(86, 56), 0);
     lv_obj_set_pos(w.imgName, 14, hy(30, 21));
-    w.imgSub = make_label(nc, "", F14, MUTED); lv_obj_set_width(w.imgSub, WW - IMG_W - IMG_GAP - 28);       // a bemenet: az eszköz és a fajtája
+    w.imgSub = make_label(nc, "", F14, MUTED); lv_obj_set_width(w.imgSub, WW - IMG_W - IMG_GAP - 28);       // the input: the device and its kind
     lv_label_set_long_mode(w.imgSub, LV_LABEL_LONG_WRAP); lv_obj_align(w.imgSub, LV_ALIGN_BOTTOM_LEFT, 14, -hy(10, 6));
     image_apply(w);
 }
-// ─── Telemetria ──────────────────────────────────────────────────────────────
-// Egy szenzor: bal oldalt a neve, jobbra nagy számmal az értéke; friss adat nélkül halvány "--".
+// ─── Telemetry ──────────────────────────────────────────────────────────────
+// One sensor: its name on the left, its value in large digits on the right; a dim "--" without fresh data.
 static void build_telem(WInst& w, lv_obj_t* c, int p, int i) {
     w.tn = home_telem_sensors(*h.L, p, i, w.ts);
     w.root = wroot(c, 1, true); lv_obj_t* card = w.root;
-    if (w.tn <= 1) {                                       // egy szenzor: név balra, nagy érték jobbra
+    if (w.tn <= 1) {                                       // one sensor: name on the left, large value on the right
         uint8_t s0 = w.tn ? w.ts[0] : 0;
         w.tlName[0] = make_title(card, s0 ? TELEM_SENSORS[s0].name : "Telemetry", F16, MUTED); lv_obj_align(w.tlName[0], LV_ALIGN_LEFT_MID, 16, 0);
         w.tlVal[0] = make_label(card, s0 ? "--" : "Choose a sensor", s0 ? (s0 == TS_GPS ? F20 : F32) : F16, s0 ? TEXT : DIM);
         lv_obj_align(w.tlVal[0], LV_ALIGN_RIGHT_MID, -16, 0);
         return;
     }
-    // 2-3 szenzor egy sorban: oszloponként fent a név, alatta az érték, középre igazítva, vékony elválasztóval
+    // 2-3 sensors in a row: per column the name at the top, the value below, centred, with a thin separator
     const int CWD = (WW - 16) / w.tn;
     for (int k = 0; k < w.tn; k++) {
         int x = 8 + k * CWD; uint8_t sn = w.ts[k];
@@ -760,7 +760,7 @@ static void build_telem(WInst& w, lv_obj_t* c, int p, int i) {
         if (k) { lv_obj_t* ln = make_plain(card, x, hy(14, 8), 1, hy(58, 29)); lv_obj_set_style_bg_opa(ln, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(ln, col(LINE), 0); }
     }
 }
-// A modell utolsó GPS-pozíciója: balra a koordináták és a kor, jobbra QR-kód a térképes linkkel. Koppintás: Find model oldal.
+// The model's last GPS position: the coordinates and the age on the left, a QR code with the map link on the right. Tap: Find model page.
 static void build_gps(WInst& w, lv_obj_t* c) {
     w.root = wroot(c, 2, true); lv_obj_t* card = w.root;
     const int QS = home_units_px(2) - hy(16, 8);
@@ -788,7 +788,7 @@ static void update_telem(WInst& w, const Model& m) {
     for (int k = 0; k < w.tn; k++) {
         uint8_t sn = w.ts[k]; char b[40];
         if (m.have_telem) telem_format(m.telem, sn, b, sizeof b); else snprintf(b, sizeof b, "--");
-        if (sn == TS_GPS && w.tn > 1) for (char* q = b; *q; q++) if (*q == ',' && q[1] == ' ') { q[1] = '\n'; break; }   // keskeny oszlopban két sorban
+        if (sn == TS_GPS && w.tn > 1) for (char* q = b; *q; q++) if (*q == ',' && q[1] == ' ') { q[1] = '\n'; break; }   // in two rows in a narrow column
         set_text_if_changed(w.tlVal[k], b);
         int32_t v; bool fresh = m.have_telem && (sn == TS_FMODE ? (m.telem.fresh & TG_FMODE) != 0 : sn == TS_GPS ? (m.telem.fresh & TG_GPS) != 0 : telem_get(m.telem, sn, &v));
         lv_obj_set_style_text_color(w.tlVal[k], col(fresh ? TEXT : DIM), 0);
@@ -802,7 +802,7 @@ static void update_image(WInst& w, const Model& m) {
     set_text_if_changed(w.imgSub, b);
 }
 
-// ═══ Oldalak ═════════════════════════════════════════════════════════════════
+// ═══ Pages ═════════════════════════════════════════════════════════════════
 static void page_changed(lv_event_t*) {
     lv_obj_t* t = lv_tileview_get_tile_active(h.tv);
     for (int p = 0; p < h.pages; p++) if (h.tile[p] == t) h.cur = p;
@@ -812,8 +812,8 @@ static void page_changed(lv_event_t*) {
     }
 }
 static void long_press(lv_event_t*) {
-    // Az oldal hátterén vagy egy widget nem-gomb részén hosszan nyomva: a szerkesztő megnyitása.
-    // (A gombok - virtuális gombok, időzítő-választó - nem buborékoltatják tovább az eseményt.)
+    // A long press on the page background or on a non-button part of a widget: opens the editor.
+    // (The buttons - virtual buttons, timer selector - do not bubble the event.)
     if (h.openEditor) h.openEditor();
 }
 
@@ -826,7 +826,7 @@ static void do_rebuild() {
     memset(h.tile, 0, sizeof h.tile); memset(h.col, 0, sizeof h.col); memset(h.dot, 0, sizeof h.dot);
     home_sanitize(*h.L);
     h.pages = h.L->pages; bool multi = h.pages > 1;
-    // a már nem látható momentán gombok elengedése
+    // releasing momentary buttons no longer visible
     h.vUsed = home_virt_used(*h.L);
     h.vMoment = 0; h.vLatch &= h.vUsed; h.vLatch &= h.L->virt_toggle; h.vShown = -1;
     for (int i = 0; i < HOME_VAX_MAX; i++) h.vaxShown[i] = 999;
@@ -841,7 +841,7 @@ static void do_rebuild() {
         lv_obj_set_scrollbar_mode(h.tile[p], LV_SCROLLBAR_MODE_OFF);
         lv_obj_t* c = h.col[p] = lv_obj_create(h.tile[p]); lv_obj_remove_style_all(c);
         lv_obj_set_size(c, SW, lv_pct(100)); lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_hor(c, 8, 0); lv_obj_set_style_pad_top(c, HOME_PAD_TOP_PX, 0); lv_obj_set_style_pad_bottom(c, HOME_PAD_BOT_PX, 0); lv_obj_set_style_pad_row(c, HOME_GAP_PX, 0);   // HOME_PAGE_UNITS egység pont kitölti
+        lv_obj_set_style_pad_hor(c, 8, 0); lv_obj_set_style_pad_top(c, HOME_PAD_TOP_PX, 0); lv_obj_set_style_pad_bottom(c, HOME_PAD_BOT_PX, 0); lv_obj_set_style_pad_row(c, HOME_GAP_PX, 0);   // HOME_PAGE_UNITS units fill it exactly
         scroll_style(c); lv_obj_set_scroll_dir(c, LV_DIR_VER);
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(c, long_press, LV_EVENT_LONG_PRESSED, nullptr);
@@ -895,7 +895,7 @@ static void do_rebuild() {
     if (multi) page_changed(nullptr);
 }
 
-// ═══ Nyilvános ═══════════════════════════════════════════════════════════════
+// ═══ Public ═══════════════════════════════════════════════════════════════
 void home_set_store(HomeStore* s) { h.store = s; h.L = s ? &s->layout() : &h.own; home_sanitize(*h.L); h.dirty = true; }
 static void layout_replaced();
 void home_profile_deleted(uint16_t vid, uint16_t pid) { if (h.store) h.store->forget(vid, pid); layout_replaced(); }
@@ -922,10 +922,10 @@ void home_rebuild() { h.dirty = true; }
 uint16_t home_virt_mask() { return (uint16_t)((h.vMoment | h.vLatch) & h.vUsed); }
 
 void home_tick() {
-    // a betöltött profil (modell) saját elrendezése; a mentés 1 s-mal az utolsó változás után
+    // the own layout of the loaded profile (model); saved 1 s after the last change
     if (h.store && h.m && h.m->have_slow) {
         if (h.store->select(h.m->slow.model ? h.m->slow.radio : 0, h.m->slow.model, lv_tick_get())) layout_replaced();
-        if (h.store->reloadIfChanged()) layout_replaced();                 // a webes szerkesztő visszaállította a fájlt
+        if (h.store->reloadIfChanged()) layout_replaced();                 // the web editor restored the file
         h.store->poll(lv_tick_get());
     }
     if (h.dirty && h.root) do_rebuild();
@@ -935,7 +935,7 @@ void home_tick() {
         h.vShown = mask;
         for (int p = 0; p < h.pages; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++) if (h.w[p][i].type == HW_VIRT || h.w[p][i].type == HW_VIRT_BIG) style_virt(h.w[p][i], mask);
     }
-    // virtuális tengelyek: a motorhoz és minden példányukra (ugyanaz a tengely több oldalon is lehet)
+    // virtual axes: to the engine and to every instance of them (the same axis can be on several pages)
     for (int a = 0; a < HOME_VAX_MAX; a++) {
         int v = h.L->vax_value[a];
         if (h.link) h.link->setVirtualAxis((uint8_t)a, (int8_t)v);
@@ -963,13 +963,13 @@ lv_obj_t* home_dbg_vax(int axis, int k) {
 void home_update() {
     if (h.dirty) return;
     const Model& m = *h.m;
-    {   const char* want = model_img(); bool chg = false;                // másik modell / másik kép: minden képes widget követi
+    {   const char* want = model_img(); bool chg = false;                // another model / another picture: every picture widget follows
         for (int p = 0; p < h.pages; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++) {
             WInst& w = h.w[p][i]; if (w.type != HW_IMAGE || !strcmp(w.imgFile, want)) continue;
             snprintf(w.imgFile, sizeof w.imgFile, "%s", want); chg = true; }
         if (chg) { if (want[0]) img_invalidate(want); refresh_images(); apply_all_images(); } }
-    refresh_images();                                     // a modellkép minden oldalon egyszerre cserélődik
-    // csak a látható oldal (és lapozás közben a szomszédai) frissül
+    refresh_images();                                     // the model picture is replaced on every page at once
+    // only the visible page (and its neighbours while swiping) is refreshed
     for (int p = 0; p < h.pages; p++) {
         if (p < h.cur - 1 || p > h.cur + 1) continue;
         for (int i = 0; i < HOME_MAX_WIDGETS; i++) {
@@ -997,7 +997,7 @@ void home_update() {
     }
 }
 
-// ─── teszt ───────────────────────────────────────────────────────────────────
+// ─── test ────────────────────────────────────────────────────────────────────
 int home_dbg_pages() { return h.pages; }
 int home_dbg_page() { return h.cur; }
 const char* home_dbg_telem_text(int p, int i, int k) { if (p < 0 || p >= h.pages || i < 0 || i >= HOME_MAX_WIDGETS || k < 0 || k > 2) return ""; const WInst& w = h.w[p][i]; return w.type == HW_TELEM && w.tlVal[k] ? lv_label_get_text(w.tlVal[k]) : ""; }
@@ -1008,7 +1008,7 @@ void home_dbg_goto(int p) {
     if (h.dots) page_changed(nullptr);
 }
 lv_obj_t* home_dbg_virt(int i) {
-    // i: a gomb globális sorszáma (Virt i+1) az aktuális oldalon
+    // i: global number of the button (Virt i+1) on the current page
     for (int k = 0; k < HOME_MAX_WIDGETS; k++) { WInst& w = h.w[h.cur][k]; if (home_is_virt(w.type) && i >= w.vfirst && i < w.vfirst + w.vcount) return w.vb[i - w.vfirst]; }
     return nullptr;
 }
@@ -1020,7 +1020,7 @@ lv_obj_t* home_dbg_widget(int p, int i) { return (p < HOME_MAX_PAGES && i < HOME
 const char* home_image_dir() { return g_img_dir; }
 void home_set_image_dir(const char* dir) { snprintf(g_img_dir, sizeof g_img_dir, "%s", dir ? dir : ""); img_invalidate(nullptr); }
 void home_reload_images() { img_invalidate(nullptr); }
-// Az n-edik (0-tól) kirakott képes widget képe: mérete, ill. a hiba oka.
+// Picture of the n-th (from 0) placed picture widget: its size, or the reason of the error.
 bool home_dbg_image(int* w, int* hh, const char** err, int nth) {
     const WInst* wi = nullptr;
     for (int p = 0; p < h.pages && !wi; p++) for (int i = 0; i < HOME_MAX_WIDGETS; i++) if (h.w[p][i].type == HW_IMAGE && nth-- == 0) { wi = &h.w[p][i]; break; }
@@ -1059,7 +1059,7 @@ static WInst* first_of(uint8_t t) {
 }
 lv_obj_t* home_dbg_stat(int i) {
     if (WInst* w = first_of(HW_LINK)) return w->lv[i];
-    WInst* b = first_of(HW_LINK_BAR); if (b) for (int k = 0; k < 4; k++) if (LINK_BAR[k] == i) return b->lv[k];      // az alacsony kijelző alap-oldalán csak a link-sor van
+    WInst* b = first_of(HW_LINK_BAR); if (b) for (int k = 0; k < 4; k++) if (LINK_BAR[k] == i) return b->lv[k];      // on the default page of the low display there is only the link row
     return nullptr;
 }
 lv_obj_t* home_dbg_timer_btn() { WInst* w = first_of(HW_TIMER); return w ? w->tmBtn : nullptr; }
@@ -1068,15 +1068,15 @@ bool home_dbg_arc_visible() { WInst* w = first_of(HW_TIMER); return w && !lv_obj
 bool home_dbg_big_visible() { WInst* w = first_of(HW_TIMER); return w && !lv_obj_has_flag(w->timeBig, LV_OBJ_FLAG_HIDDEN); }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Szerkesztő: Model > Home screen
-//    főnézet: oldalak (szerkesztés, új oldal) és a virtuális gombok (kiosztás, név, mód)
-//    oldalnézet: a widgetek sorrendje (fel / le / törlés), új widget, az oldal törlése
+//  Editor: Model > Home screen
+//    main view: pages (edit, new page) and the virtual buttons (assignment, name, mode)
+//    page view: order of the widgets (up / down / delete), new widget, deleting the page
 // ═══════════════════════════════════════════════════════════════════════════════
 namespace {
 struct Cfg {
     lv_obj_t *page = nullptr, *title = nullptr, *back = nullptr, *list = nullptr;
     void (*onBack)() = nullptr;
-    bool open = false, dirty = false; int editPage = -1, editW = -1;   // -1: főnézet; editW >= 0: egy gomb-widget beállítása
+    bool open = false, dirty = false; int editPage = -1, editW = -1;   // -1: main view; editW >= 0: settings of a button widget
     lv_obj_t *bWEdit[HOME_MAX_WIDGETS] = {};
     lv_obj_t *bEdit[HOME_MAX_PAGES] = {}, *bAddPage = nullptr, *bAddW = nullptr, *bUp[HOME_MAX_WIDGETS] = {}, *bDn[HOME_MAX_WIDGETS] = {}, *bDel[HOME_MAX_WIDGETS] = {}, *bDelPage = nullptr, *bRen[HOME_VIRT_MAX] = {}, *bRenAx[HOME_VAX_MAX] = {}, *bSaveDef = nullptr, *bUseDef = nullptr;
 } cf;
@@ -1092,7 +1092,7 @@ const char* const VAX_TITLES[HOME_VAX_MAX] = { "VAxis 1 type", "VAxis 2 type", "
 const char* const VMODE_TITLES[HOME_VIRT_MAX] = { "Virt 1 mode", "Virt 2 mode", "Virt 3 mode", "Virt 4 mode", "Virt 5 mode", "Virt 6 mode", "Virt 7 mode", "Virt 8 mode",
                                                   "Virt 9 mode", "Virt 10 mode", "Virt 11 mode", "Virt 12 mode", "Virt 13 mode", "Virt 14 mode", "Virt 15 mode", "Virt 16 mode" };
 const char* wOpts[HW_COUNT - 1];
-// A "Add widget" lista sorrendje (az időzítők, a csatornák és a virtuális vezérlők együtt)
+// Order of the "Add widget" list (the timers, the channels and the virtual controls together)
 const uint8_t ADD_ORDER[HW_COUNT - 1] = { HW_GIMBALS, HW_STICK, HW_CLASSIC, HW_TRIMS, HW_TIMER, HW_TIMER_SLIM, HW_TIMER_HUGE, HW_TIMERS, HW_LINK, HW_LINK_BAR,
                                           HW_CH1_8, HW_CH5_12, HW_CH9_16, HW_CH_ALL, HW_MODEL, HW_IMAGE, HW_TELEM, HW_GPS, HW_VIRT, HW_VIRT_BIG,
                                           HW_VAX1, HW_VAX1 + 1, HW_VAX1 + 2, HW_VAX1 + 3, HW_VAX1 + 4, HW_VAX1 + 5, HW_VAX1 + 6, HW_VAX8 };
@@ -1152,7 +1152,7 @@ void build_main() {
         lv_obj_add_event_cb(cf.bAddPage, [](lv_event_t*) {
             int p = h.L->pages; if (p >= HOME_MAX_PAGES) return;
             memset(h.L->w[p], 0, HOME_MAX_WIDGETS); memset(h.L->wcount[p], 0, HOME_MAX_WIDGETS); memset(h.L->wstart[p], 0, HOME_MAX_WIDGETS); memset(h.L->tsens[p], 0, sizeof h.L->tsens[p]); memset(h.L->wcfg[p], 0, sizeof h.L->wcfg[p]); h.L->pages++; changed();
-            h.cur = p; cf.editPage = p;                               // rögtön az új oldal szerkesztése
+            h.cur = p; cf.editPage = p;                               // editing the new page right away
         }, LV_EVENT_CLICKED, nullptr);
     }
 
@@ -1170,7 +1170,7 @@ void build_main() {
             int idx = (int)(intptr_t)u; if (k) h.L->virt_toggle |= (uint16_t)(1u << idx); else h.L->virt_toggle &= (uint16_t)~(1u << idx); changed();
         }, (void*)(intptr_t)i);
         lv_obj_set_width(mf, 170); row_right(mf);
-        // az átnevezés gombja a mód mellett
+        // the rename button next to the mode
         lv_obj_t* lbl = lv_obj_get_child(mf, 0); if (lbl) lv_obj_set_width(lbl, 170 - 4 - 56);
         cf.bRen[i] = icon_btn(r, LV_SYMBOL_EDIT, -10 - 170 - 8, 0, [](lv_event_t* e) {
             int idx = (int)(intptr_t)lv_event_get_user_data(e); char ti2[24]; snprintf(ti2, sizeof ti2, "Name of Virt %d", idx + 1);
@@ -1178,7 +1178,7 @@ void build_main() {
         }, i);
     }
     sec("Virtual axes");
-    uint8_t placed = 0;                                       // csak a kirakott tengelyek (a widgetjük valamelyik oldalon)
+    uint8_t placed = 0;                                       // only the placed axes (their widget is on one of the pages)
     for (int p = 0; p < h.L->pages; p++) for (int k = 0; k < HOME_MAX_WIDGETS; k++) { uint8_t ty = h.L->w[p][k]; if (ty >= HW_VAX1 && ty <= HW_VAX8) placed |= (uint8_t)(1u << (ty - HW_VAX1)); }
     if (!placed) { lv_obj_t* l = make_label(cf.list, "Add a \"Virtual axis N\" widget to a page (Edit > Add widget) to set it up here.", F14, DIM);
                    lv_obj_set_width(l, WW - 12); lv_obj_set_style_pad_left(l, 6, 0); }
@@ -1211,8 +1211,8 @@ void build_main() {
     }
 }
 
-// Szenzorválasztó a telemetria-widgethez: minden szenzor (a még nem látottak is - a widget később megtelik).
-const char* g_tsOpts[TS_COUNT];                            // "None" + a szenzorok
+// Sensor picker for the telemetry widget: every sensor (even those not seen yet - the widget fills later).
+const char* g_tsOpts[TS_COUNT];                            // "None" + the sensors
 void w_move(int i, int d) {
     int p = cf.editPage, n = home_page_widgets(*h.L, p), j = i + d;
     if (j < 0 || j >= n) return;
@@ -1234,7 +1234,7 @@ void build_page() {
         if (isStk) { char a[4][8]; for (int k = 0; k < 4; k++) { int kk = home_two_sticks(h.L->w[p][i]) ? k : (k < 2 ? k : k + 2); bool inv; int ch = home_cfg_ch(*h.L, p, i, kk, &inv);
                        snprintf(a[k], sizeof a[k], "%s%d", inv ? "-" : "", ch + 1); }
                      snprintf(hint, sizeof hint, "CH %s/%s %s/%s", a[0], a[1], a[2], a[3]); }
-        if (isV || isImg || isTel || isStk) { char hh[sizeof hint]; snprintf(hh, sizeof hh, "%d u  -  %s", wu, hint); snprintf(hint, sizeof hint, "%s", hh); }   // a méret ezeknél is látszik
+        if (isV || isImg || isTel || isStk) { char hh[sizeof hint]; snprintf(hh, sizeof hh, "%d u  -  %s", wu, hint); snprintf(hint, sizeof hint, "%s", hh); }   // the size is shown for these too
         lv_obj_t* hl; r = row_card(cf.list, home_widget_name(h.L->w[p][i]), hint, &hl);
         if (isImg) { lv_obj_set_width(hl, 210); lv_label_set_long_mode(hl, LV_LABEL_LONG_DOT); }
         if (isV) {
@@ -1279,7 +1279,7 @@ void build_page() {
     }
 }
 
-// Egy gomb-widget beállítása: hány gomb, és honnan indul a számozás.
+// Settings of a button widget: how many buttons, and where the numbering starts.
 void build_wsetup() {
     int p = cf.editPage, i = cf.editW; lv_obj_t* r;
     sec(home_widget_name(h.L->w[p][i]));
@@ -1298,7 +1298,7 @@ void build_wsetup() {
     lv_obj_set_width(l, WW - 12); lv_obj_set_style_pad_left(l, 6, 0);
 }
 
-// A telemetria-widget beállítása: 1-3 szenzor egy sorban.
+// Settings of the telemetry widget: 1-3 sensors in a row.
 uint8_t* tsens_slot(int k) { int p = cf.editPage, i = cf.editW; return k == 0 ? &h.L->wstart[p][i] : &h.L->tsens[p][i][k - 1]; }
 void build_tsetup() {
     sec("Telemetry  -  1 to 3 values in one row");
@@ -1316,7 +1316,7 @@ void build_tsetup() {
     lv_obj_set_width(l, WW - 12); lv_obj_set_style_pad_left(l, 6, 0);
 }
 
-// A botos widgetek beállítása: tengelyenként a csatorna (fordítható), a trim; a "Stick + channels" 4 sávjának csatornái
+// Settings of the stick widgets: per axis the channel (can be reversed) and the trim; the channels of the 4 bars of "Stick + channels"
 const char* g_chOpts[16]; char g_chN[16][20]; const char* const TRIM_OPTS[10] = { "None", "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8" };
 uint8_t& cfg_slot(int k) { return h.L->wcfg[cf.editPage][cf.editW][k]; }
 void cfg_rows(const char* label, const char* hint, const char* chTitle, const char* invTitle, const char* trTitle, int kc, int kt) {
@@ -1378,12 +1378,12 @@ void rebuild_list() {
 }
 } // namespace
 
-// Másik elrendezés került a helyére (profilváltás, alapértelmezés visszaállítása, profil törlése).
+// Another layout took its place (profile change, restoring the default, deleting a profile).
 static void layout_replaced() { home_sanitize(*h.L); h.cur = 0; h.dirty = true; cf.editPage = -1; cf.editW = -1; cf.dirty = true; }
 
 void homecfg_build(lv_obj_t* parent, void (*onBack)()) {
     cf.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     cf.page = make_plain(parent, 0, 0, SW, CONTENT_H); vis(cf.page, false);
     cf.back = back_button(cf.page);
     lv_obj_add_event_cb(cf.back, [](lv_event_t*) {

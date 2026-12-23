@@ -1,15 +1,15 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-//  AnyTx motor – az RP2040-es AnyTx.ino megfelelője az ESP32-P4-en
+//  AnyTx engine – the counterpart of the RP2040's AnyTx.ino on the ESP32-P4
 //
-//  Ugyanaz a ciklus, mint az RP2040 Core0-ján: USB-report dekódolás → kiegészítő bemenetek →
-//  trim-gombok → keverés → override-ok → gázzár → linkvesztés → CRSF/PPM kimenet → Engine
-//  (timerek, Special Functions, hangesemények) → LinkServer (a kezelőfelület felé) → Companion.
-//  A különbség:
-//    - a "panel-UART" helyett memórián belüli cső (hw/loopback_link.h) köti a UI-hoz;
-//    - a USB host az ESP-IDF USB Host Library (hw/usb_host_esp.cpp), a TinyUSB callbackek helyett
-//      az usbcb_* függvények érkeznek ide;
-//    - a hardverfüggő részek a hal.h mögött vannak (UART, időzítő, watchdog, RTC-memória).
-//  Az engine_setup()/engine_loop() hoston is fut (sim/), ott a HAL szimulált.
+//  The same loop as on the RP2040's Core0: USB report decoding → auxiliary inputs →
+//  trim buttons → mixing → overrides → throttle lock → link loss → CRSF/PPM output → Engine
+//  (timers, Special Functions, sound events) → LinkServer (towards the user interface) → Companion.
+//  The differences:
+//    - instead of the "panel UART" an in-memory pipe (hw/loopback_link.h) connects it to the UI;
+//    - the USB host is the ESP-IDF USB Host Library (hw/usb_host_esp.cpp), and instead of the TinyUSB callbacks
+//      the usbcb_* functions arrive here;
+//    - the hardware-dependent parts are behind hal.h (UART, timer, watchdog, RTC memory).
+//  engine_setup()/engine_loop() also run on the host (sim/), with a simulated HAL.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <Arduino.h>
 #include "../app/psram.h"
@@ -32,31 +32,31 @@
 #include "link.h"
 #include "companion.h"
 
-// ─── GLOBÁLIS OBJEKTUMOK ─────────────────────────────────────────────────────
+// ─── GLOBAL OBJECTS ─────────────────────────────────────────────────────
 ConfigManager     g_cfg;
 CRSFEngine        g_crsf;
 InputManager      g_input;
 ChannelMixer      g_mixer;
-PanelIO           g_pio;            // a JP1-re közvetlenül kötött gombok / potméterek
-static int16_t    g_pio_raw[PANEL_SLOTS] = {};     // a Companion LIVE folyamához
+PanelIO           g_pio;            // the buttons / potentiometers wired directly to JP1
+static int16_t    g_pio_raw[PANEL_SLOTS] = {};     // for the Companion's LIVE stream
 static uint32_t   g_pio_btn = 0;
 static uint8_t    g_pio_ads = 0, g_pio_iox = 0;
-Engine            g_engine;       // timerek, Special Functions, hangesemények, profilok
-LinkServer&       g_link = *psram_new<LinkServer>();   // a kezelőfelület kapcsolata (egyben a hangkimenet is); 8,5 KB, ezért PSRAM
+Engine            g_engine;       // timers, Special Functions, sound events, profiles
+LinkServer&       g_link = *psram_new<LinkServer>();   // the connection of the user interface (also the sound output); 8.5 KB, hence PSRAM
 HIDReportMap      g_hid_map;
-HIDReportMap      g_hid_saved;    // a kiválasztott interfész leírója
+HIDReportMap      g_hid_saved;    // descriptor of the selected interface
 PPMOut            g_ppm_out;
 Library           g_library;
 UsbDiag           g_diag;
-Companion&        g_companion = *psram_new<Companion>();        // AnyTxCompanion, kizárólagos: USB-soros adapter a CRSF-UART-on
-Companion&        g_companion_wifi = *psram_new<Companion>();   // AnyTxCompanion a Wi-Fi-n át (MSG_TUNNEL), nem kizárólagos: az RC közben is megy
+Companion&        g_companion = *psram_new<Companion>();        // AnyTxCompanion, exclusive: USB serial adapter on the CRSF UART
+Companion&        g_companion_wifi = *psram_new<Companion>();   // AnyTxCompanion over Wi-Fi (MSG_TUNNEL), not exclusive: RC keeps going meanwhile
 static SerialCompIO* g_comp_serial_io = nullptr;
 static TunnelCompIO  g_comp_tunnel_io(&g_link);
-static void companionChanged() { g_link.notifyProfileChanged(); }   // mentés/profilváltás után a UI újraolvas mindent
+static void companionChanged() { g_link.notifyProfileChanged(); }   // after saving / a profile change the UI reads everything again
 
 uint16_t g_ch[CRSF_NUM_CHANNELS];
 
-// ─── Platform-műveletek a link számára ───────────────────────────────────────
+// ─── Platform operations for the link ───────────────────────────────────────
 struct HwPlatform : LinkPlatform {
     void reboot(bool safe) override { if (safe) anytxRebootSafe(); else anytxRebootDeliberate(); }
     void ppmApply(const PPMConfig& c) override { g_ppm_out.begin(PIN_PPM_OUT, c); }
@@ -75,18 +75,18 @@ static bool     g_tx_cut     = false;
 // ─── Device-change signal (USB task -> engine task) ─────────────────────────
 static volatile uint16_t g_new_vid = 0, g_new_pid = 0;
 static volatile bool     g_dev_new = false;
-static OutputMode g_run_out = OutputMode::CRSF;   // az induláskor elindított kimenet (a profilé, vagy a készülék alapértéke)
+static OutputMode g_run_out = OutputMode::CRSF;   // the output started at start-up (the profile's, or the device default)
 static bool g_safe_mode = false;
-static bool g_usb_host  = false;   // a USB-port ebben a futásban a vezérlőé
+static bool g_usb_host  = false;   // in this run the USB port belongs to the controller
 
-// ─── HID állapot (a USB-taszk írja) ──────────────────────────────────────────
+// ─── HID state (written by the USB task) ──────────────────────────────────────────
 static volatile uint8_t  g_hid_addr = 0, g_hid_inst = 0;
 static volatile bool     g_hid_up = false, g_hid_adopted = false;
 static volatile uint32_t g_hid_last = 0;
 static volatile uint8_t  g_ps_type = PS_NONE;
 static volatile uint8_t  g_axis_itf = 0;
 
-// ─── STÁTUSZ-LED (opcionális, PIN_LED) ───────────────────────────────────────
+// ─── STATUS LED (optional, PIN_LED) ───────────────────────────────────────
 static void ledSet(uint8_t r, uint8_t g, uint8_t b) {
     hal_led((uint32_t)r * LED_BRIGHT / 255, (uint32_t)g * LED_BRIGHT / 255, (uint32_t)b * LED_BRIGHT / 255);
 }
@@ -96,18 +96,18 @@ static void ledUpdate(const InputState& in) {
     last = millis();
     if (g_safe_mode) { ledSet(80, 0, 80); return; }
     LinkStats lk = g_crsf.linkStats();
-    if (!g_crsf.deviceFound())        ledSet(80,  0,  0);   // piros     - nincs ELRS modul
-    else if (in.failsafe)             ledSet(80, 40,  0);   // narancs   - failsafe
-    else if (!in.connected)           ledSet( 0,  0, 80);   // kék       - nincs bemenet
-    else if (lk.valid && lk.lq < 40)  ledSet(80, 40,  0);   // narancs   - gyenge link
-    else                              ledSet( 0, 80,  0);   // zöld      - minden rendben
+    if (!g_crsf.deviceFound())        ledSet(80,  0,  0);   // red       - no ELRS module
+    else if (in.failsafe)             ledSet(80, 40,  0);   // orange    - failsafe
+    else if (!in.connected)           ledSet( 0,  0, 80);   // blue      - no input
+    else if (lk.valid && lk.lq < 40)  ledSet(80, 40,  0);   // orange    - weak link
+    else                              ledSet( 0, 80,  0);   // green     - everything is fine
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
 static void fsPump();
 void engine_setup(LinkIO* ui_link) {
-    // Safe mode: a kezelőfelület kérésére (CMD_REBOOT_SAFE), vagy magától 3 egymás utáni összeomlás után.
-    // Safe mode-ban a USB host nem indul el, a kezelőfelület és a beállítások viszont elérhetők.
+    // Safe mode: on request of the user interface (CMD_REBOOT_SAFE), or by itself after 3 consecutive crashes.
+    // In safe mode the USB host does not start, but the user interface and the settings are available.
     uint8_t crashes = 0;
     g_safe_mode = anytxBootSafeDecision(&crashes);
     bool boot_btn = hal_boot_button();
@@ -116,11 +116,11 @@ void engine_setup(LinkIO* ui_link) {
 
     for (auto& c : g_ch) c = CRSF_CHANNEL_MID;
 
-    hal_fs_set_pump(nullptr);                          // az induláskori műveletek helyben futnak
+    hal_fs_set_pump(nullptr);                          // the start-up operations run in place
     g_cfg.begin();
     g_library.begin();
 
-    g_mixer = decltype(g_mixer){};                      // a szimulált újraindításnál is tiszta állapot (lapon eleve az)
+    g_mixer = decltype(g_mixer){};                      // a clean state for the simulated restart too (on the board it is clean anyway)
     g_input.begin(g_cfg.cfg.mode);
     g_input.setHIDMap(&g_hid_map);
     g_input.setCalibration(g_cfg.cfg.rd.cal);
@@ -129,12 +129,12 @@ void engine_setup(LinkIO* ui_link) {
     g_engine.begin(&g_cfg, &g_crsf, &g_input, &g_library, &g_mixer, &g_link);
     uint32_t boot_id = hal_random32(); if (!boot_id) boot_id = 1;
     g_link.begin(ui_link, &g_platform, &g_cfg, &g_crsf, &g_input, &g_mixer, &g_engine, &g_diag, boot_id);
-    g_link.queueStartup(g_cfg.cfg.sound.event_track[SE_STARTUP], millis());   // a UI csatlakozásakor szólal meg
+    g_link.queueStartup(g_cfg.cfg.sound.event_track[SE_STARTUP], millis());   // it sounds when the UI connects
     g_companion_wifi.begin(&g_comp_tunnel_io, &g_cfg, &g_library, &g_crsf, &g_engine, &g_link, g_ch, false, companionChanged);
     g_companion_wifi.setPanelLive(g_pio_raw, &g_pio_btn, &g_pio_ads, &g_pio_iox);
 
-    // Az utoljára használt profil betöltése (flash-írás és Model ID küldése nélkül; a modul később kerül elő).
-    // A kimenet előtt: a profil dönti el, melyik kimenet induljon (CRSF / PPM / USB joystick).
+    // Loading the most recently used profile (without writing flash and sending the Model ID; the module turns up later).
+    // Before the output: the profile decides which output should start (CRSF / PPM / USB joystick).
     g_engine.ensureBuiltinRadio();
     if (g_cfg.cfg.last_radio && g_library.available()) {
         uint16_t lm = g_cfg.cfg.last_model;
@@ -143,10 +143,10 @@ void engine_setup(LinkIO* ui_link) {
     g_run_out = effectiveOut(g_cfg.cfg);
     g_link.setRunningOutput(g_run_out);
 
-    // Kié a USB-port? Safe mode-ban és nyomott BOOT gombbal mindig a PC-é, és a joystick sem indul: a feltöltés nem zárulhat ki.
+    // Who owns the USB port? In safe mode and with the BOOT button pressed always the PC, and the joystick does not start either: uploading cannot be locked out.
     boot_btn |= hal_boot_button();
     const bool usb_plain = g_safe_mode || boot_btn;
-    // A beállítás csak közös portnál számít; külön portnál (P4) a vezérlőé marad, egy S3-ról hozott fájl sem veszi el.
+    // The setting matters only for a shared port; with separate ports (P4) it stays with the controller, not even a file brought from an S3 takes it away.
     g_usb_host = !usb_plain && g_run_out != OutputMode::USB_JOY && (!BOARD_USB_SHARED || g_cfg.cfg.usb_port == (uint8_t)UsbPort::HOST);
     g_link.setRunningUsb(g_usb_host ? UsbPort::HOST : UsbPort::PC, g_cfg.cfg.usb_port);
 
@@ -154,14 +154,14 @@ void engine_setup(LinkIO* ui_link) {
     if (g_run_out == OutputMode::CRSF) {
         g_crsf.begin(port, CRSF_BAUDRATE, g_cfg.cfg.crsf_invert, g_cfg.cfg.crsf_half_duplex, g_cfg.cfg.crsf_single_pin);
         g_crsf.setAutoPolarity(g_cfg.cfg.crsf_auto_pol);
-        // AnyTxCompanion: ha az ELRS modul helyett USB-soros adapter van a CRSF lábakon, a weboldal "HELLO"-ja átveszi az UART-ot.
+        // AnyTxCompanion: if there is a USB serial adapter on the CRSF pins instead of the ELRS module, the web page's "HELLO" takes over the UART.
         static SerialCompIO io(&port); g_comp_serial_io = &io;
         g_companion.begin(g_comp_serial_io, &g_cfg, &g_library, &g_crsf, &g_engine, &g_link, g_ch, true, companionChanged);
         g_companion.setPanelLive(g_pio_raw, &g_pio_btn, &g_pio_ads, &g_pio_iox);
     } else if (g_run_out == OutputMode::USB_JOY) {
-        if (!usb_plain) hal_joy_begin();                               // a nagysebességű USB-C port HID joystick lesz (a USB host nem indul)
+        if (!usb_plain) hal_joy_begin();                               // the high-speed USB-C port becomes a HID joystick (the USB host does not start)
     } else {
-        g_ppm_out.begin(PIN_PPM_OUT, g_cfg.cfg.ppm);   // a CRSF TX láb a trainer PPM-jelet adja
+        g_ppm_out.begin(PIN_PPM_OUT, g_cfg.cfg.ppm);   // the CRSF TX pin gives the trainer PPM signal
     }
 
     if (g_cfg.cfg.mode == DeviceMode::PPM_INPUT) hal_ppm_in_begin(PIN_PPM_IN, ppm_isr);
@@ -171,29 +171,29 @@ void engine_setup(LinkIO* ui_link) {
     usbh_set_stall_recovery(g_cfg.cfg.stall_recovery);
     if (g_usb_host) usbh_begin();
 
-    // 5 s-os ablak, mint az RP2040-en: egy nehéz eszköz felismerése plusz egy flash-mentés sokáig tarthat.
+    // A 5 s window, as on the RP2040: recognising a difficult device plus saving to flash can take long.
     hal_wdt_begin(5000);
-    hal_fs_set_pump(fsPump);                           // innentől a fájlműveletek alatt is megy a vezérlés
+    hal_fs_set_pump(fsPump);                           // from here on the control loop runs during file operations too
 }
 
-// Új vezérlő csatlakozott.
+// A new controller has connected.
 static void handleDeviceChange() {
     if (!g_dev_new) return;
-    FsHold hold;                                       // az új vezérlő csak a modellje és a gázellenőrzés élesítése után vezérelhet
+    FsHold hold;                                       // the new controller may control only after its model is loaded and the throttle check is armed
     uint16_t vid = g_new_vid, pid = g_new_pid;
     g_dev_new = false;
 
     g_engine.setDevice(vid, pid);
-    // Az eszközhöz kötött rádió (ha van) betöltődik a legutóbbi modelljével; ha nincs, marad a mostani
-    // (pl. a beépített gombokat használó rádió).
+    // The radio bound to the device (if there is one) is loaded with its most recent model; if not, the current one stays
+    // (e.g. the radio using the built-in buttons).
     g_engine.onDeviceConnected(vid, pid);
-    // A gázellenőrzést csak valóban új csatlakozásnál kapcsoljuk újra élesre (egy kis zavar után nyitva marad).
-    bool blip = g_input.lastPresentMs() && (millis() - g_input.lastPresentMs()) < 3000;   // 0: még nem volt vezérlő
+    // The throttle check is armed again only on a truly new connection (it stays open after a small disturbance).
+    bool blip = g_input.lastPresentMs() && (millis() - g_input.lastPresentMs()) < 3000;   // 0: there has been no controller yet
     if (!blip) g_thr_ok = !g_cfg.cfg.thr_check;
 }
 
-// Ha a USB-taszk leáll, a vezérlő fagyottnak látszik, miközben minden más él. Ilyenkor nem etetjük
-// a watchdogot, így a lap újraindul (mint az RP2040-en a Core1-figyelés).
+// If the USB task stops, the controller looks frozen while everything else is alive. In that case we do not feed
+// the watchdog, so the board restarts (like the Core1 supervision on the RP2040).
 static bool usbAlive() {
     static uint32_t last_beat = 0, last_ms = 0; static bool in_stall = false;
     if (!g_usb_host) return true;
@@ -207,7 +207,7 @@ static bool usbAlive() {
     return true;
 }
 
-// Van-e a modellben olyan bemenet vagy keverősor, amelynek a forrása az RP2040 I/O-bővítő?
+// Does the model have an input or mix line whose source is the RP2040 I/O expander?
 static bool usesExpander(const ModelData& md) {
     auto ext = [](uint8_t t, uint8_t i) { return (t == LSO_PAXIS && i >= PANEL_IOX0) || (t == LSO_PBTN && i >= PANEL_IO_PINS); };
     for (const auto& e : md.expo) if (ext(e.src_type, e.src_idx) || (e.src_type != LSO_NONE && ext(e.sw_type, e.sw_idx))) return true;
@@ -217,12 +217,12 @@ static bool usesExpander(const ModelData& md) {
 
 const IoxLink& engine_iox() { return g_input.iox(); }
 
-static EngineTiming g_timing;                          // a legutóbbi lezárt ablak (a naplózó csak olvassa)
+static EngineTiming g_timing;                          // the most recently closed window (the logger only reads it)
 uint8_t engine_companion_lines() { return g_companion_wifi.dumpLines(); }
 EngineTiming engine_timing() { return g_timing; }
 static void timeLoop(uint32_t start) {
     static uint32_t prev = 0, win = 0; static EngineTiming w;
-    if ((int32_t)(start - prev) <= 0) start = prev;        // a külső kör, amelyben fájlművelet volt: a várakozás köreit már számoltuk
+    if ((int32_t)(start - prev) <= 0) start = prev;        // the outer loop that contained a file operation: the loops of the waiting have already been counted
     else { if (prev && start - prev > w.gap_max) w.gap_max = start - prev; prev = start; }
     w.loops++;
     uint32_t busy = micros() - start; w.busy_sum += busy; if (busy > w.busy_max) w.busy_max = busy;
@@ -232,14 +232,14 @@ static void timeLoop(uint32_t start) {
     w.crsf = g_run_out == OutputMode::CRSF; w.module = g_crsf.deviceFound();
     w.rc = t.frames; w.rc_min = t.frames ? t.gap_min : 0; w.rc_max = t.gap_max; w.rc_avg = t.frames ? t.gap_sum / t.frames : 0;
     w.sent = t.sent; w.echo_ok = t.echo_ok; w.rx_frames = g_crsf.rxFrames(); w.rx_bad = g_crsf.rxBad();
-    if (g_cfg.cfg.mode != DeviceMode::USB_INPUT) {        // soros / PPM bemenet: elfogadott keretek ebben az ablakban
+    if (g_cfg.cfg.mode != DeviceMode::USB_INPUT) {        // serial / PPM input: accepted frames in this window
         static uint32_t f0 = 0, b0 = 0; const uint32_t f = g_input.frames(), b = g_input.sbusBad();
         w.in_mode = deviceModeName(g_cfg.cfg.mode); w.in_frames = f - f0; w.in_bad = b - b0; f0 = f; b0 = b;
     }
     g_timing = w; w = EngineTiming{};
 }
 
-// A vezérlés egy köre: bemenetek -> keverés -> kimenet. waiting: egy fájlművelet közben fut (fsPump), a beállításokhoz ekkor nem nyúl.
+// One round of control: inputs -> mixing -> output. waiting: runs during a file operation (fsPump), it does not touch the settings then.
 static InputState controlStep(bool waiting) {
     usbh_set_stall_recovery(g_cfg.cfg.stall_recovery);
     g_input.setForceRaw(g_cfg.cfg.force_raw_hid);
@@ -249,7 +249,7 @@ static InputState controlStep(bool waiting) {
 
     InputState in = g_input.snapshot();
 
-    // A kijelző virtuális gombjai: állapot a UI-tól, a "sticky" mód élre billen (mint a fizikai gomboknál).
+    // The display's virtual buttons: state from the UI, "sticky" mode toggles on the edge (as with physical buttons).
     static uint16_t v_prev = 0; static bool v_tgl[MAX_VIRT_BUTTONS] = {};
     in.virt = g_link.virtMask();
     for (uint8_t i = 0; i < MAX_VIRT_BUTTONS; i++) if ((uint16_t)(in.virt & ~v_prev) & (1u << i)) v_tgl[i] = !v_tgl[i];
@@ -257,7 +257,7 @@ static InputState controlStep(bool waiting) {
     for (uint8_t i = 0; i < MAX_VIRT_BUTTONS; i++) in.vtoggles[i] = v_tgl[i];
     for (uint8_t i = 0; i < MAX_VIRT_AXES; i++) in.vaxes[i] = g_link.virtAxis(i);
 
-    // A panelre közvetlenül kötött gombok / tengelyek (a lábak funkciója globális, a használatuk profilonként)
+    // The buttons / axes wired directly to the panel (the function of the pins is global, their use is per profile)
     g_pio.configure(g_cfg.cfg);
     g_pio.sample(millis(), g_input.iox());
     in.panel_on = g_cfg.cfg.rd.panel_io_on;
@@ -269,8 +269,8 @@ static InputState controlStep(bool waiting) {
     }
     for (uint8_t i = 0; i < PANEL_BTNS; i++) in.ptoggles[i] = in.panel_on && g_pio.toggle(i);
     in.iox = g_pio_iox = g_input.iox().status();
-    // Ha a modell a bővítőt használja, de az nem válaszol, a csatornák failsafe-be mennek (egy középre ugró gáz-poti félgázt adna).
-    // Hosszabb kiesés után a gázellenőrzés újra él, mint egy újra bedugott vezérlőnél.
+    // If the model uses the expander but it does not answer, the channels go to failsafe (a throttle pot jumping to the centre would give half throttle).
+    // After a longer dropout the throttle check applies again, as with a controller plugged in again.
     static uint32_t iox_lost_at = 0;
     in.iox_lost = in.iox == IOX_SEARCHING && in.panel_on && usesExpander(g_cfg.cfg.md);
     if (in.iox_lost) { in.failsafe = true; if (!iox_lost_at) iox_lost_at = millis() | 1; if (millis() - iox_lost_at > 3000) g_thr_ok = !g_cfg.cfg.thr_check; }
@@ -280,29 +280,29 @@ static InputState controlStep(bool waiting) {
 
     if (!waiting && g_mixer.applyTrimButtons(g_cfg.cfg.md.trims, g_cfg.cfg.rd.tbtn, in)) {
         g_cfg.markDirty();
-        g_link.notifyTrims();                          // a kijelző trim-sávjai kövessék
+        g_link.notifyTrims();                          // the display's trim bars should follow
     }
 
-    // logikai kapcsolók: a keverés előtt, az előző ciklus kimenetével (g_ch még azt tartja)
+    // logic switches: before mixing, with the output of the previous cycle (g_ch still holds that)
     g_engine.updateLogic(in, g_ch, millis());
     g_mixer.mix(g_cfg.cfg.md, in, g_ch);
-    if (!waiting) for (uint16_t m = g_engine.takeGvChanged(), i = 0; m; m >>= 1, i++) if (m & 1u) g_link.notifyGVar((uint8_t)i);   // Adjust GV: a panel kövesse
+    if (!waiting) for (uint16_t m = g_engine.takeGvChanged(), i = 0; m; m >>= 1, i++) if (m & 1u) g_link.notifyGVar((uint8_t)i);   // Adjust GV: the panel should follow
     g_engine.applyOverrides(g_ch, in);
 
-    // ── Indulási gázbiztonság ───────────────────────────────────────────────
+    // ── Start-up throttle safety ───────────────────────────────────────────────
     if (!g_cfg.cfg.thr_check) g_thr_ok = true;
     if (!g_thr_ok) {
         uint8_t t = g_cfg.cfg.thr_ch;
         if (t < CRSF_NUM_CHANNELS) {
-            // A nyugalmi állás: a csatorna failsafe-értéke, ha van (autó / hajó: középen a semleges), különben
-            // a csatorna alja (repülő). Az elfogadási sáv a teljes út 10%-a; addig a csatorna a nyugalmi állásban marad.
+            // The rest position: the channel's failsafe value if there is one (car / boat: neutral in the middle), otherwise
+            // the bottom of the channel (aircraft). The acceptance band is 10% of the full travel; until then the channel stays at rest.
             const WireOutput& tc = g_cfg.cfg.md.out[t];
             const int32_t span = CRSF_CHANNEL_MAX - CRSF_CHANNEL_MIN;
             int32_t rest = (tc.fs_mode == 1)
                          ? constrain(map((int32_t)tc.fs_value, -100, 100, CRSF_CHANNEL_MIN, CRSF_CHANNEL_MAX), (long)CRSF_CHANNEL_MIN, (long)CRSF_CHANNEL_MAX)
                          : (int32_t)CRSF_CHANNEL_MIN;
             int32_t d = (int32_t)g_ch[t] - rest; if (d < 0) d = -d;
-            // A panel saját potijaival USB-vezérlő nélkül is elfogadjuk; egy később bedugott vezérlő újra élesíti (handleDeviceChange).
+            // It is accepted from the panel's own pots without a USB controller too; a controller plugged in later arms it again (handleDeviceChange).
             if ((in.connected || in.panel_on) && !in.iox_lost && d <= span / 10) g_thr_ok = true;
             else                                g_ch[t] = (uint16_t)rest;
         } else {
@@ -311,7 +311,7 @@ static InputState controlStep(bool waiting) {
     }
     g_engine.setThrottleWarn(!g_thr_ok);
 
-    // ── Linkvesztés ─────────────────────────────────────────────────────────
+    // ── Link loss ─────────────────────────────────────────────────────────
     if (g_mixer.inFailsafe()) {
         if (g_loss_since == 0) g_loss_since = millis();
         bool past_grace = (millis() - g_loss_since) >= g_cfg.cfg.loss_grace_ms;
@@ -331,7 +331,7 @@ static InputState controlStep(bool waiting) {
         }
     } else if (g_run_out == OutputMode::USB_JOY) {
         JoyReport r; joyFromChannels(g_ch, r);
-        hal_joy_send(r);                               // csak átadja: a küldést a USB-taszk végzi (1 ms-os ütem)
+        hal_joy_send(r);                               // only hands it over: sending is done by the USB task (1 ms tick)
     } else {
         g_ppm_out.setEnabled(!g_tx_cut);
         g_ppm_out.setChannels(g_ch);
@@ -339,11 +339,11 @@ static InputState controlStep(bool waiting) {
     return in;
 }
 
-// Amíg a háttértaszk az SD-re ír vagy onnan olvas, a motor ezt futtatja: az RC-keretek és a botok élnek, a link és a Companion vár.
-// A watchdogot nem eteti: egy végleg beragadt kártyaművelet után a lap újraindul, mint korábban.
+// While the background task writes to or reads from the SD card, the engine runs this: the RC frames and the sticks are alive, the link and the Companion wait.
+// It does not feed the watchdog: after a card operation stuck for good the board restarts, as before.
 static void fsPump() {
     const uint32_t t0 = micros();
-    if (fsHoldCount()) {                               // a beállítás épp vegyes: az utolsó csatornaértékek mennek tovább
+    if (fsHoldCount()) {                               // the settings are mixed at the moment: the last channel values keep going out
         if (g_run_out == OutputMode::CRSF && !g_companion.active()) g_crsf.update();
     } else controlStep(true);
     timeLoop(t0);
@@ -373,7 +373,7 @@ void engine_loop() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  USB callbackek (a USB-taszkból). Csak állapotot rögzítenek és "színpadra tesznek".
+//  USB callbacks (from the USB task). They only record the state and "stage" it.
 // ═══════════════════════════════════════════════════════════════════════════════
 void usbcb_mount(uint8_t dev, uint16_t vid, uint16_t pid) {
     (void)dev;
@@ -459,5 +459,5 @@ void usbcb_cdc_mount(uint8_t)  { g_diag.cdc_mounts++; g_input.setPresent(true); 
 void usbcb_cdc_umount(uint8_t) { g_input.notifyDisconnect(); }
 void usbcb_cdc_rx(const uint8_t* d, uint32_t n) { g_input.submitCDC(d, n); }
 
-// A UI ezen át látja a motor biztonsági módját és állapotát (diagnosztika).
+// Through this the UI sees the engine's safe mode and state (diagnostics).
 bool engine_safe_mode() { return g_safe_mode; }

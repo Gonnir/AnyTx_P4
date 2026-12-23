@@ -1,12 +1,12 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  WifiManager (ESP32-S3): hotspot vagy otthoni hálózat + webszerver + WebSocket, a TunnelBridge-en át az AnyTx-linkre kötve.
+//  WifiManager (ESP32-S3): hotspot or home network + web server + WebSocket, connected to the AnyTx link through TunnelBridge.
 //
-//  - Alapból KI van, és minden újraindítás után is az (a 2,4 GHz-es ELRS-modult nem zavarjuk észrevétlenül).
-//  - AP: "AnyTx-XXXX" hálózat, WPA2, jelszava a hozzáférési kulcs (véletlen, a panelen látható, cserélhető), max. 2 eszköz, csökkentett teljesítmény.
-//  - STA: a megadott hálózathoz csatlakozik; elérhető az IP-címén és az anytx.local néven.
-//  - http://<cím>/ az AnyTxCompanion oldalt adja (a firmware-be ágyazva), ws://<cím>/ws a Companion-protokollt.
-//  - Automatikus kikapcsolás, ha senki nem használja (alapból 15 perc).
+//  - OFF by default, and after every restart too (we do not disturb the 2.4 GHz ELRS module unnoticed).
+//  - AP: "AnyTx-XXXX" network, WPA2, its password is the access key (random, shown on the panel, replaceable), max. 2 devices, reduced power.
+//  - STA: connects to the given network; reachable at its IP address and as anytx.local.
+//  - http://<address>/ serves the AnyTxCompanion page (embedded in the firmware), ws://<address>/ws the Companion protocol.
+//  - Automatic switch-off if nobody uses it (15 minutes by default).
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <Arduino.h>
 #include <freertos/FreeRTOS.h>
@@ -20,9 +20,9 @@
 
 class WifiManager : public WifiCtl, public TunnelBridge::Port, public TunnelBridge::Lock {
 public:
-    void setLocalCmd(TunnelBridge::LocalFn fn, void* ctx) { _br.setLocal(fn, ctx); }   // a panel saját parancsai (UGET / USET)
+    void setLocalCmd(TunnelBridge::LocalFn fn, void* ctx) { _br.setLocal(fn, ctx); }   // the panel's own commands (UGET / USET)
     void begin(LinkClient* link, const Model* model);
-    void loop();                                         // minden loop()-ban
+    void loop();                                         // in every loop()
 
     // WifiCtl
     void setMode(uint8_t mode) override;
@@ -53,14 +53,14 @@ private:
     uint8_t _mode = WIFI_M_OFF, _state = WIFI_S_OFF;
     char _key[12] = {}, _sta_ssid[33] = {}, _sta_pass[65] = {}, _ap_ssid[16] = {};
     uint8_t _auto_off = 15, _auto_off_count = 0;
-    uint32_t _t_start = 0, _t_idle = 0, _t_clean = 0, _t_scan = 0, _t_try = 0;   // _t_try: az utolsó csatlakozási kísérlet
+    uint32_t _t_start = 0, _t_idle = 0, _t_clean = 0, _t_scan = 0, _t_try = 0;   // _t_try: the last connection attempt
     bool _routes = false, _srv_up = false, _mdns_up = false;
     WifiScanItem _scan[16]; int _nscan = 0; bool _scanning = false;
 
     void applyMode();
-    uint8_t _reclaim = 0; uint32_t _t_reclaim = 0;   // hátralévő próbálkozások: a kijelző visszakéri a gyors memóriáját
+    uint8_t _reclaim = 0; uint32_t _t_reclaim = 0;   // attempts left: the display asks for its fast memory back
     void staBegin(const char* why);
-    bool _no_ram = false;          // a RAM-ellenőrzés nem engedte elindítani: a C6-hoz (WiFi.*) nem nyúlunk
+    bool _no_ram = false;          // the RAM check did not let it start: the C6 (WiFi.*) is not touched
     void startServer();
     void stopServer();
     void genKey();

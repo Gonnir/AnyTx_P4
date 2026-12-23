@@ -1,13 +1,13 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Csatorna-tanítás (Learn) az ESP oldalon. A FAST folyamból (normalizált tengelyek és
-//  gombok) megmondja, melyik tengelyt mozgatták meg legnagyobbat, vagy melyik gombot
-//  nyomták meg. A logika az eredeti AnyTx teach.h-jával azonos; az idő paraméterként jön,
-//  így hoston is tesztelhető.
+//  Teaching a channel (Learn) on the ESP side. From the FAST stream (normalised axes and
+//  buttons) it tells which axis was moved the most, or which button was
+//  pressed. The logic is the same as in the original AnyTx teach.h; time comes as a parameter,
+//  so it can be tested on the host too.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "anytx_link.h"
 
-#define TEACH_AXIS_THRESHOLD  12000   // ~18% teljes úthossz = szándékos mozdulat
+#define TEACH_AXIS_THRESHOLD  12000   // ~18% of full travel = a deliberate movement
 #define TEACH_BTN_DEBOUNCE_MS 40
 
 enum TeachKind : uint8_t { TEACH_ANY = 0, TEACH_BUTTON_ONLY, TEACH_AXIS_ONLY };
@@ -16,7 +16,7 @@ struct TeachResult { uint8_t type = SRC_NONE; uint8_t index = 0; int16_t seen_mi
 
 class TeachDetector {
 public:
-    // panel = true: a panel potjai (SRC_PAXIS) és gombjai (SRC_PBTN) is számítanak (a pio_val / pio_btn mezőkből)
+    // panel = true: the panel's pots (SRC_PAXIS) and buttons (SRC_PBTN) count too (from the pio_val / pio_btn fields)
     void begin(const WireFast& in, TeachKind kind = TEACH_ANY, bool panel = false) {
         _kind = kind; _done = false; _result = TeachResult{}; _panel = panel;
         for (uint8_t i = 0; i < LINK_PANEL_SLOTS; i++) _pmn[i] = _pmx[i] = in.pio_val[i];
@@ -36,14 +36,14 @@ public:
             }
         }
         if (_kind != TEACH_AXIS_ONLY) {
-            uint32_t pressed = in.buttons & ~_base_btns;       // a gomb nyomva volt induláskor? azt nem vesszük
+            uint32_t pressed = in.buttons & ~_base_btns;       // was the button pressed at the start? then it is ignored
             if (pressed && !_btn_armed) { _btn_cand = pressed; _btn_time = now; _btn_armed = true; }
             if (_btn_armed && (uint32_t)(now - _btn_time) >= TEACH_BTN_DEBOUNCE_MS) {
                 if (in.buttons & _btn_cand) {
                     uint8_t id = 0; uint32_t m = _btn_cand; while (m && !(m & 1u)) { m >>= 1; id++; }
                     _result.type = SRC_BUTTON; _result.index = id; _done = true; return true;
                 }
-                _btn_armed = false; _btn_cand = 0;              // pattogás volt, nem valódi nyomás
+                _btn_armed = false; _btn_cand = 0;              // it was a bounce, not a real press
             }
         }
         if (_panel) {
@@ -71,7 +71,7 @@ public:
     }
     bool done() const { return _done; }
     const TeachResult& result() const { return _result; }
-    // 0..1: a mozdulat előrehaladása a küszöb felé ("mozgasd tovább")
+    // 0..1: progress of the movement towards the threshold ("keep moving")
     float progress() const { float p = (float)_best_span / TEACH_AXIS_THRESHOLD; return p > 1 ? 1 : p; }
     uint8_t leading() const { return _best_idx; }
 private:

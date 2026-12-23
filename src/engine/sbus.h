@@ -3,17 +3,17 @@
 #include <string.h>
 #include "config.h"
 
-// SBUS-vevő: 25 bájtos keretek (0F, 22 bájt = 16 x 11 bit, jelzők, zárójel), CRC nélkül. Mivel a 0F az adatban is előfordul, a
-// keret eleje kétféleképp biztosított: a keretek közti csend (a hívó gap()-et hív) új keretet kezd, és egy hibás keret után a
-// pufferben a következő 0F-től próbáljuk újra. Enélkül egy menet közben induló vétel álló botoknál örökre elcsúszva maradhatna.
+// SBUS receiver: 25-byte frames (0F, 22 bytes = 16 x 11 bits, flags, end marker), without a CRC. Because 0F also occurs in the data, the
+// start of a frame is secured in two ways: the silence between frames (the caller calls gap()) begins a new frame, and after a bad frame
+// we try again from the next 0F in the buffer. Without this, reception starting midway could stay slipped forever with sticks at rest.
 class SbusParser {
 public:
     uint32_t good = 0, bad = 0;
-    // Zárójel: 00, SBUS2-nél 04 / 14 / 24 / 34; a jelzőbájt felső négy bitje mindig 0.
+    // End marker: 00, with SBUS2 04 / 14 / 24 / 34; the upper four bits of the flag byte are always 0.
     static bool valid(const uint8_t* f) { return f[0] == SBUS_HEADER && (f[24] == SBUS_FOOTER || (f[24] & 0xCF) == 0x04) && !(f[23] & 0xF0); }
     void gap() { if (_n) bad++; _n = 0; }
     void reset() { _n = 0; good = bad = 0; }
-    // true: egy ép keret; ch: 16 csatorna nyers értéke (0..2047), flags: SBUS_FLAG_*
+    // true: an intact frame; ch: raw values of 16 channels (0..2047), flags: SBUS_FLAG_*
     bool push(uint8_t b, uint16_t ch[16], uint8_t& flags) {
         if (_n == 0 && b != SBUS_HEADER) return false;
         _b[_n++] = b;

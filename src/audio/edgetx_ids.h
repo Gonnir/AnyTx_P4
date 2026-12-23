@@ -1,6 +1,6 @@
 #pragma once
-// GENERÁLT FÁJL - tools/gen_edgetx_sounds.py. Az EdgeTX hangcsomag néhány fájljának sávszáma.
-// 1..100 = a kimondott 0..99 szám (SYSTEM/0000..0099), 111..123 = a régi eseményhangok helyén.
+// GENERATED FILE - tools/gen_edgetx_sounds.py. Track numbers of some files of the EdgeTX sound pack.
+// 1..100 = the spoken numbers 0..99 (SYSTEM/0000..0099), 111..123 = in the places of the old event sounds.
 
 #define ETX_HELLO          114   // hello.wav
 #define ETX_TELEM_OK       115   // telemok.wav

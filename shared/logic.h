@@ -1,57 +1,57 @@
-// Logikai kapcsolók (EdgeTX "Logical switches"): feltételek, amelyek kapcsolóként használhatók a speciális
-// funkciók, a hang-triggerek és a csatornák forrásaként. Közös a motor és a kijelző között (link, profil).
+// Logic switches (EdgeTX "Logical switches"): conditions that can be used as switches, as the source of special
+// functions, sound triggers and channels. Shared by the engine and the display (link, profile).
 #pragma once
 #include <stdint.h>
 #include "telem.h"
 
 #define LS_MAX 16
 
-// Függvények. A sorrend a mentett profilokban szám: csak a végére szabad bővíteni.
+// Functions. Their order is a number in the saved profiles: only extend at the end.
 enum LsFunc : uint8_t {
     LS_NONE = 0,
-    LS_A_GT_X,      // a > x          (a: analóg forrás, x: érték a forrás egységében)
+    LS_A_GT_X,      // a > x          (a: analog source, x: value in the source's unit)
     LS_A_LT_X,      // a < x
     LS_ABS_GT_X,    // |a| > x
     LS_ABS_LT_X,    // |a| < x
-    LS_A_GT_B,      // a > b          (két analóg forrás, a saját egységükben)
+    LS_A_GT_B,      // a > b          (two analog sources, in their own units)
     LS_A_LT_B,      // a < b
-    LS_AND,         // a ÉS b         (kapcsoló-források)
-    LS_OR,          // a VAGY b
+    LS_AND,         // a AND b        (switch sources)
+    LS_OR,          // a OR b
     LS_XOR,         // a XOR b
-    LS_STICKY,      // a bekapcsolja, b kikapcsolja (és megmarad)
-    LS_TIMER,       // x ideig be, x2 ideig ki, ismétlődve (0,1 s), amíg az ÉS-feltétel áll
+    LS_STICKY,      // a switches it on, b switches it off (and it stays)
+    LS_TIMER,       // on for x, off for x2, repeating (0.1 s), while the AND condition holds
     LS_FUNC_COUNT
 };
 
-// Operandus-fajták: ugyanazok a számok, mint a LinkSrc / SourceType, plusz a csak itt használt TELEM és TIMER
+// Operand kinds: the same numbers as LinkSrc / SourceType, plus TELEM and TIMER used only here
 enum LsOp : uint8_t {
     LSO_NONE = 0, LSO_AXIS = 1, LSO_BUTTON = 2, LSO_CHANNEL = 3, LSO_VIRT = 4, LSO_VAXIS = 5, LSO_PAXIS = 6, LSO_PBTN = 7,
-    LSO_LOGIC = 8,      // egy másik logikai kapcsoló
-    LSO_TELEM = 9,      // telemetria-szenzor (TS_*), az értéke a szenzor egész egységében (105 = 10,5 V)
-    LSO_TIMER = 10,     // időzítő (0..3), az értéke másodperc
-    LSO_MAX   = 11,     // fix +100 % ("MAX"; csak bemenet- és keverősor-forrás)
-    LSO_INPUT = 12,     // bemenet I1..I16 (%), a trimmel
+    LSO_LOGIC = 8,      // another logic switch
+    LSO_TELEM = 9,      // telemetry sensor (TS_*), its value is in the sensor's integer unit (105 = 10.5 V)
+    LSO_TIMER = 10,     // timer (0..3), its value is in seconds
+    LSO_MAX   = 11,     // fixed +100 % ("MAX"; only as an input or mix line source)
+    LSO_INPUT = 12,     // input I1..I16 (%), with the trim
     LSO_TRIM  = 13,     // trim T1..T8 (%)
-    LSO_GVAR  = 14,     // globális változó GV1..GV9 (a saját értéke)
+    LSO_GVAR  = 14,     // global variable GV1..GV9 (its own value)
 };
 #define GVAR_MAX 9
 
-// neg bitjei: a kapcsoló-operandus tagadása
+// bits of neg: negation of the switch operand
 #define LS_NEG_A   0x01
 #define LS_NEG_B   0x02
 #define LS_NEG_AND 0x04
 
 #pragma pack(push, 1)
-struct WireLogic {                 // 16 bájt
+struct WireLogic {                 // 16 bytes
     uint8_t func;                  // LsFunc
     uint8_t a_type, a_idx;         // LsOp + index
     uint8_t b_type, b_idx;
     uint8_t neg;                   // LS_NEG_*
-    uint8_t and_type, and_idx;     // kiegészítő ÉS-feltétel (kapcsoló-forrás), 0 = nincs
-    int32_t x;                     // összehasonlító érték; LS_TIMER: bekapcsolt idő, 0,1 s
-    int16_t x2;                    // LS_TIMER: kikapcsolt idő, 0,1 s
-    uint8_t delay;                 // ennyi ideig kell állnia a feltételnek, mielőtt bekapcsol (0,1 s)
-    uint8_t duration;              // bekapcsolás után ennyi ideig marad be, aztán ki (0,1 s, 0 = amíg a feltétel áll)
+    uint8_t and_type, and_idx;     // additional AND condition (switch source), 0 = none
+    int32_t x;                     // value to compare with; LS_TIMER: on time, 0.1 s
+    int16_t x2;                    // LS_TIMER: off time, 0.1 s
+    uint8_t delay;                 // the condition has to hold this long before it switches on (0.1 s)
+    uint8_t duration;              // after switching on it stays on this long, then off (0.1 s, 0 = while the condition holds)
 };
 #pragma pack(pop)
 static_assert(sizeof(WireLogic) == 16, "WireLogic size");
@@ -61,7 +61,7 @@ static inline bool ls_op_analog(uint8_t t) {
            t == LSO_INPUT || t == LSO_TRIM || t == LSO_GVAR;
 }
 static inline bool ls_op_bool(uint8_t t) { return t == LSO_BUTTON || t == LSO_VIRT || t == LSO_PBTN || t == LSO_LOGIC; }
-// Hány index van egy operandus-fajtában
+// How many indices an operand kind has
 static inline int ls_op_count(uint8_t t) {
     switch (t) {
         case LSO_AXIS: return 16;   case LSO_BUTTON: return 32; case LSO_CHANNEL: return 16; case LSO_VIRT: return 16;
@@ -78,9 +78,9 @@ static inline bool ls_op_valid(uint8_t t, uint8_t i, bool analog) {
     return true;
 }
 static inline bool ls_func_cmp_x(uint8_t f) { return f >= LS_A_GT_X && f <= LS_ABS_LT_X; }   // a ? x
-static inline bool ls_func_cmp_b(uint8_t f) { return f == LS_A_GT_B || f == LS_A_LT_B; }     // a ? b (analóg)
-static inline bool ls_func_bool2(uint8_t f) { return f >= LS_AND && f <= LS_STICKY; }        // két kapcsoló
-// Az x tartománya az A operandus fajtája szerint
+static inline bool ls_func_cmp_b(uint8_t f) { return f == LS_A_GT_B || f == LS_A_LT_B; }     // a ? b (analog)
+static inline bool ls_func_bool2(uint8_t f) { return f >= LS_AND && f <= LS_STICKY; }        // two switches
+// Range of x depending on the kind of operand A
 static inline void ls_x_range(uint8_t a_type, uint8_t a_idx, int32_t* lo, int32_t* hi) {
     if (a_type == LSO_TELEM && a_idx < TS_COUNT) { *lo = TELEM_SENSORS[a_idx].lo; *hi = TELEM_SENSORS[a_idx].hi; }
     else if (a_type == LSO_TIMER) { *lo = -5999; *hi = 5999; }

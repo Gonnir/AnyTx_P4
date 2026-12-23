@@ -43,7 +43,7 @@ void learn_start(const char* title, TeachKind kind, LearnCb cb, void* user, bool
                   : kind == TEACH_AXIS_ONLY   ? "Move the stick or slider you want to use."
                                               : "Move an axis or press a button.";
     L.hintTxt = h; L.hint = make_label(p, h, F14, MUTED); lv_obj_set_pos(L.hint, 24, SY(52));
-    // pulzáló gyűrű a figyelem-jelzéshez
+    // pulsing ring as an attention signal
     lv_obj_t* r = make_plain(p, 24, SY(90), SY(18), SY(18)); lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(r, col(ACC), 0);
     lv_obj_set_style_shadow_width(r, 14, 0); lv_obj_set_style_shadow_color(r, col(ACC), 0); lv_obj_set_style_shadow_opa(r, LV_OPA_60, 0);
@@ -68,7 +68,7 @@ void learn_update() {
         finish(true, r); toast(b, OK);
         return;
     }
-    bool conn = L.m->flag(LF_CONNECTED);                      // az eredeti "No input detected!" jelzése
+    bool conn = L.m->flag(LF_CONNECTED);                      // the original's "No input detected!" signal
     if (L.hint) {
         set_text_if_changed(L.hint, !conn ? "No input detected! Connect a controller." : L.hintTxt);
         lv_obj_set_style_text_color(L.hint, col(conn ? MUTED : WARN), 0);

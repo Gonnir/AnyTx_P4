@@ -1,6 +1,6 @@
 #!/bin/sh
-# MP3-lejátszó teszt: ffmpeg-gel (libmp3lame) generál tesztfájlokat, majd ASan/UBSan alatt futtatja a dekódert.
-# Használat: sim/run_test_mp3.sh   (ffmpeg kell hozzá)
+# MP3 player test: generates test files with ffmpeg (libmp3lame), then runs the decoder under ASan/UBSan.
+# Usage: sim/run_test_mp3.sh   (ffmpeg is needed)
 set -e
 D=$(mktemp -d); cd "$(dirname "$0")"; SRC=$(pwd)
 gen() { ffmpeg -hide_banner -loglevel error -y -f lavfi -i "sine=frequency=$1:sample_rate=$2:duration=1" -ac $3 -ar $2 -b:a $4 -c:a libmp3lame "$D/$5"; }

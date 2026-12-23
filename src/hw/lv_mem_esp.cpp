@@ -1,7 +1,7 @@
-// LVGL memóriakezelő az ESP32-höz (LV_STDLIB_CUSTOM).
-// A belső RAM gyors, de kevés: az LVGL sok kis objektuma korábban az egészet elfoglalta, és a Wi-Fi indításakor
-// nem maradt belső memória (abort). Itt a belső RAM-ból csak addig foglalunk, amíg legalább INTERNAL_RESERVE
-// szabad marad; utána a PSRAM-ba kerül minden.
+// LVGL memory manager for the ESP32 (LV_STDLIB_CUSTOM).
+// Internal RAM is fast but scarce: the many small objects of LVGL used to take all of it, and no internal memory
+// was left when Wi-Fi started (abort). Here we allocate from internal RAM only while at least INTERNAL_RESERVE
+// stays free; after that everything goes to PSRAM.
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include "lvgl.h"
@@ -10,10 +10,10 @@
 #ifdef LV_USE_STDLIB_MALLOC
 #if LV_USE_STDLIB_MALLOC == LV_STDLIB_CUSTOM
 
-static const size_t INTERNAL_RESERVE = BOARD_LV_INTERNAL_RESERVE;   // laponként: board_pins.h
+static const size_t INTERNAL_RESERVE = BOARD_LV_INTERNAL_RESERVE;   // per board: board_pins.h
 
-// Rajzolás közben az LVGL minden elemhez foglal és rögtön fel is szabadít egy-két kis leírót. Ezek egy kis, állandó belső készletből
-// jönnek: a heap (zárolás, a PSRAM blokkjainak láncolása) a képkocka idejének jó részét elvitte. Csak a felület taszkja használja.
+// While drawing, LVGL allocates and right away frees one or two small descriptors for every element. These come from a small,
+// permanent internal pool: the heap (locking, linking the PSRAM blocks) took a good part of the frame time. Used only by the UI task.
 static const int    POOL_N = 24;
 static const size_t POOL_SZ = 192;
 static uint8_t  g_pool[POOL_N][POOL_SZ] __attribute__((aligned(8)));
@@ -34,7 +34,7 @@ static void* alloc_prefer(size_t size) {
     if (INTERNAL_RESERVE < 512u * 1024u && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > INTERNAL_RESERVE + size)
         p = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!p) p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    return p;                      // ha a PSRAM tele, nullptr (az LVGL ezt kezeli)
+    return p;                      // if PSRAM is full, nullptr (LVGL handles it)
 }
 
 extern "C" {
@@ -51,7 +51,7 @@ void* lv_realloc_core(void* p, size_t size) {
         memcpy(n, p, POOL_SZ); lv_free_core(p);
         return n;
     }
-    void* q = heap_caps_realloc(p, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);          // a már meglévő blokk helyben maradhat
+    void* q = heap_caps_realloc(p, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);          // the existing block can stay in place
     return q;
 }
 void lv_free_core(void* p) {

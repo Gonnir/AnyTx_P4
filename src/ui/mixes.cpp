@@ -62,11 +62,11 @@ void set_level(int lvl, int dir) {
     if (lvl == 0) snprintf(t, sizeof t, "Mixes");
     else snprintf(t, sizeof t, lvl == 1 ? "%s" : "%s  mix", c.m->outputName((uint8_t)c.sel, nm, sizeof nm));
     set_title(c.title, t);
-    vis(c.bar, lvl > 0);                              // a csatorna élő kimenete a fejlécben
+    vis(c.bar, lvl > 0);                              // the channel's live output in the header
     if (lvl > 0) live_bar_set(c.bar, c.m->chPercent((uint8_t)c.sel));
     if (lvl == 1) { build_ch(); lv_obj_scroll_to_y(c.chPage, 0, LV_ANIM_OFF); }
     if (lvl == 2) { build_edit(); lv_obj_scroll_to_y(c.edit, 0, LV_ANIM_OFF); }
-    else { lv_obj_clean(c.edit); c.w = c.o = c.cv = c.mlt = c.swInv = c.trim = c.tgl = c.du = c.dd = c.su = c.sd = c.mini = nullptr; }   // a rejtett szerkesztő mezői ne maradjanak
+    else { lv_obj_clean(c.edit); c.w = c.o = c.cv = c.mlt = c.swInv = c.trim = c.tgl = c.du = c.dd = c.su = c.sd = c.mini = nullptr; }   // the fields of the hidden editor should not stay
     fx_reveal(lvl == 0 ? c.list : lvl == 1 ? c.chPage : c.edit, dir > 0 ? FX_FWD : FX_BACK);
     mixes_refresh();
 }
@@ -139,7 +139,7 @@ void build_edit() {
     c.o = wr.num;
     CurveRows cr = curve_rows(c.edit, "Applied to the source", l.curve, [](WireCurveRef v, void*) { mut([&](WireMixLine& x) { x.curve = v; }); }, nullptr);
     c.cv = cr.val;
-    if (cr.val) {                                     // a görbe kicsiben, a forrás élő pontjával; CVn-re koppintva a szerkesztője
+    if (cr.val) {                                     // the curve in small with the live dot of the source; tapping a CVn opens its editor
         c.mini = curve_mini_create(c.edit, c.m);
         lv_obj_set_style_bg_color(c.mini, col(SUBROW), 0);
         curve_mini_set(c.mini, l.curve, src_live_value(*c.m, l.src_type, l.src_idx));
@@ -202,7 +202,7 @@ int mixl_count_to(const Model& m, int ch) { int k = 0; for (const auto& l : m.mi
 int mixl_insert(Model& m, LinkClient& link, int ch, const WireMixLine& l) {
     int last = -1;
     for (int k = 0; k < MIXL_MAX; k++) if (m.mixl[k].src_type != LSO_NONE && m.mixl[k].dest == ch) last = k;
-    if (last < 0) {                                 // az első sora: az első szabad helyre (a többi sor sorrendje mindegy)
+    if (last < 0) {                                 // its first line: to the first free place (the order of the other lines does not matter)
         for (int k = 0; k < MIXL_MAX; k++) if (m.mixl[k].src_type == LSO_NONE) { link.setMixLine((uint8_t)k, l); return k; }
         return -1;
     }
@@ -217,7 +217,7 @@ int mixl_insert(Model& m, LinkClient& link, int ch, const WireMixLine& l) {
 
 void mixes_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Mixes", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
@@ -268,7 +268,7 @@ void mixes_refresh() {
     if (c.sd && !num_field_busy(c.sd)) num_field_set(c.sd, l.slow_dn);
 }
 
-// Élő értékek (a csatorna-sáv és a görbe pontja): minden képkockában, amíg a keverő nyitva van
+// Live values (the channel bar and the dot of the curve): in every frame while the mixer is open
 void mixes_update() {
     if (!c.open || !c.m->have_fast) return;
     if (c.sel >= 0) live_bar_set(c.bar, c.m->chPercent((uint8_t)c.sel));

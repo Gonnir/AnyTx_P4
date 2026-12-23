@@ -4,7 +4,7 @@
 #include <string.h>
 
 namespace ui {
-static uint32_t mix(uint32_t a, uint32_t b, int pa) {   // pa/100 arányban a, a többi b
+static uint32_t mix(uint32_t a, uint32_t b, int pa) {   // a in a proportion of pa/100, the rest is b
     auto ch = [&](int sh) { return (((a >> sh) & 255) * pa + ((b >> sh) & 255) * (100 - pa)) / 100; };
     return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
@@ -25,7 +25,7 @@ void theme_apply(int i) {
     BG0 = t.bg0; BG1 = t.bg1; CARD = t.card; CARD2 = t.card2; WELL = t.well; LINE = t.line; TEXT = t.text; MUTED = t.muted; DIM = t.dim;
     ACC = t.acc; ACC2 = t.acc2; OK = t.ok; WARN = t.warn; BAD = t.bad; VIO = t.vio; BAR = t.bar; BAR2 = t.bar2; LOGO = t.logo; BTX = t.btx;
     STICK_EDGE = t.edge; g_square = t.square; g_solidBtn = t.solid; g_cardBar = t.bar_; g_flat = t.solid;
-    // a betűméretek a lapprofilból (form_p4.h / form_s3.h): fizikailag közel azonos nagyság mindkét kijelzőn
+    // the font sizes from the board profile (form_p4.h / form_s3.h): physically about the same size on both displays
 #define FNT_(px) (t.bold ? &anytx_bold_##px : &lv_font_montserrat_##px)
 #define FNT(px)  FNT_(px)
 #define DIG_(px) (t.bold ? &anytx_digits_bold_##px : &anytx_digits_medium_##px)
@@ -54,7 +54,7 @@ lv_obj_t* make_card(lv_obj_t* p, int x, int y, int w, int h, int radius) {
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_radius(o, R(radius), 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-    if (g_flat) { lv_obj_set_style_bg_color(o, col(CARD), 0); lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_NONE, 0); }   // színátmenet nélküli kártya
+    if (g_flat) { lv_obj_set_style_bg_color(o, col(CARD), 0); lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_NONE, 0); }   // card without a gradient
     else {
         lv_obj_set_style_bg_color(o, col(CARD2), 0);
         lv_obj_set_style_bg_grad_color(o, col(CARD), 0);
@@ -88,14 +88,14 @@ lv_obj_t* make_bar(lv_obj_t* p, int w, int h, bool symmetrical, uint32_t c1, uin
     lv_obj_set_style_border_opa(b, LV_OPA_50, 0);
     lv_obj_set_style_radius(b, R(h / 2), LV_PART_INDICATOR);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(b, col(c2), LV_PART_INDICATOR);   // felül világosabb
-    lv_obj_set_style_bg_grad_color(b, col(c1), LV_PART_INDICATOR);   // alul sötétebb (a vízszintes átmenet itt nem renderel)
+    lv_obj_set_style_bg_color(b, col(c2), LV_PART_INDICATOR);   // lighter at the top
+    lv_obj_set_style_bg_grad_color(b, col(c1), LV_PART_INDICATOR);   // darker at the bottom (the horizontal gradient does not render here)
     lv_obj_set_style_bg_grad_dir(b, g_flat ? LV_GRAD_DIR_NONE : LV_GRAD_DIR_VER, LV_PART_INDICATOR);
     return b;
 }
 
 void make_pressable(lv_obj_t* o, uint32_t pressed_bg) {
-    if (g_solidBtn) pressed_bg = mix(pressed_bg, CARD, 40);   // tömör témánál a lenyomás ne legyen vakítóan világos
+    if (g_solidBtn) pressed_bg = mix(pressed_bg, CARD, 40);   // with a solid theme the pressed state should not be glaringly bright
     static lv_style_transition_dsc_t tr;
     static const lv_style_prop_t props[] = { LV_STYLE_BG_COLOR, LV_STYLE_BG_GRAD_COLOR, LV_STYLE_PROP_INV };
     static bool init = false;

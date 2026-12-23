@@ -1,12 +1,12 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-//  A motor HAL-ja az ESP32-P4-en (lásd engine/hal.h)
+//  HAL of the engine on the ESP32-P4 (see engine/hal.h)
 //
-//  CRSF:   UART1, PIN_CRSF_TX / PIN_CRSF_RX. A polaritást az UART maga fordítja (uart_set_line_inverse),
-//          félduplexben a TX láb kimeneti meghajtóját csak adás idejére kapcsoljuk be, egylábas módban
-//          a GPIO-mátrix az UART RX jelét is a TX lábról veszi (így látszik a saját visszhang, mint az RP2040-en).
-//  AUX:    UART2, PIN_AUX_RX (SBUS: 100000 8E2 fordítva; CRSF aux és Pot/Btn: 8N1).
-//  PPM ki: RMT (1 µs felbontás).   PPM be: MCPWM capture. Az éleket mindkettőnél a hardver időzíti.
-//  Watchdog: ESP-IDF task watchdog a motor taszkján. Újraindítás-őr: __NOINIT_ATTR szavak.
+//  CRSF:   UART1, PIN_CRSF_TX / PIN_CRSF_RX. The UART inverts the polarity itself (uart_set_line_inverse),
+//          in half duplex the output driver of the TX pin is switched on only while transmitting, in one-pin mode
+//          the GPIO matrix takes the UART RX signal from the TX pin too (so our own echo is seen, as on the RP2040).
+//  AUX:    UART2, PIN_AUX_RX (SBUS: 100000 8E2 inverted; CRSF aux and Pot/Btn: 8N1).
+//  PPM out: RMT (1 µs resolution).   PPM in: MCPWM capture. The edges are timed by hardware in both.
+//  Watchdog: ESP-IDF task watchdog on the engine's task. Reboot guard: __NOINIT_ATTR words.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "log.h"
 #include <Arduino.h>
@@ -48,12 +48,12 @@ public:
         uart_config_t c = {};
         c.baud_rate = (int)baud; c.data_bits = UART_DATA_8_BITS; c.parity = UART_PARITY_DISABLE;
         c.stop_bits = UART_STOP_BITS_1; c.flow_ctrl = UART_HW_FLOWCTRL_DISABLE; c.source_clk = UART_SCLK_DEFAULT;
-        // 4 kB vételi gyűrű: a hosszú válaszok (DEVICE_INFO, paraméter-darabok) se csonkuljanak
+        // 4 kB receive ring: long answers (DEVICE_INFO, parameter chunks) should not be truncated either
         uart_driver_install(_u, 4096, 0, 0, nullptr, 0);
         uart_param_config(_u, &c);
         uart_set_pin(_u, PIN_CRSF_TX, _single ? UART_PIN_NO_CHANGE : PIN_CRSF_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-        // Ha a láb az UART saját (IOMUX) lába - az S3-on az IO17 / IO18 az -, az uart_set_pin közvetlenül köti be, és a kimenetet
-        // onnantól az UART hajtja: a driveTx() nem tudná elengedni a vezetéket. Ezért mindkét láb a GPIO-mátrixon át megy.
+        // If the pin is the UART's own (IOMUX) pin - IO17 / IO18 on the S3 is - uart_set_pin connects it directly, and from then on
+        // the UART drives the output: driveTx() could not release the wire. So both pins go through the GPIO matrix.
         gpio_func_sel((gpio_num_t)PIN_CRSF_TX, PIN_FUNC_GPIO);
         esp_rom_gpio_connect_out_signal(PIN_CRSF_TX, uartSig(_u, SOC_UART_TX_PIN_IDX), false, false);
         if (!_single) {
@@ -65,7 +65,7 @@ public:
             gpio_input_enable((gpio_num_t)PIN_CRSF_TX);
             esp_rom_gpio_connect_in_signal(PIN_CRSF_TX, uartSig(_u, SOC_UART_RX_PIN_IDX), false);
         }
-        // Kis késleltetés a vételben: a saját visszhang elnyelése (crsf.cpp) ~600 µs-on belül várja a bájtokat.
+        // Low latency in reception: swallowing our own echo (crsf.cpp) expects the bytes within ~600 µs.
         uart_set_rx_full_threshold(_u, 8);
         uart_set_rx_timeout(_u, 2);
         _inst = true;
@@ -75,15 +75,15 @@ public:
     void driveTx(bool drive, bool idle_low) override {
         gpio_num_t p = (gpio_num_t)PIN_CRSF_TX;
         if (drive) {
-            // A gpio_set_direction() egy pillanatra a sima GPIO-kimenetet köti a lábra: ha az nem a nyugalmi szinten áll, a keret
-            // elé tüske kerül, amit a modul (és a saját visszhang) egy plusz bájtnak olvas.
+            // gpio_set_direction() connects the plain GPIO output to the pin for a moment: if that is not at the idle level, a spike
+            // gets in front of the frame, which the module (and our own echo) reads as an extra byte.
             gpio_set_level(p, idle_low ? 0 : 1);
             gpio_set_pull_mode(p, GPIO_FLOATING);
             gpio_set_direction(p, _single ? GPIO_MODE_INPUT_OUTPUT : GPIO_MODE_OUTPUT);
-            // a gpio_set_direction a sima GPIO-kimenetet köti a lábra: az UART TX-et vissza kell kötni
+            // gpio_set_direction connects the plain GPIO output to the pin: UART TX has to be connected back
             esp_rom_gpio_connect_out_signal(PIN_CRSF_TX, uartSig(_u, SOC_UART_TX_PIN_IDX), false, false);
         } else {
-            gpio_set_direction(p, GPIO_MODE_INPUT);                       // kimeneti meghajtó ki, a bemenet marad
+            gpio_set_direction(p, GPIO_MODE_INPUT);                       // output driver off, the input stays
             gpio_set_pull_mode(p, idle_low ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);
             if (_single) esp_rom_gpio_connect_in_signal(PIN_CRSF_TX, uartSig(_u, SOC_UART_RX_PIN_IDX), false);
         }
@@ -112,7 +112,7 @@ public:
         const int rx = fmt == AuxFormat::IOX_8N1 ? PIN_IOX_RX : PIN_AUX_RX;
         uart_set_pin(_u, UART_PIN_NO_CHANGE, rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
         if (sbus) uart_set_line_inverse(_u, UART_SIGNAL_RXD_INV);
-        gpio_set_pull_mode((gpio_num_t)rx, sbus ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);   // nyitott bemenet a nyugalmi szinten álljon (SBUS: alacsony)
+        gpio_set_pull_mode((gpio_num_t)rx, sbus ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);   // an open input should stay at the idle level (SBUS: low)
         uart_set_rx_timeout(_u, 3);
         _inst = true;
     }
@@ -124,8 +124,8 @@ private:
     bool _inst = false;
 };
 
-// Az RP2040 I/O-bővítő a napló UART0-jának vevőjén (BOARD_IOX_UART0). A meghajtót a Log.begin() telepíti; itt közvetlenül az IDF-et
-// hívjuk, mert a Serial0 közös zárja egy naplósor írása alatt feltartaná a motort. A sebesség közös: IOX_BAUD = a naplóé.
+// The RP2040 I/O expander on the receiver of the log's UART0 (BOARD_IOX_UART0). The driver is installed by Log.begin(); here we call
+// the IDF directly, because the shared lock of Serial0 would hold up the engine while a log line is written. The speed is common: IOX_BAUD = the log's.
 class IoxUart0 : public AuxPort {
 public:
     void begin(uint32_t, AuxFormat) override { gpio_set_pull_mode((gpio_num_t)PIN_IOX_RX, GPIO_PULLUP_ONLY); uart_set_rx_timeout(UART_NUM_0, 3); uart_flush_input(UART_NUM_0); }
@@ -146,7 +146,7 @@ CrsfPort& hal_crsf_port() { return g_crsf_port; }
 AuxPort&  hal_aux_port()  { return g_aux_port; }
 AuxPort&  hal_iox_port()  { if (BOARD_IOX_UART0) return g_iox_uart0; return g_aux_port; }
 
-// ── PPM bemenet: az MCPWM időmérője jegyzi az éleket, a megszakítás késése nem számít ──
+// ── PPM input: the MCPWM timer records the edges, the latency of the interrupt does not matter ──
 static void (*g_ppm_edge)(uint32_t) = nullptr;
 static uint32_t g_cap_hz = 80000000;
 static bool ppm_captured(mcpwm_cap_channel_handle_t, const mcpwm_capture_event_data_t* e, void*) {
@@ -171,7 +171,7 @@ void hal_ppm_in_begin(int pin, void (*edge)(uint32_t)) {
     mcpwm_capture_channel_enable(ch); mcpwm_capture_timer_enable(t); mcpwm_capture_timer_start(t);
 }
 
-// ── PPM kimenet: az RMT adja ki a keretet; a taszk csak a következőt készíti elő (a pár tíz µs-os váltás a szinkronszünetbe esik) ──
+// ── PPM output: the RMT sends the frame; the task only prepares the next one (the changeover of a few tens of µs falls into the sync gap) ──
 namespace {
 struct PpmOut { rmt_channel_handle_t ch; rmt_encoder_handle_t enc; int (*frame)(void*, uint32_t*); void* arg; volatile bool run; TaskHandle_t task; SemaphoreHandle_t done; } g_ppm = {};
 void ppm_task(void*) {
@@ -183,10 +183,10 @@ void ppm_task(void*) {
         uint16_t half[2 * (PPM_FRAME_SEGS / 2 + 4)]; bool lev[2 * (PPM_FRAME_SEGS / 2 + 4)]; int h = 0;
         for (int i = 0; i < n; i++) {
             uint32_t d = us[i];
-            while (d > 30000) { half[h] = 20000; lev[h++] = !(i & 1); d -= 20000; }       // egy szakasz legfeljebb 32767 µs
+            while (d > 30000) { half[h] = 20000; lev[h++] = !(i & 1); d -= 20000; }       // one section is at most 32767 µs
             half[h] = (uint16_t)d; lev[h++] = !(i & 1);
         }
-        if (h & 1) { half[h] = 1000; lev[h] = lev[h - 1]; half[h - 1] -= 1000; h++; }        // a szinkronszünet kettévágva
+        if (h & 1) { half[h] = 1000; lev[h] = lev[h - 1]; half[h - 1] -= 1000; h++; }        // the sync gap cut in two
         for (int i = 0; i < h; i += 2) { sym[i / 2].duration0 = half[i]; sym[i / 2].level0 = lev[i]; sym[i / 2].duration1 = half[i + 1]; sym[i / 2].level1 = lev[i + 1]; }
         if (rmt_transmit(g_ppm.ch, g_ppm.enc, sym, (h / 2) * sizeof sym[0], &tx) != ESP_OK) { vTaskDelay(pdMS_TO_TICKS(5)); continue; }
         rmt_tx_wait_all_done(g_ppm.ch, 200);
@@ -228,7 +228,7 @@ void hal_led(uint8_t r, uint8_t g, uint8_t b) {
 
 void hal_wdt_begin(uint32_t timeout_ms) {
     esp_task_wdt_config_t c = {};
-    c.timeout_ms = timeout_ms; c.idle_core_mask = 1; c.trigger_panic = true;   // a core 0 idle-figyelése marad (Arduino-alapérték)   // pánik = újraindulás, a crash-számláló látja
+    c.timeout_ms = timeout_ms; c.idle_core_mask = 1; c.trigger_panic = true;   // the idle monitoring of core 0 stays (Arduino default)   // panic = restart, seen by the crash counter
     esp_task_wdt_reconfigure(&c);
     esp_task_wdt_add(nullptr);
 }
@@ -251,28 +251,28 @@ bool hal_boot_button() {
 }
 uint32_t* hal_noinit_words() { hal_boot_info(); return g_noinit; }
 
-// ── Tárolás: SD-kártya (/sdcard/anytx), ha van; különben a belső flash LittleFS-partíciója ──
-// Az SD-t a main.cpp csatolja a motor indítása ELŐTT (hal_fs_set_sd). A kártyán a beállítások és a
-// modellek (profilok) számítógépen is menthetők/másolhatók. Ha a kártyán még nincs AnyTx-adat, de a
-// belső flash-en van, az első induláskor egyszer átmásoljuk (a belső példány tartalékként megmarad).
+// ── Storage: SD card (/sdcard/anytx) if there is one; otherwise the LittleFS partition of the internal flash ──
+// main.cpp mounts the SD card BEFORE starting the engine (hal_fs_set_sd). On the card the settings and the
+// models (profiles) can be backed up/copied on a computer too. If there is no AnyTx data on the card yet but there is
+// on the internal flash, it is copied over once at the first start (the internal copy stays as a backup).
 static bool g_sd_ok = false;
 static const char* g_root = "/littlefs";
 void hal_fs_set_sd(bool present) { g_sd_ok = present; }
 const char* hal_fs_root() { return g_root; }
-// Háttérírás: egy kis prioritású taszk a core 0-n. Egyszerre egy kérés; a másolat a PSRAM-ban.
-// (SD nélkül a belső flash írása a gyorsítótár miatt így is megállítja mindkét magot, csak rövidebb darabokban.)
+// Background writing: a low-priority task on core 0. One request at a time; the copy is in PSRAM.
+// (Without an SD card, writing the internal flash still stops both cores because of the cache, only in shorter pieces.)
 namespace {
 struct SaveJob { char rel[32], tmp[32]; uint8_t* buf; size_t cap, n; };
 SaveJob           g_job = {};
 volatile bool     g_job_busy = false;
 TaskHandle_t      g_job_task = nullptr;
-// Fájlművelet a motor helyett (hal_fs_run): a motor megvárja, de közben a pump()-ot futtatja.
+// File operation on behalf of the engine (hal_fs_run): the engine waits for it but runs pump() meanwhile.
 void            (*g_pump)() = nullptr;
 TaskHandle_t      g_pump_task = nullptr;
 void (* volatile  g_call)(void*) = nullptr;
 void*             g_call_arg = nullptr;
-bool              g_in_call = false;                       // csak a motor taszkja írja
-const UBaseType_t SAVE_PRIO = 1, CALL_PRIO = 3;            // a motor várta művelet a rajzolást is megelőzi
+bool              g_in_call = false;                       // written only by the engine's task
+const UBaseType_t SAVE_PRIO = 1, CALL_PRIO = 3;            // an operation the engine is waiting for goes ahead of drawing too
 void save_task(void*) {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -283,7 +283,7 @@ void save_task(void*) {
             g_call = nullptr;
             xTaskNotifyGive(g_pump_task);
             vTaskPrioritySet(nullptr, SAVE_PRIO);
-            if (g_call) vTaskPrioritySet(nullptr, CALL_PRIO);  // közben már jött a következő
+            if (g_call) vTaskPrioritySet(nullptr, CALL_PRIO);  // the next one has already arrived meanwhile
         }
         if (!g_job_busy) continue;
         const uint32_t t0 = millis();
@@ -318,7 +318,7 @@ void hal_fs_set_pump(void (*pump)()) { g_pump_task = xTaskGetCurrentTaskHandle()
 void hal_fs_run(void (*fn)(void*), void* arg) {
     if (!can_pump() || !save_task_ready()) { fn(arg); return; }
     g_call_arg = arg; __sync_synchronize(); g_call = fn;
-    vTaskPrioritySet(g_job_task, CALL_PRIO);               // egy épp futó háttérírást is siettet
+    vTaskPrioritySet(g_job_task, CALL_PRIO);               // hurries a background write in progress too
     xTaskNotifyGive(g_job_task);
     while (g_call) pump_once();
     __sync_synchronize();
@@ -338,7 +338,7 @@ static void copy_file(const char* from, const char* to) {
 }
 
 bool hal_fs_mount() {
-    bool lfs = LittleFS.begin(true, "/littlefs", 10, "spiffs");     // "spiffs" címkéjű partíció, első használatkor formázva
+    bool lfs = LittleFS.begin(true, "/littlefs", 10, "spiffs");     // partition labelled "spiffs", formatted on first use
     if (g_sd_ok) {
         mkdir("/sdcard/anytx", 0777);
         struct stat st;
@@ -369,9 +369,9 @@ bool hal_fs_mount() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Panel I/O: a JP1 szabad lábai közvetlen gombként / potméterként (a motor taszkja hívja, 2 kHz)
-//  Analóg: ADC oneshot, 12 bit, 12 dB csillapítás (0..~3,1 V). Az IO49-52 az ADC2-n van; a P4-en szabad,
-//  mert a Wi-Fi a C6-on fut. Egy olvasás néhány µs, a 4 tengely együtt jóval a 0,5 ms-os ciklus alatt marad.
+//  Panel I/O: the free pins of JP1 as direct buttons / potentiometers (called by the engine's task, 2 kHz)
+//  Analog: ADC oneshot, 12 bit, 12 dB attenuation (0..~3.1 V). IO49-52 are on ADC2; free to use on the P4
+//  because Wi-Fi runs on the C6. One read takes a few µs, the 4 axes together stay well below the 0.5 ms loop.
 // ═══════════════════════════════════════════════════════════════════════════════
 static adc_oneshot_unit_handle_t s_adc[2] = {};
 static bool adc_chan(int gpio, adc_unit_t* u, adc_channel_t* c) {
@@ -386,7 +386,7 @@ static bool adc_chan(int gpio, adc_unit_t* u, adc_channel_t* c) {
 void hal_pio_setup(int gpio, uint8_t func, bool pull_down) {
     if (gpio < 0) return;
     gpio_reset_pin((gpio_num_t)gpio);
-    if (func == 2) {                                   // analóg: húzás nélkül, az ADC-csatorna konfigurálva
+    if (func == 2) {                                   // analog: without a pull, with the ADC channel configured
         adc_unit_t u; adc_channel_t c;
         gpio_set_direction((gpio_num_t)gpio, GPIO_MODE_DISABLE);
         gpio_set_pull_mode((gpio_num_t)gpio, GPIO_FLOATING);
@@ -412,11 +412,11 @@ int hal_pio_read(int gpio, uint8_t func) {
     return -1;
 }
 
-// ─── ADS1115 az I2C-buszon ────────────────────────────────────────────────────
-// Saját, alacsony prioritású taszk (core 0) méri a bekapcsolt csatornákat sorban: egyszeri mérés,
-// egyvégű AINx-GND, ±4,096 V, 860 minta/s (~1,2 ms csatornánként). A motor csak a legutóbbi értéket
-// olvassa (hal_ads_read), így az I2C sosem állítja meg a 2 kHz-es ciklust. A cím: az első válaszoló
-// 0x48..0x4B közül; ha a chip eltűnik, 0,5 s-onként újra keresi.
+// ─── ADS1115 on the I2C bus ────────────────────────────────────────────────────
+// Its own low-priority task (core 0) measures the enabled channels in turn: single-shot measurement,
+// single-ended AINx-GND, ±4.096 V, 860 samples/s (~1.2 ms per channel). The engine reads only the latest
+// value (hal_ads_read), so I2C never stops the 2 kHz loop. The address: the first that answers
+// of 0x48..0x4B; if the chip disappears, it searches again every 0.5 s.
 static volatile uint8_t s_ads_mask = 0, s_ads_addr = 0;
 static volatile int16_t s_ads_val[4] = { -1, -1, -1, -1 };
 static TaskHandle_t     s_ads_task = nullptr;
@@ -444,11 +444,11 @@ static void ads_task(void*) {
             Log.printf("ADS1115 found at 0x%02X\n", at);
         }
         int nx = ch; do { nx = (nx + 1) & 3; } while (!((mask >> nx) & 1u));
-        // OS=1 (indít), MUX=1xx (AINx-GND), PGA=001 (±4,096 V), MODE=1 (egyszeri), DR=111 (860/s), komparátor ki
+        // OS=1 (start), MUX=1xx (AINx-GND), PGA=001 (±4.096 V), MODE=1 (single-shot), DR=111 (860/s), comparator off
         uint16_t cfg = (uint16_t)(0x8000u | ((4u + nx) << 12) | (1u << 9) | (1u << 8) | (7u << 5) | 3u), st = 0, raw = 0;
         bool ok = ads_w16(dev, 1, cfg);
         if (ok) {
-            vTaskDelay(1);                                       // a mérés ~1,16 ms: addig aludjunk
+            vTaskDelay(1);                                       // the measurement takes ~1.16 ms: sleep until then
             for (int t = 0; t < 12; t++) { if (!ads_r16(dev, 1, &st)) { ok = false; break; } if (st & 0x8000u) break; esp_rom_delay_us(100); }
             ok = ok && (st & 0x8000u) && ads_r16(dev, 0, &raw);
         }

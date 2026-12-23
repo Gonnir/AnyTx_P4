@@ -8,7 +8,7 @@ namespace ui {
 
 namespace {
 struct Kb {
-    bool open = false, sym = false, full = false, mask = false, reveal = false, shift = false; int page = 1;   // page: 1 | 2 a szimbólum-oldalakon (teljes mód)
+    bool open = false, sym = false, full = false, mask = false, reveal = false, shift = false; int page = 1;   // page: 1 | 2 on the symbol pages (full mode)
     char buf[72] = {}; int maxLen = 13;
     char title[40] = {};
     TextCb cb = nullptr; void* user = nullptr;
@@ -18,7 +18,7 @@ struct Kb {
 void render() {
     char b[80]; int n = (int)strlen(k.buf);
     if (k.mask && !k.reveal) { int m = n < 30 ? n : 30; for (int i = 0; i < m; i++) b[i] = '*'; b[m] = 0; }
-    else if (n > 28) snprintf(b, sizeof b, "...%s", k.buf + n - 25);          // hosszú szövegnél a vége látszik
+    else if (n > 28) snprintf(b, sizeof b, "...%s", k.buf + n - 25);          // with a long text its end is visible
     else snprintf(b, sizeof b, "%s", k.buf);
     set_text_if_changed(k.text, b[0] ? b : " ");
     snprintf(b, sizeof b, "%d / %d", (int)strlen(k.buf), k.maxLen); set_text_if_changed(k.count, b);
@@ -42,8 +42,8 @@ void key_click(lv_event_t* e) {
     if (code == 3) { if (n) k.buf[n - 1] = 0; render(); return; }
     if (code == 4) { k.buf[0] = 0; render(); return; }
     if (code == 5) { k.sym = !k.sym; k.page = 1; k.shift = false; build_keys(); return; }
-    if (code == 6) { k.shift = !k.shift; build_keys(); return; }                 // Shift (egy karakterre)
-    if (code == 7) { k.page = k.page == 1 ? 2 : 1; build_keys(); return; }       // szimbólum-oldalak között
+    if (code == 6) { k.shift = !k.shift; build_keys(); return; }                 // Shift (for one character)
+    if (code == 7) { k.page = k.page == 1 ? 2 : 1; build_keys(); return; }       // between the symbol pages
     if (code == 8) { k.reveal = !k.reveal; if (k.eye) { lv_obj_t* l = lv_obj_get_child(k.eye, 0); lv_label_set_text(l, k.reveal ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN);
                                      lv_obj_set_style_text_color(l, col(k.reveal ? ACC : MUTED), 0); } render(); return; }
     if (n >= k.maxLen) { toast(k.full ? "Text is full" : "Name is full", WARN); return; }
@@ -66,10 +66,10 @@ lv_obj_t* key(int x, int y, int w, int h, const char* label, int code, uint32_t 
 
 void build_keys() {
     lv_obj_clean(k.keys);
-    const int KW = 45, G = 3, KH = SY(62), Y0 = 0, RG = SY(8);   // álló kijelzőn magasabb gombok, alul
+    const int KW = 45, G = 3, KH = SY(62), Y0 = 0, RG = SY(8);   // on a portrait display taller buttons, at the bottom
     static const char* const R1 = "QWERTYUIOP"; static const char* const R2 = "ASDFGHJKL"; static const char* const R3 = "ZXCVBNM";
     static const char* const S1 = "1234567890"; static const char* const S2 = "-_.:";
-    if (k.full) {                                                      // teljes billentyűzet: kisbetű / Shift, két szimbólum-oldal
+    if (k.full) {                                                      // full keyboard: lower case / Shift, two symbol pages
         static const char* const L1 = "qwertyuiop"; static const char* const L2 = "asdfghjkl"; static const char* const L3 = "zxcvbnm";
         static const char* const Y1[3] = { "", "1234567890", "[]{}#%^*+=" }; static const char* const Y2[3] = { "", "-/:;()$&@\"", "_\\|~<>`/;" };
         static const char* const Y3[3] = { "", ".,?!'", ".,?!'\"" };
@@ -127,8 +127,8 @@ void textkb_open_ex(const char* title, const char* initial, int maxLen, int flag
     k.buf[0] = 0;
     for (int i = 0, n = 0; initial && initial[i] && n < k.maxLen; i++) {
         char c = initial[i];
-        if (k.full) { if (c >= 32 && c < 127) k.buf[n++] = c, k.buf[n] = 0; continue; }     // teljes mód: bármilyen nyomtatható ASCII
-        if (c >= 'a' && c <= 'z') c = (char)(c - 32);                                          // egyszerű mód: nagybetűsítés + szűrés
+        if (k.full) { if (c >= 32 && c < 127) k.buf[n++] = c, k.buf[n] = 0; continue; }     // full mode: any printable ASCII
+        if (c >= 'a' && c <= 'z') c = (char)(c - 32);                                          // simple mode: upper-casing + filtering
         if (textkb_valid_char(c)) k.buf[n++] = c, k.buf[n] = 0;
     }
     lv_obj_t* bd = lv_obj_create(lv_layer_top()); lv_obj_remove_style_all(bd);
@@ -145,7 +145,7 @@ void textkb_open_ex(const char* title, const char* initial, int maxLen, int flag
     lv_label_set_long_mode(k.text, LV_LABEL_LONG_CLIP); lv_obj_set_width(k.text, k.mask ? 376 : 430);
     k.keys = make_plain(bd, 1, SCR_H - 4 * (SY(62) + SY(8)) - SY(16), 478, 4 * (SY(62) + SY(8)));
     k.eye = nullptr;
-    if (k.mask) {                                                       // csillagozott szöveg: "szem" gomb a mező jobb szélén
+    if (k.mask) {                                                       // masked text: "eye" button at the right edge of the field
         k.eye = lv_obj_create(well); lv_obj_remove_style_all(k.eye); lv_obj_set_size(k.eye, 52, SY(40));
         lv_obj_align(k.eye, LV_ALIGN_RIGHT_MID, -2, 0); lv_obj_set_ext_click_area(k.eye, 6);
         lv_obj_set_style_radius(k.eye, R(8), 0); lv_obj_set_style_bg_opa(k.eye, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(k.eye, col(CARD2), 0);

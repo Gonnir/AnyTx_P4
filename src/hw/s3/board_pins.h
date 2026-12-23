@@ -1,82 +1,82 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Guition JC3248W535 (ESP32-S3, 3,5" 320x480 IPS, AXS15231B, 16 MB flash, 8 MB PSRAM) – lábkiosztás
-//  Forrás: a lap gyári kapcsolási rajza (JC3248W535 V1.0) és a kétchipes AnyTx_S3 kipróbált beállításai.
-//  A motor lábai (CRSF, RP2040-link, AUX, panel I/O) tervezettek: az első bekötéskor vason ellenőrizendők.
+//  Guition JC3248W535 (ESP32-S3, 3.5" 320x480 IPS, AXS15231B, 16 MB flash, 8 MB PSRAM) – pinout
+//  Source: the board's factory schematic (JC3248W535 V1.0) and the proven settings of the two-chip AnyTx_S3.
+//  The engine's pins (CRSF, RP2040 link, AUX, panel I/O) are planned: to be checked on hardware at the first wiring.
 //
-//  Csatlakozók:
-//    P2 (1,25 mm, 8 pólus): IO5, IO6, IO7, IO15, IO16, IO46, IO9, IO14 (ebben a sorrendben)
-//    P3 és P4 (4 pólus, azonos bekötés): GND, 3,3 V, IO17, IO18
-//    F1 (1,25 mm, 4 pólus): VIN (legfeljebb ~5,5 V), TXD (IO43), RXD (IO44), GND  – a soros napló (UART0)
-//  Az IO5 a lap saját akkufeszültség-osztója; az IO46 strapping láb, kerülendő.
+//  Connectors:
+//    P2 (1.25 mm, 8 pins): IO5, IO6, IO7, IO15, IO16, IO46, IO9, IO14 (in this order)
+//    P3 and P4 (4 pins, same wiring): GND, 3.3 V, IO17, IO18
+//    F1 (1.25 mm, 4 pins): VIN (at most ~5.5 V), TXD (IO43), RXD (IO44), GND  – the serial log (UART0)
+//  IO5 is the board's own battery voltage divider; IO46 is a strapping pin, to be avoided.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// ── A motor lábai ──
+// ── Pins of the engine ──
 #ifndef PIN_CRSF_TX
-#define PIN_CRSF_TX     17    // UART1 TX → ELRS modul (félduplex / egylábas módban ez a közös láb; a PPM kimenet is ez)
+#define PIN_CRSF_TX     17    // UART1 TX → ELRS module (in half duplex / one-pin mode this is the shared pin; it is the PPM output too)
 #endif
 #ifndef PIN_CRSF_RX
-#define PIN_CRSF_RX     18    // UART1 RX ← ELRS modul (kétvezetékes bekötésnél)
+#define PIN_CRSF_RX     18    // UART1 RX ← ELRS module (with two-wire wiring)
 #endif
 #ifndef PIN_AUX_RX
-#define PIN_AUX_RX      14    // UART2 RX: SBUS (fordított) / CRSF aux
+#define PIN_AUX_RX      14    // UART2 RX: SBUS (inverted) / CRSF aux
 #endif
 #ifndef PIN_PPM_IN
-#define PIN_PPM_IN      14    // PPM bemenet: közös az AUX-szal (a bemeneti mód dönti el, melyik él)
+#define PIN_PPM_IN      14    // PPM input: shared with AUX (the input mode decides which is alive)
 #endif
-#define PIN_IOX_RX      44    // az RP2040 I/O-bővítő (GP0) felől: az F1 csatlakozó RXD lába, a napló UART0-jának szabad vevője
+#define PIN_IOX_RX      44    // from the RP2040 I/O expander (GP0): the RXD pin of connector F1, the free receiver of the log's UART0
 #ifndef PIN_LED
-#define PIN_LED         -1    // nincs státusz-LED
+#define PIN_LED         -1    // no status LED
 #endif
-// A panel I/O 7 helye (AppConfig.pio[]): az első három digitális, a 4..7. analóg is (itt ADC1). -1 = ezen a lapon nincs
-// ilyen láb. A helyek száma és sorrendje azonos a P4-ével, így a beállításfájlok csereszabatosak.
+// The 7 slots of the panel I/O (AppConfig.pio[]): the first three are digital, 4..7 analog too (ADC1 here). -1 = no such pin on
+// this board. The number and order of the slots is the same as on the P4, so the settings files are interchangeable.
 #define BOARD_PANEL_GPIO  { -1, -1, -1, 6, 7, 9, -1 }
 #define BOARD_PANEL_TITLE "Board pins"
-#define BOARD_PANEL_EITHER "IO6, IO7, IO9"  // ezek lehetnek gombok és potméterek is
+#define BOARD_PANEL_EITHER "IO6, IO7, IO9"  // these can be buttons and potentiometers alike
 #define BOARD_ADS_TITLE   "ADS1115 (I2C: SDA IO4 / SCL IO8)"
-#define BOARD_IOX_WIRE    "GP0 to RXD (F1)"    // az RP2040-bővítő jelvezetéke
-#define BOARD_USB_SERIAL  "ANYTX-S3"        // a USB-joystick sorozatszáma
+#define BOARD_IOX_WIRE    "GP0 to RXD (F1)"    // signal wire of the RP2040 expander
+#define BOARD_USB_SERIAL  "ANYTX-S3"        // serial number of the USB joystick
 #define BOARD_USB_PORT    "the USB-C port"
-#define BOARD_WIFI_NATIVE 1          // 1 = a Wi-Fi a lap saját chipjében van, teljesen leállítható
-#define BOARD_USB_SHARED  1                 // egyetlen USB-C: vezérlő VAGY PC (napló, feltöltés, joystick)
-#define BOARD_IOX_UART0   1                 // a bővítő a napló UART0-jának vevőjén jön: nem osztozik az AUX-szal
-#define BOARD_LOG_UART0   1                 // a napló az UART0-n is megy (F1 csatlakozó: IO43 TX, IO44 RX)
-#define BOARD_BOOT_PIN    0                 // BOOT gomb: közvetlenül bekapcsolás után nyomva a port a PC-é marad
+#define BOARD_WIFI_NATIVE 1          // 1 = Wi-Fi is in the board's own chip, can be stopped completely
+#define BOARD_USB_SHARED  1                 // a single USB-C: controller OR PC (log, upload, joystick)
+#define BOARD_IOX_UART0   1                 // the expander comes in on the receiver of the log's UART0: not shared with AUX
+#define BOARD_LOG_UART0   1                 // the log goes to UART0 too (connector F1: IO43 TX, IO44 RX)
+#define BOARD_BOOT_PIN    0                 // BOOT button: pressed right after power-on the port stays with the PC
 
-// ── Kijelző: AXS15231B, QSPI ──
-#define PIN_LCD_CS    45     // strapping láb; a QSPI-busz használatakor ez rendben van
+// ── Display: AXS15231B, QSPI ──
+#define PIN_LCD_CS    45     // strapping pin; this is fine when the QSPI bus is used
 #define PIN_LCD_SCK   47
 #define PIN_LCD_D0    21
 #define PIN_LCD_D1    48
 #define PIN_LCD_D2    40
 #define PIN_LCD_D3    39
-#define PIN_LCD_BL    1      // HIGH = háttérvilágítás, PWM
+#define PIN_LCD_BL    1      // HIGH = backlight, PWM
 #ifndef LCD_QSPI_HZ
-#define LCD_QSPI_HZ   60000000   // 80 MHz-en szétesett a kép (tesztelve), 60 MHz stabil; ha mégis hibás, 40000000
+#define LCD_QSPI_HZ   60000000   // the picture fell apart at 80 MHz (tested), 60 MHz is stable; if it is still faulty, 40000000
 #endif
-#define SCREEN_W 480         // fekvő tájolás (a panel natívan 320x480 álló)
+#define SCREEN_W 480         // landscape orientation (the panel is natively 320x480 portrait)
 #define SCREEN_H 320
 
-// ── I2C busz: az AXS15231B-be integrált érintés (és egy esetleges ADS1115) ──
+// ── I2C bus: the touch integrated in the AXS15231B (and an optional ADS1115) ──
 #define PIN_I2C_SDA    4
 #define PIN_I2C_SCL    8
 #define TOUCH_I2C_ADDR 0x3B
 
-// ── SD-kártya: SPI (a kijelző az SPI2-n van, az SD az SPI3-at kapja) ──
+// ── SD card: SPI (the display is on SPI2, the SD card gets SPI3) ──
 #define PIN_SD_CS     10
 #define PIN_SD_MOSI   11
 #define PIN_SD_SCK    12
 #define PIN_SD_MISO   13
 
-// ── Hang: I2S a lapon lévő hangszóró-erősítő felé (kodek nélkül, MCLK sincs) ──
+// ── Sound: I2S to the speaker amplifier on the board (without a codec, no MCLK either) ──
 #define PIN_I2S_MCLK  -1
 #define PIN_I2S_BCLK  42
 #define PIN_I2S_LRCK  2
 #define PIN_I2S_DOUT  41
 
-// ── Opcionális fizikai vezérlők: UP / DOWN / OK / BACK gombok és forgó enkóder (lásd ui/nav.h) ──
-// Alapból mind KI van (-1). Állítsd be a lábakat itt, vagy platformio.ini build_flags-ben (pl. -DPIN_ENC_A=7 -DPIN_ENC_B=9).
-// A gombok és az enkóder GND-re húznak (belső felhúzó ellenállás be van kapcsolva).
+// ── Optional physical controls: UP / DOWN / OK / BACK buttons and a rotary encoder (see ui/nav.h) ──
+// All OFF by default (-1). Set the pins here or in build_flags in platformio.ini (e.g. -DPIN_ENC_A=7 -DPIN_ENC_B=9).
+// The buttons and the encoder pull to GND (the internal pull-up resistor is on).
 #ifndef PIN_BTN_UP
 #define PIN_BTN_UP    -1
 #endif
@@ -90,27 +90,27 @@
 #define PIN_BTN_BACK  -1
 #endif
 #ifndef PIN_ENC_A
-#define PIN_ENC_A     -1     // enkóder A (CLK)
+#define PIN_ENC_A     -1     // encoder A (CLK)
 #endif
 #ifndef PIN_ENC_B
-#define PIN_ENC_B     -1     // enkóder B (DT)
+#define PIN_ENC_B     -1     // encoder B (DT)
 #endif
 #ifndef PIN_ENC_SW
-#define PIN_ENC_SW    -1     // enkóder nyomógomb: ugyanaz, mint az OK (az OK gomb mellett is használható)
+#define PIN_ENC_SW    -1     // encoder push button: the same as OK (can be used beside the OK button too)
 #endif
 #ifndef ENC_STEPS
-#define ENC_STEPS     4      // jelváltás/kattanás: 4 = teljes lépéses (a legtöbb KY-040/EC11), 2 = félléptékű
+#define ENC_STEPS     4      // transitions/detent: 4 = full step (most KY-040/EC11), 2 = half step
 #endif
 #ifndef ENC_REVERSE
-#define ENC_REVERSE   0      // 1: ellenkező forgásirány
+#define ENC_REVERSE   0      // 1: opposite direction of rotation
 #endif
 
-// ── Opcionális akkufeszültség-mérés (lásd README): a pack feszültségét ellenállásosztón át egy ADC1-es lábra kell vezetni ──
-// ADC1: GPIO 1..10 (az ADC2 nem használható, amíg a Wi-Fi megy). 2 cellás packhoz javasolt: -DPIN_VBAT_ADC=6 (P2 csatlakozó 2. pólusa).
-// Az osztó: pack(+) -- VBAT_R_TOP -- ADC láb -- VBAT_R_BOT -- GND, és 100 nF az ADC láb és a GND között.
-// 100k / 47k: 8,4 V (2 cella) -> 2,69 V az ADC-n (a határ ~3,1 V); 3 cellához (12,6 V) 220k / 47k kell.
-// Egy cellás akkuhoz (a lap saját JST akku-csatlakozója) a lapon már van osztó az IO5-re: -DPIN_VBAT_ADC=5 -DVBAT_R_TOP=33000 -DVBAT_R_BOT=100000,
-// és Settings > Battery > cells = 1. (4,2 V-nál ez 3,16 V az ADC-n, kicsit a mérési tartomány szélén: 4,1 V fölött telítésbe mehet.)
+// ── Optional battery voltage measurement (see README): the pack voltage has to be led through a resistor divider to an ADC1 pin ──
+// ADC1: GPIO 1..10 (ADC2 cannot be used while Wi-Fi is on). Recommended for a 2-cell pack: -DPIN_VBAT_ADC=6 (pin 2 of connector P2).
+// The divider: pack(+) -- VBAT_R_TOP -- ADC pin -- VBAT_R_BOT -- GND, and 100 nF between the ADC pin and GND.
+// 100k / 47k: 8.4 V (2 cells) -> 2.69 V on the ADC (the limit is ~3.1 V); 3 cells (12.6 V) need 220k / 47k.
+// For a single-cell battery (the board's own JST battery connector) there is already a divider to IO5 on the board: -DPIN_VBAT_ADC=5 -DVBAT_R_TOP=33000 -DVBAT_R_BOT=100000,
+// and Settings > Battery > cells = 1. (At 4.2 V this is 3.16 V on the ADC, slightly at the edge of the measuring range: it may saturate above 4.1 V.)
 #ifndef PIN_VBAT_ADC
 #define PIN_VBAT_ADC  -1
 #endif
@@ -121,5 +121,5 @@
 #define VBAT_R_BOT    47000    // ohm
 #endif
 
-// ── Memória ──
-#define BOARD_LV_INTERNAL_RESERVE (1024 * 1024)   // az LVGL objektumai mind a PSRAM-ba: a belső RAM a Wi-Fi-é és a USB hosté
+// ── Memory ──
+#define BOARD_LV_INTERNAL_RESERVE (1024 * 1024)   // all LVGL objects into PSRAM: internal RAM belongs to Wi-Fi and the USB host

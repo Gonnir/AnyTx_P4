@@ -1,12 +1,12 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Kijelző (ST7701, MIPI-DSI 2 sáv, 480x800) + érintés (GT911) + LVGL 9 port
+//  Display (ST7701, MIPI-DSI 2 lanes, 480x800) + touch (GT911) + LVGL 9 port
 //
-//  - A DSI PHY tápja a belső LDO 3-as csatornája (2,5 V), mint a gyártói példában.
-//  - A panel képkocka-puffere (480x800 RGB565) a PSRAM-ban van; az LVGL RÉSZLEGES módban két
-//    PSRAM-os sávpufferbe rajzol, a flush a megváltozott területet a
-//    képkockába (esp_lcd_panel_draw_bitmap), a kész-visszajelzés a DPI "color_trans_done" eseménye.
-//  - Álló tájolás, nincs forgatás: a UI natívan 480x800-ra készült.
-//  - Az ST7701 inicializáló parancsai a gyártói driverben vannak (hw/st7701/, Apache-2.0, Espressif).
+//  - The DSI PHY is powered from channel 3 of the internal LDO (2.5 V), as in the manufacturer's example.
+//  - The panel's frame buffer (480x800 RGB565) is in PSRAM; LVGL draws in PARTIAL mode into two
+//    band buffers in PSRAM, the flush copies the changed area into the
+//    frame (esp_lcd_panel_draw_bitmap), completion is signalled by the DPI "color_trans_done" event.
+//  - Portrait orientation, no rotation: the UI was made natively for 480x800.
+//  - The ST7701 initialisation commands are in the manufacturer's driver (hw/st7701/, Apache-2.0, Espressif).
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "../log.h"
 #include <Arduino.h>
@@ -26,20 +26,20 @@
 
 static esp_lcd_panel_handle_t g_panel = nullptr;
 static lv_display_t*          g_disp  = nullptr;
-static const int              BAND_H  = 80;            // sávpuffer: 480x80 pixel, kettő (amíg az egyik másolódik, a másikba rajzol), PSRAM-ban
+static const int              BAND_H  = 80;            // band buffer: 480x80 pixels, two of them (while one is being copied it draws into the other), in PSRAM
 
 static bool IRAM_ATTR on_trans_done(esp_lcd_panel_handle_t, esp_lcd_dpi_panel_event_data_t*, void*) {
     if (g_disp) lv_display_flush_ready(g_disp);
     return false;
 }
 static void flush_cb(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
-    // a draw_bitmap végpontja kizárólagos (x2+1, y2+1)
+    // the end point of draw_bitmap is exclusive (x2+1, y2+1)
     if (esp_lcd_panel_draw_bitmap(g_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px) != ESP_OK) lv_display_flush_ready(d);
 }
 
 // ── GT911 ─────────────────────────────────────────────────────────────────────────
 static i2c_master_dev_handle_t g_tp = nullptr;
-static uint16_t g_tpw = SCREEN_W, g_tph = SCREEN_H;     // a vezérlő saját felbontása (a 0x8048 regiszterből)
+static uint16_t g_tpw = SCREEN_W, g_tph = SCREEN_H;     // the controller's own resolution (from register 0x8048)
 
 static bool gt_read(uint16_t reg, uint8_t* b, size_t n) { uint8_t r[2] = { (uint8_t)(reg >> 8), (uint8_t)reg }; return i2c_write_read(g_tp, r, 2, b, n); }
 static void gt_write8(uint16_t reg, uint8_t v) { uint8_t b[3] = { (uint8_t)(reg >> 8), (uint8_t)reg, v }; i2c_write(g_tp, b, 3); }
@@ -57,7 +57,7 @@ static void touch_begin() {
     Log.printf("touch: GT911 '%c%c%c%c' at 0x%02X, %ux%u\n", id[0], id[1], id[2], id[3], addr, g_tpw, g_tph);
 }
 
-// Egy olvasás: 1 = új érintési pont, 0 = a vezérlő felengedést jelzett, -1 = nincs új minta.
+// One read: 1 = new touch point, 0 = the controller signalled a release, -1 = no new sample.
 static int touch_read(int16_t* x, int16_t* y) {
     if (!g_tp) return -1;
     uint8_t st = 0;
@@ -65,15 +65,15 @@ static int touch_read(int16_t* x, int16_t* y) {
     uint8_t n = st & 0x0F; int res = 0;
     if (n > 0 && n <= 5) {
         uint8_t p[8];
-        if (gt_read(0x8150, p, 8)) {                    // 1. pont: x(2) y(2) méret(2)
+        if (gt_read(0x8150, p, 8)) {                    // point 1: x(2) y(2) size(2)
             int rx = p[0] | (p[1] << 8), ry = p[2] | (p[3] << 8);
-            // a vezérlő felbontásáról a kijelzőére (natív álló irány, nincs tükrözés)
+            // from the controller's resolution to the display's (native portrait direction, no mirroring)
             int sx = rx * SCREEN_W / g_tpw, sy = ry * SCREEN_H / g_tph;
             *x = (int16_t)(sx >= SCREEN_W ? SCREEN_W - 1 : sx); *y = (int16_t)(sy >= SCREEN_H ? SCREEN_H - 1 : sy);
             res = 1;
         } else res = -1;
     }
-    gt_write8(0x814E, 0);                               // a puffer nyugtázása
+    gt_write8(0x814E, 0);                               // acknowledging the buffer
     return res;
 }
 static void touch_cb(lv_indev_t*, lv_indev_data_t* d) {
@@ -82,15 +82,15 @@ static void touch_cb(lv_indev_t*, lv_indev_data_t* d) {
     int r = touch_read(&x, &y);
     if (r == 1) { lx = x; ly = y; down = true; lastNew = millis(); }
     else if (r == 0) down = false;
-    else if (down && millis() - lastNew > 150) down = false;   // ha a felengedés jelzése elveszne
+    else if (down && millis() - lastNew > 150) down = false;   // if the signal of the release got lost
     d->point.x = lx; d->point.y = ly;
     d->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
-// ── a kijelző aktuális képe (a menüváltási effekthez: ui/fx.cpp) ─────────────────────
-// A DPI-panel framebufferében mindig a legutóbb kirajzolt kép van; a menü eseménykezelőjében, az új
-// állapot kirajzolása előtt ez még a RÉGI képernyő. A sorokat a cache érvénytelenítése után másoljuk
-// (a frissítés DMA2D-vel is írhatja a PSRAM-ot a CPU gyorsítótára mellett).
+// ── the display's current picture (for the menu transition effect: ui/fx.cpp) ─────────────────────
+// The DPI panel's framebuffer always holds the most recently drawn picture; in the menu's event handler, before the new
+// state is drawn, this is still the OLD screen. The rows are copied after invalidating the cache
+// (the refresh may write PSRAM with DMA2D too, beside the CPU cache).
 bool display_grab(uint16_t* dst, int y1, int y2) {
     if (!g_panel || !dst || y1 < 0 || y2 >= SCREEN_H || y2 < y1) return false;
     void* fb = nullptr;
@@ -103,13 +103,13 @@ bool display_grab(uint16_t* dst, int y1, int y2) {
     return true;
 }
 
-// ── háttérvilágítás ───────────────────────────────────────────────────────────────
+// ── backlight ───────────────────────────────────────────────────────────────
 void backlight_set(uint8_t percent) { ledcWrite(PIN_LCD_BL, backlight_duty(percent)); }
 
 bool display_reclaim_ram() { return true; }
-void display_release_ram() {}                         // a sávpufferek eleve a PSRAM-ban vannak
+void display_release_ram() {}                         // the band buffers are in PSRAM to begin with
 void display_begin() {
-    // DSI PHY táp
+    // DSI PHY power
     esp_ldo_channel_handle_t ldo = nullptr;
     esp_ldo_channel_config_t lc = {}; lc.chan_id = LCD_DSI_LDO_CHAN; lc.voltage_mv = LCD_DSI_LDO_MV;
     if (esp_ldo_acquire_channel(&lc, &ldo) != ESP_OK) Log.println("display: LDO for the DSI PHY failed");
@@ -131,12 +131,12 @@ void display_begin() {
     esp_lcd_dpi_panel_event_callbacks_t cbs = {}; cbs.on_color_trans_done = on_trans_done;
     esp_lcd_dpi_panel_register_event_callbacks(g_panel, &cbs, nullptr);
 
-    ledcAttach(PIN_LCD_BL, 20000, 8);                 // 20 kHz: nem hallható a boost-konverter zümmögése
+    ledcAttach(PIN_LCD_BL, 20000, 8);                 // 20 kHz: the hum of the boost converter cannot be heard
     backlight_set(0);
 
     const size_t band = (size_t)SCREEN_W * BAND_H * 2;
-    // A sávpufferek a PSRAM-ban: a belső RAM (~175 KB induláskor) a taszkveremeknek, az SD-DMA-nak és a C6-tal
-    // beszélő Wi-Fi / Bluetooth rétegnek kell. A flush CPU-val másol a képkockába, ehhez a PSRAM is gyors.
+    // The band buffers are in PSRAM: internal RAM (~175 KB at start-up) is needed for the task stacks, the SD DMA and the Wi-Fi /
+    // Bluetooth layer talking to the C6. The flush copies into the frame with the CPU, and PSRAM is fast enough for that.
     void* b1 = heap_caps_aligned_alloc(64, band, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     void* b2 = heap_caps_aligned_alloc(64, band, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 

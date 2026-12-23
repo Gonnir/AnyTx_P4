@@ -1,7 +1,7 @@
-# PlatformIO extra script – az LVGL ARM (NEON/Helium) assembly fájljait kihagyja a buildből:
-# a RISC-V / Xtensa assembler nem érti őket ("unknown opcode"), és a projekt nem használja őket.
-# A GFX Library-ből (csak az S3-as lap használja) egyedül a QSPI-busz kell: a többi busz-meghajtó az új
-# Arduino magon / IDF-en nem fordul le.
+# PlatformIO extra script – leaves the ARM (NEON/Helium) assembly files of LVGL out of the build:
+# the RISC-V / Xtensa assembler does not understand them ("unknown opcode"), and the project does not use them.
+# Of the GFX Library (used only by the S3 board) only the QSPI bus is needed: the other bus drivers do not
+# compile on the new Arduino core / IDF.
 import glob
 import os
 Import("env")

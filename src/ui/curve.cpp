@@ -11,10 +11,10 @@
 namespace ui {
 namespace {
 
-constexpr int PW = FORM_CURVE_W, PH = FORM_CURVE_H, M = 14;   // ujjal jól húzható grafikon; M: belső margó, hogy a végpontok is kiférjenek
-constexpr int CARD_W = PW + 24;                         // a grafikon kártyája; mellette szabad sáv a görgetéshez
-constexpr int IW = PW - 2 * M, IH = PH - 2 * M;            // a rajzterület mérete
-constexpr int NS = 61;                                     // a görbe rajza ennyi mintából (a sima görbe is)
+constexpr int PW = FORM_CURVE_W, PH = FORM_CURVE_H, M = 14;   // a graph that is easy to drag with a finger; M: inner margin so that the end points fit too
+constexpr int CARD_W = PW + 24;                         // the graph's card; a free strip next to it for scrolling
+constexpr int IW = PW - 2 * M, IH = PH - 2 * M;            // size of the drawing area
+constexpr int NS = 61;                                     // the curve is drawn from this many samples (the smooth curve too)
 
 struct Ctx {
     Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
@@ -33,7 +33,7 @@ inline int py(int v) { return M + ((100 - v) * IH + 100) / 200; }
 inline int clampv(int v) { return v < -100 ? -100 : (v > 100 ? 100 : v); }
 void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 const WireCurve& cur() { return c.m->curve[c.idx]; }
-int ptx(const WireCurve& w, int i) { return (int)(crv_pt_x(w, i) * 100 / CRV_RESX); }   // a pont x-e %-ban
+int ptx(const WireCurve& w, int i) { return (int)(crv_pt_x(w, i) * 100 / CRV_RESX); }   // x of the point in %
 
 lv_obj_t* dot(lv_obj_t* parent, int size) {
     lv_obj_t* o = make_plain(parent, 0, 0, size, size);
@@ -98,7 +98,7 @@ void layout() {
     char t[32]; snprintf(t, sizeof t, nm[0] ? "CV%d  %s" : "Curve CV%d", c.idx + 1, nm); set_title(c.title, t);
 }
 
-// A pontszám vagy a fajta változásakor: a régi görbe mintái az új pontokra (a forma megmarad), custom-nál egyenletes x
+// When the number of points or the kind changes: samples of the old curve at the new points (the shape is kept), evenly spaced x for custom
 WireCurve resample(const WireCurve& w, int points, int type) {
     WireCurve n = w; n.points = (uint8_t)points; n.type = (uint8_t)type;
     memset(n.y, 0, sizeof n.y); memset(n.x, 0, sizeof n.x);
@@ -111,13 +111,13 @@ WireCurve resample(const WireCurve& w, int points, int type) {
 }
 
 void set_y(int i, int v) { WireCurve w = cur(); if (w.y[i] == clampv(v)) return; w.y[i] = (int8_t)clampv(v); put(w); layout(); }
-void set_x(int i, int v) {                     // a belső pont x-e a szomszédai közé szorítva
+void set_x(int i, int v) {                     // the x of the inner point clamped between its neighbours
     WireCurve w = cur(); if (w.type != 1 || i <= 0 || i >= w.points - 1) return;
     int lo = ptx(w, i - 1) + 1, hi = ptx(w, i + 1) - 1; if (v < lo) v = lo; if (v > hi) v = hi;
     w.x[i - 1] = (int8_t)v; put(w); layout();
 }
 
-// Húzás: a legközelebbi pont kimenete a mozgás mértékével arányosan, relatívan változik
+// Dragging: the output of the nearest point changes relatively, in proportion to the movement
 void cb_drag(lv_event_t* e) {
     lv_event_code_t code = lv_event_get_code(e);
     lv_indev_t* in = lv_indev_active(); if (!in || c.idx < 0) return;
@@ -150,7 +150,7 @@ void cb_back(lv_event_t*) {
 
 void build_edit(lv_obj_t* parent) {
     c.edit = make_list(parent, HEAD_H, CONTENT_H - HEAD_H);
-    // Balra a grafikon (húzáskor a lap nem mozdul), jobbra üres sáv: ott ujjal görgethető a lap
+    // The graph on the left (the page does not move while dragging), an empty strip on the right: there the page can be scrolled with a finger
     lv_obj_t* wrap = make_plain(c.edit, 0, 0, SCR_W - 16, PH + SY(24)); lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
     c.card = make_card(wrap, 0, 0, CARD_W, PH + SY(24), SY(18));
     c.plot = make_plain(c.card, 12, SY(12), PW, PH); lv_obj_add_flag(c.plot, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
@@ -217,7 +217,7 @@ void build_edit(lv_obj_t* parent) {
 
 void curve_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, cb_back, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Curves", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));

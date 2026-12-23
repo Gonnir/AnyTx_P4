@@ -1,11 +1,11 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  A panel saját beállításai (PanelPrefs: fényerő, halványítás, téma, akku, menüeffekt) a webes szerkesztő
-//  mentéséhez / visszaállításához. A Wi-Fi-híd (net/tunnel_bridge.h) az "U"-val kezdődő sorokat nem továbbítja a
-//  motornak, hanem ide adja (a panel válaszol):
-//      UGET            u.bright=80 / u.dim=15,2 / u.theme=1 / u.bat=1,3500,3300,1000 / u.batsnd=low,crit / u.fx=0, majd OK
-//      USET k=v        egy érték; ERR, ha a kulcs vagy az érték hibás. A téma újraindítás után érvényes ("OK restart").
-//  Arduino-független, hoston tesztelt.
+//  The panel's own settings (PanelPrefs: brightness, dimming, theme, battery, menu effect) for the web editor's
+//  backup / restore. The Wi-Fi bridge (net/tunnel_bridge.h) does not forward lines starting with "U" to the
+//  engine but hands them over here (the panel answers):
+//      UGET            u.bright=80 / u.dim=15,2 / u.theme=1 / u.bat=1,3500,3300,1000 / u.batsnd=low,crit / u.fx=0, then OK
+//      USET k=v        one value; ERR if the key or the value is wrong. The theme takes effect after a restart ("OK restart").
+//  Arduino-independent, tested on the host.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,7 +27,7 @@ inline size_t put(char* out, size_t cap, size_t at, const char* fmt, long a = 0,
 }
 }
 
-// line: egy sor (a '\n' nélkül). out-ba írja a választ (sorvégekkel). Ha nem panel-parancs: handled = false.
+// line: one line (without the '\n'). Writes the answer into out (with line ends). If it is not a panel command: handled = false.
 inline PanelCmdResult panel_prefs_cmd(PanelPrefs& p, const char* line, char* out, size_t cap, size_t* out_len) {
     using namespace panel_cmd_detail;
     PanelCmdResult r; size_t n = 0; if (cap) out[0] = 0;

@@ -21,8 +21,8 @@ struct Ctx {
     lv_obj_t *inp = nullptr, *name = nullptr, *add = nullptr, *lineRow[EXPO_MAX] = {}, *lineHint[EXPO_MAX] = {};
     int lineIdx[EXPO_MAX] = {}, nLines = 0;
     lv_obj_t *edit = nullptr, *src = nullptr, *w = nullptr, *o = nullptr, *cv = nullptr, *sw = nullptr, *swInv = nullptr, *trim = nullptr, *state = nullptr;
-    int sel = -1;          // a bemenet (1. szint)
-    int line = -1;         // a sor tömbindexe (2. szint)
+    int sel = -1;          // the input (level 1)
+    int line = -1;         // array index of the line (level 2)
     bool open = false; uint32_t sig = 0;
 } c;
 void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
@@ -69,7 +69,7 @@ void back_click(lv_event_t*) {
     inputs_close(); if (c.onBack) c.onBack();
 }
 
-// Sorrendcsere a bemenet szomszédos sorával
+// Swapping with the neighbouring line of the input
 void move_line(int dir) {
     int k = c.line, j = k + dir;
     while (j >= 0 && j < EXPO_MAX && !(c.m->expo[j].src_type != LSO_NONE && c.m->expo[j].chn == c.sel)) j += dir;
@@ -174,25 +174,25 @@ int expo_count(const Model& m, int in) { int k = 0; for (const auto& e : m.expo)
 int expo_insert(Model& m, LinkClient& link, int in, const WireExpo& e) {
     int last = -1;
     for (int k = 0; k < EXPO_MAX; k++) if (m.expo[k].src_type != LSO_NONE && m.expo[k].chn == in) last = k;
-    if (last < 0) {                                 // az első sora: az első szabad helyre (a többi sor sorrendje mindegy)
+    if (last < 0) {                                 // its first line: to the first free place (the order of the other lines does not matter)
         for (int k = 0; k < EXPO_MAX; k++) if (m.expo[k].src_type == LSO_NONE) { link.setExpo((uint8_t)k, e); return k; }
         return -1;
     }
     int p = last + 1, j = -1;
     for (int k = p; k < EXPO_MAX; k++) if (m.expo[k].src_type == LSO_NONE) { j = k; break; }
-    if (j >= 0) {                                    // a p..j-1 sorok eggyel lejjebb, a p-re az új
+    if (j >= 0) {                                    // lines p..j-1 one down, the new one to p
         for (int k = j; k > p; k--) link.setExpo((uint8_t)k, m.expo[k - 1]);
         link.setExpo((uint8_t)p, e); return p;
     }
     for (int k = p - 1; k >= 0; k--) if (m.expo[k].src_type == LSO_NONE) { j = k; break; }
     if (j < 0) return -1;
-    for (int k = j; k < p - 1; k++) link.setExpo((uint8_t)k, m.expo[k + 1]);   // j+1..p-1 eggyel feljebb
+    for (int k = j; k < p - 1; k++) link.setExpo((uint8_t)k, m.expo[k + 1]);   // j+1..p-1 one up
     link.setExpo((uint8_t)(p - 1), e); return p - 1;
 }
 
 void inputs_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Inputs", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));

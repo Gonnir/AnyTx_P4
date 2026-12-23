@@ -84,13 +84,13 @@ struct LiveParam {
     uint8_t   cmd_status = 0;   // COMMAND only: 0 ready,1 start,2 progress,3 confirmed,4 cancelled
 };
 
-// Az RC-keretek ütemének mérése egy időablakban (naplóhoz, README): a kerettáv µs-ban, és hány saját keret jött vissza
-// hibátlanul a vezetékről (egyvezetékes / egylábas bekötésnél van visszhang).
+// Measuring the interval of the RC frames in a time window (for the log, README): frame gap in µs, and how many of our own frames came
+// back from the wire without errors (there is an echo with single-wire / one-pin wiring).
 struct CrsfTiming { uint32_t frames = 0, gap_sum = 0, gap_min = 0xFFFFFFFF, gap_max = 0, echo_ok = 0, sent = 0; };
 
 class CRSFEngine {
 public:
-    CrsfTiming takeTiming() { CrsfTiming t = _tim; _tim = CrsfTiming{}; return t; }   // csak a motor taszkjából
+    CrsfTiming takeTiming() { CrsfTiming t = _tim; _tim = CrsfTiming{}; return t; }   // only from the engine's task
     uint32_t   rcIntervalUs() const { return _rc_interval_us; }
     // single_pin: transmit and receive on PIN_CRSF_TX alone, leaving PIN_CRSF_RX free.
     // On the ESP32 the GPIO matrix routes the UART's RX input from the TX pad.
@@ -172,7 +172,7 @@ public:
     bool        deviceFound() const { return _device_found; }
     const char* deviceName()  const { return _device_name;  }
     LinkStats   linkStats()   const { return _link;         }
-    // Telemetria (a vevő / FC CRSF-szenzorai): a pillanatkép, a csoportok frissességével és a link-statisztikával.
+    // Telemetry (the CRSF sensors of the receiver / FC): the snapshot, with the freshness of the groups and the link statistics.
     WireTelem   telemetry(uint32_t now) const;
 
     // Raw receive counters. Bytes arriving with no good frames means something
@@ -251,8 +251,8 @@ private:
     static const uint32_t QUIET_MS = 15;
     char      _device_name[24] = {};
     LinkStats _link;
-    WireTelem _tm = {};                       // a legutóbb kapott szenzorértékek
-    uint32_t  _tm_ms[8] = {};                 // csoportonként (TG_* bitsorrend) mikor jött utoljára
+    WireTelem _tm = {};                       // the most recently received sensor values
+    uint32_t  _tm_ms[8] = {};                 // when each group (TG_* bit order) last arrived
     void      tmSeen(uint8_t g) { for (uint8_t i = 0; i < 8; i++) if (g & (1u << i)) _tm_ms[i] = millis(); _tm.seen |= g; }
 
     uint8_t  _rx_buf[64] = {};

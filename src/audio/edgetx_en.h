@@ -1,6 +1,6 @@
 #pragma once
-// GENERÁLT FÁJL - tools/gen_edgetx_sounds.py (forrás: tools/edgetx-en-US.csv, EdgeTX 2.12 hangcsomag)
-// Az SD-kártyán: /SOUNDS/en/SYSTEM/... és /SOUNDS/en/... (pontosan a hangcsomag zip-jének szerkezete).
+// GENERATED FILE - tools/gen_edgetx_sounds.py (source: tools/edgetx-en-US.csv, EdgeTX 2.12 sound pack)
+// On the SD card: /SOUNDS/en/SYSTEM/... and /SOUNDS/en/... (exactly the structure of the sound pack's zip).
 #include <stdint.h>
 
 struct EtxSound { uint16_t id; const char* file; const char* text; const char* ctx; };

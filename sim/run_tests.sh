@@ -1,10 +1,10 @@
 #!/bin/bash
-# Hoston futó tesztek, párhuzamosan: egységtesztek (ASan + UBSan) és a teljes rendszer-szimuláció (valódi motor +
-# valódi UI) lapprofilonként, mindhárom témával.
-#   sim/run_tests.sh [all|unit|sim] [p4 s3 ...]      (alap: all, mindkét profil)
-# Kell hozzá: g++ (Windowson llvm-mingw), make, python3 + numpy + Pillow, és az LVGL 9.2.2 forrása (LVGL=..., vagy
-# PlatformIO build után a .pio/libdeps alatt). A webes tesztek: node test/web/*.js.
-# Az eredmények: sim/run/<teszt>.log és sim/run/<profil>_t<téma>/{log.txt,shots/}.  Kilépési kód: 0 = minden zöld.
+# Tests running on the host, in parallel: unit tests (ASan + UBSan) and the full system simulation (real engine +
+# real UI) per board profile, with all three themes.
+#   sim/run_tests.sh [all|unit|sim] [p4 s3 ...]      (default: all, both profiles)
+# Needs: g++ (llvm-mingw on Windows), make, python3 + numpy + Pillow, and the LVGL 9.2.2 source (LVGL=..., or
+# under .pio/libdeps after a PlatformIO build). Web tests: node test/web/*.js.
+# Results: sim/run/<test>.log and sim/run/<profile>_t<theme>/{log.txt,shots/}.  Exit code: 0 = all green.
 cd "$(dirname "$0")/.." || exit 2
 what=${1:-all}; shift 2>/dev/null
 profiles=${*:-p4 s3}
@@ -22,7 +22,7 @@ unit() {
     echo "BUILD FAIL $n"; grep -m3 error "$log"; echo "$n" >> "$fails"; return; fi
   local a=(); [ "$n" = test_telem ] && a=(--web "$root/web/AnyTxCompanion.html")
   (cd "$run" && timeout 120 "./$n.exe" "${a[@]}") > "$log" 2>&1; local r=$?
-  # az UBSan alapból csak jelez: a "runtime error" sor is hiba
+  # UBSan only reports by default: a "runtime error" line is a failure too
   if [ $r -ne 0 ] || grep -q 'runtime error' "$log"; then echo "FAIL $n (exit $r)"; grep -m5 -E 'FAIL|ERROR|runtime error' "$log"; echo "$n" >> "$fails"
   else echo "ok   $n: $(tail -1 "$log")"; fi
 }
@@ -36,7 +36,7 @@ sim_theme() {
 
 if [ "$what" != sim ]; then
   for t in test/*_test.cpp shared/test_*.cpp sim/test_*.cpp; do
-    [ "$t" = sim/test_mp3.cpp ] && continue            # ffmpeg kell hozzá: sim/run_test_mp3.sh
+    [ "$t" = sim/test_mp3.cpp ] && continue            # needs ffmpeg: sim/run_test_mp3.sh
     slot; unit "$t" &
   done; wait
 fi

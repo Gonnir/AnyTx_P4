@@ -52,7 +52,7 @@ void back_click(lv_event_t*) { diag_close(); if (c.onBack) c.onBack(); }
 void setv(Kv& k, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 void setv(Kv& k, const char* fmt, ...) { char b[64]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); set_text_if_changed(k.val, b); }
 
-// az eredeti diagnosztikai létra: hol akad el a vezérlő
+// the original diagnostic ladder: where the controller gets stuck
 const char* usb_verdict(const WireDiag& d, uint32_t* color) {
     *color = WARN;
     if (d.mounts == 0)                       return "USB host not running - no device has enumerated";
@@ -65,7 +65,7 @@ const char* usb_verdict(const WireDiag& d, uint32_t* color) {
 
 void diag_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Input info", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
@@ -73,7 +73,7 @@ void diag_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) 
         lv_obj_t* b = pill_button(c.page, TAB_NAMES[i], 62, 0, SY(34)); lv_obj_set_pos(b, 270 + (i % 4) * 0 + 0, 0);
         c.tabBtn[i] = b;
     }
-    // a fülek a cím mellett: 4 × 48 px
+    // the tabs next to the title: 4 × 48 px
     for (int i = 0; i < TB_N; i++) { lv_obj_set_size(c.tabBtn[i], 48, SY(34)); lv_obj_set_pos(c.tabBtn[i], 270 + i * 52, SY(8)); lv_obj_add_event_cb(c.tabBtn[i], tab_click, LV_EVENT_CLICKED, (void*)(intptr_t)i); }
     for (int i = 0; i < TB_N; i++) { c.body[i] = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.body[i], false); }
 
@@ -90,7 +90,7 @@ void diag_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) 
     c.hex2 = make_label(rc, "", F24, ACC); lv_obj_set_pos(c.hex2, 16, SY(72));
     c.rawInfo = make_label(c.body[TB_RAW], "Decode an unknown controller by hand: move one control at a time and watch which byte changes.", F12, MUTED);
     lv_label_set_long_mode(c.rawInfo, LV_LABEL_LONG_WRAP); lv_obj_set_width(c.rawInfo, 450);
-    // Axes + gombok
+    // Axes + buttons
     for (int i = 0; i < LINK_MAX_AXES; i++) {
         lv_obj_t* r = make_card(c.body[TB_AXES], 0, 0, 464, SY(36), SY(12)); c.axRow[i] = r;
         char t[8]; snprintf(t, sizeof t, "A%d", i + 1); lv_obj_t* l = make_label(r, t, F14, MUTED); lv_obj_align(l, LV_ALIGN_LEFT_MID, 14, 0);

@@ -1,11 +1,11 @@
 #pragma once
-// A katalógus felépítése az EdgeTX hangcsomagból (a lap SD-kártyáján /SOUNDS/<nyelv>/SYSTEM és
-// /SOUNDS/<nyelv>). Hordozható: a fájllistákat a hívó adja (ESP: readdir, host: a teszt), így a
-// hozzárendelés a gépen ellenőrizhető a valódi csomag fájlneveivel.
+// Building the catalogue from the EdgeTX sound pack (/SOUNDS/<language>/SYSTEM and
+// /SOUNDS/<language> on the board's SD card). Portable: the caller supplies the file lists (ESP: readdir, host: the test), so the
+// assignment can be checked on a PC with the file names of the real pack.
 //
-//   - a csomag minden ismert fájlja a beépített táblázat szerinti sávszámot kapja (edgetx_en.h);
-//   - a nyelvi mappában lévő saját .wav/.mp3 fájlok (amelyek nincsenek a csomagban) 2000..2999
-//     közötti, a fájlnévből számolt, újraindítás után is ugyanolyan számot kapnak.
+//   - every known file of the pack gets its track number from the built-in table (edgetx_en.h);
+//   - own .wav/.mp3 files in the language folder (that are not in the pack) get a number between 2000 and 2999
+//     computed from the file name, which stays the same after a restart.
 #include "sound_index.h"
 #include "edgetx_en.h"
 #include <stdlib.h>
@@ -23,8 +23,8 @@ inline uint32_t fnv(const char* s) {
     return h;
 }
 
-// sys: a SYSTEM mappa fájljai, root: a nyelvi mappa fájljai (csak nevek, útvonal nélkül)
-// Visszaadja: hány csomag-fájlt talált.
+// sys: files of the SYSTEM folder, root: files of the language folder (names only, without a path)
+// Returns how many files of the pack it found.
 inline int buildEdgeTx(SoundIndex& idx, const char* const* sys, int nsys, const char* const* root, int nroot) {
     idx.clear(); idx.edgetx = true;
     int found = 0;
@@ -34,7 +34,7 @@ inline int buildEdgeTx(SoundIndex& idx, const char* const* sys, int nsys, const 
         const char* base = inSys ? e.file + 7 : e.file;
         if (inSys ? listed(base, sys, nsys) : listed(base, root, nroot)) { if (idx.addEntry(e.id, e.file, e.text)) found++; }
     }
-    // saját fájlok: névsorban, hogy ütközéskor is mindig ugyanaz kapja ugyanazt a számot
+    // own files: in name order, so that on a collision the same one always gets the same number
     const char* own[SoundIndex::MAX]; int no = 0;
     for (int i = 0; i < nroot && no < SoundIndex::MAX; i++) {
         if (!SoundIndex::supported(root[i]) || strlen(root[i]) >= SoundIndex::NAME) continue;

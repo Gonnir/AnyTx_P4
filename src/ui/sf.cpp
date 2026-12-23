@@ -18,27 +18,27 @@ static int src_idx(uint8_t t) { return t == SRC_CHANNEL ? 1 : (t == SRC_VIRT ? 2
 static const char* const BTN_OPTS[]  = { "Pressed / on", "Released / off" };
 static const char* const LVL_OPTS[]  = { "Above level", "Below level" };
 static const char* const FUNC_OPTS[] = { "Override CH", "Adjust GV", "Play sound", "Say value", "Set timer", "Run timer", "Start timer", "Stop timer", "Reset timer", "Volume" };
-// a lista sorrendje (az eredeti SF_PICK_ORDER); a mentett SFType-számozás nem rendezhető át
+// order of the list (the original SF_PICK_ORDER); the saved SFType numbering cannot be reordered
 static const uint8_t FUNC_PICK[] = { SF_OVERRIDE, SF_ADJUST_GV, SF_PLAY_SOUND, SF_SAY_VALUE, SF_TIMER_SET, SF_TIMER_RUN, SF_TIMER_START, SF_TIMER_STOP, SF_TIMER_RESET, SF_VOLUME };
 static const int NFUNC = 10;
-// Say value: a számszerű telemetria-szenzorok
+// Say value: the numeric telemetry sensors
 static uint8_t g_saySens[TS_COUNT]; static const char* g_sayOpts[TS_COUNT]; static int g_sayN = 0;
 static int say_pos(uint8_t s) { for (int i = 0; i < g_sayN; i++) if (g_saySens[i] == s) return i; return 0; }
-// Adjust GV (EdgeTX): melyik GV, hogyan (érték / forrás / léptetés)
+// Adjust GV (EdgeTX): which GV, how (value / source / step)
 static const char* const GV_OPTS[GVAR_MAX] = { "GV1", "GV2", "GV3", "GV4", "GV5", "GV6", "GV7", "GV8", "GV9" };
 static const char* const GVM_OPTS[3] = { "Set to a value", "Take a source's value", "Step on each trigger" };
 
 static int pick_index(uint8_t type) { for (int i = 0; i < NFUNC; i++) if (FUNC_PICK[i] == type) return i; return 0; }
-static bool fires_above(const WireSF& f) { return f.trig_rising == (f.fire_active != 0); }       // aktív = az "above" oldalon, ha rising
+static bool fires_above(const WireSF& f) { return f.trig_rising == (f.fire_active != 0); }       // active = on the "above" side if rising
 static int  axis_pct(int raw) { return (raw * 100 + (raw >= 0 ? 16383 : -16383)) / 32767; }
 
 namespace {
 struct Ctx {
     Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
     lv_obj_t *page = nullptr, *back = nullptr, *title = nullptr, *count = nullptr;
-    // lista
+    // list
     lv_obj_t *list = nullptr, *row[LINK_MAX_SF] = {}, *rowT[LINK_MAX_SF] = {}, *rowH[LINK_MAX_SF] = {}, *addCard = nullptr, *addBtn = nullptr, *emptyCard = nullptr;
-    // szerkesztő
+    // editor
     lv_obj_t *edit = nullptr, *eList = nullptr;
     lv_obj_t *srcCard, *virtCard, *pinCard, *trigCard, *chCard, *fbCard, *flCard, *lvlCard, *fnCard, *ovChCard, *ovPctCard, *sndCard, *tiCard, *tmCard, *tsCard, *vminCard, *vmaxCard, *delCard;
     lv_obj_t *src, *virtF, *pinF, *trigHint, *learnBtn, *clrBtn, *chF, *fb, *fl, *lvl, *fn, *ovCh, *ovPct, *snd, *ti, *tmin, *tsec, *vmin, *vmax, *delBtn;
@@ -63,7 +63,7 @@ void learned(bool ok, const TeachResult& r, void*) {
     if (!ok || !c.open) return;
     mutate([&](WireSF& f) {
         f.trig_type = r.type; f.trig_index = r.index; f.fire_active = 1;
-        if (r.type == SRC_AXIS) {                                 // az eredeti szabálya: a kitérés irányába, a végponttól 4000 egységre
+        if (r.type == SRC_AXIS) {                                 // the original's rule: in the direction of the deflection, 4000 units from the end point
             if (r.seen_max > -(int32_t)r.seen_min) { f.trig_rising = 1; int t = r.seen_max - 4000; f.trig_threshold = (int16_t)(t < -32000 ? -32000 : (t > 32000 ? 32000 : t)); }
             else                                   { f.trig_rising = 0; int t = r.seen_min + 4000; f.trig_threshold = (int16_t)(t < -32000 ? -32000 : (t > 32000 ? 32000 : t)); }
         }
@@ -83,7 +83,7 @@ void cb_fn(int i, void*) {
         f.type = FUNC_PICK[i];
         if (f.type == SF_SAY_VALUE) { if (f.override_ch == TS_NONE || f.override_ch >= TS_COUNT || !TELEM_SENSORS[f.override_ch].numeric) f.override_ch = TS_VOLT; f.timer_set_s = 0; }
         else if (f.type == SF_ADJUST_GV) { if (f.override_ch >= GVAR_MAX) f.override_ch = 0; f.timer_idx = 0; f.sound_track = 0; f.vol_min = LSO_AXIS; f.vol_max = 0; }
-        else if (f.override_ch >= LINK_NUM_CHANNELS) f.override_ch = 0;             // a szenzor csak a Say value-nál
+        else if (f.override_ch >= LINK_NUM_CHANNELS) f.override_ch = 0;             // the sensor only for Say value
         if (f.type == SF_TIMER_SET && f.timer_set_s == 0) f.timer_set_s = 330;
     });
 }
@@ -170,13 +170,13 @@ const char* sf_function_text(const WireSF& f, char* b, size_t n) {
 
 void sf_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Special functions", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
     c.count = make_label(c.page, "", F14, MUTED); lv_obj_set_width(c.count, 80); lv_obj_set_style_text_align(c.count, LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(c.count, 384, SY(16));
 
-    // ── lista ──
+    // ── list ──
     c.list = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     c.emptyCard = make_card(c.list, 0, 0, 464, SY(64), SY(16));
     { lv_obj_t* l = make_label(c.emptyCard, "No functions yet. Tap \"Add function\" to create one.", F14, MUTED); lv_obj_center(l); }
@@ -191,7 +191,7 @@ void sf_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.addBtn = pill_button(c.addCard, LV_SYMBOL_PLUS "  Add function", 220, ACC, SY(44)); lv_obj_center(c.addBtn);
     lv_obj_add_event_cb(c.addBtn, add_click, LV_EVENT_CLICKED, nullptr);
 
-    // ── szerkesztő ──
+    // ── editor ──
     c.edit = make_plain(c.page, 0, HEAD_H, SCR_W, CONTENT_H - HEAD_H); lv_obj_add_flag(c.edit, LV_OBJ_FLAG_HIDDEN);
     c.eList = make_list(c.edit, 0, CONTENT_H - HEAD_H);
     static const NumSpec sCh   = { 1, 16, 1, 0, "", "Trigger channel" };
@@ -279,7 +279,7 @@ void sf_refresh() {
     bool isLs = f.trig_type == SRC_LOGIC;
     bool isCh = f.trig_type == SRC_CHANNEL, isPin = f.trig_type == SRC_PBTN || isLs, isVirt = f.trig_type == SRC_VIRT || isPin, isBtn = f.trig_type == SRC_BUTTON || isVirt, isAx = f.trig_type == SRC_AXIS, vol = f.type == SF_VOLUME;
     uint32_t sig = (f.type) | (f.trig_type << 8) | (isCh << 12) | ((uint32_t)(f.type == SF_ADJUST_GV ? f.timer_idx + 1 : 0) << 16);
-    if (sig != c.sig) {                                                  // a láthatóság csak szerkezet-változáskor számolódik újra
+    if (sig != c.sig) {                                                  // visibility is recomputed only on a change of structure
         c.sig = sig;
         vis(c.trigCard, (!isCh && !isVirt) || (vol && isVirt)); vis(c.chCard, isCh); vis(c.virtCard, isVirt && !isPin); vis(c.pinCard, isPin && !isLs); vis(c.lsCard, isLs);
         vis(c.fbCard, isBtn && !vol); vis(c.flCard, (isAx || isCh) && !vol); vis(c.lvlCard, (isAx || isCh) && !vol);

@@ -138,7 +138,7 @@ void CRSFEngine::sendFrame(uint8_t dest, uint8_t type,
 
     uint16_t to_drop = (uint16_t)len + 4;      // what we just put on the wire
     uint32_t t0      = micros();
-    uint32_t last    = t0;                     // külön RX-vezetéknél nincs visszhang: 200 µs csend után nem várunk tovább
+    uint32_t last    = t0;                     // with a separate RX wire there is no echo: we do not wait longer after 200 µs of silence
     bool     same    = true;
     while (to_drop && (micros() - t0) < 600 && (micros() - last) < 200) {
         if (_rx && _rx->available()) { last = micros(); if ((uint8_t)_rx->read() != f[len + 4 - to_drop]) same = false; to_drop--; }
@@ -528,8 +528,8 @@ void CRSFEngine::parseFrame(const uint8_t* f, uint8_t total) {
                 tmSeen(TG_LINK);
             }
             break;
-        // ── telemetria-szenzorok (big-endian, a CRSF-specifikáció szerint) ──
-        case 0x02:                                     // GPS: lat, lon (1e-7°), sebesség (0,1 km/h), irány (0,01°), magasság (m + 1000), műholdak
+        // ── telemetry sensors (big-endian, according to the CRSF specification) ──
+        case 0x02:                                     // GPS: lat, lon (1e-7°), speed (0.1 km/h), heading (0.01°), altitude (m + 1000), satellites
             if (pl_len >= 15) {
                 _tm.lat = (int32_t)be32(pl); _tm.lon = (int32_t)be32(pl + 4);
                 _tm.gspd_dkmh = be16(pl + 8); _tm.hdg_cdeg = be16(pl + 10);
@@ -537,17 +537,17 @@ void CRSFEngine::parseFrame(const uint8_t* f, uint8_t total) {
                 tmSeen(TG_GPS);
             }
             break;
-        case 0x07:                                     // vario: emelkedés, cm/s
+        case 0x07:                                     // vario: climb rate, cm/s
             if (pl_len >= 2) { _tm.vspd_cms = (int16_t)be16(pl); tmSeen(TG_VARIO); }
             break;
-        case 0x08:                                     // akku: feszültség (0,1 V), áram (0,1 A), fogyasztás (24 bit, mAh), %
+        case 0x08:                                     // battery: voltage (0.1 V), current (0.1 A), consumption (24 bit, mAh), %
             if (pl_len >= 8) {
                 _tm.volt_dv = be16(pl); _tm.curr_da = be16(pl + 2);
                 _tm.used_mah = ((uint32_t)pl[4] << 16) | ((uint32_t)pl[5] << 8) | pl[6]; _tm.bat_pct = pl[7];
                 tmSeen(TG_BAT);
             }
             break;
-        case 0x09:                                     // baro-magasság: ha a felső bit 0: dm + 10000, ha 1: m; utána (ha van) int16 cm/s
+        case 0x09:                                     // baro altitude: if the top bit is 0: dm + 10000, if 1: m; followed (if present) by int16 cm/s
             if (pl_len >= 2) {
                 uint16_t a = be16(pl);
                 _tm.balt_dm = (a & 0x8000) ? (int32_t)(a & 0x7FFF) * 10 : (int32_t)a - 10000;
@@ -555,17 +555,17 @@ void CRSFEngine::parseFrame(const uint8_t* f, uint8_t total) {
                 tmSeen(pl_len >= 4 ? (uint8_t)(TG_BARO | TG_VARIO) : (uint8_t)TG_BARO);
             }
             break;
-        case 0x0A:                                     // légsebesség, 0,1 km/h
+        case 0x0A:                                     // airspeed, 0.1 km/h
             if (pl_len >= 2) { _tm.aspd_dkmh = be16(pl); tmSeen(TG_AIR); }
             break;
-        case 0x1E:                                     // helyzet: pitch, roll, yaw (rad * 10000) -> tized fok
+        case 0x1E:                                     // attitude: pitch, roll, yaw (rad * 10000) -> tenths of a degree
             if (pl_len >= 6) {
-                auto dd = [](int16_t r) { int32_t x = (int32_t)r * 1800L; return (int16_t)((x + (x >= 0 ? 15708L : -15708L)) / 31416L); };   // kerekítve
+                auto dd = [](int16_t r) { int32_t x = (int32_t)r * 1800L; return (int16_t)((x + (x >= 0 ? 15708L : -15708L)) / 31416L); };   // rounded
                 _tm.pitch_dd = dd((int16_t)be16(pl)); _tm.roll_dd = dd((int16_t)be16(pl + 2)); _tm.yaw_dd = dd((int16_t)be16(pl + 4));
                 tmSeen(TG_ATT);
             }
             break;
-        case 0x21:                                     // FC-mód: nullával lezárt szöveg
+        case 0x21:                                     // FC mode: zero-terminated text
             if (pl_len >= 1) {
                 uint8_t k = 0; while (k < pl_len && k < sizeof(_tm.fmode) - 1 && pl[k]) { _tm.fmode[k] = (char)pl[k]; k++; }
                 _tm.fmode[k] = 0; tmSeen(TG_FMODE);
@@ -680,13 +680,13 @@ void CRSFEngine::update() {
     bool quiet = (int32_t)(_quiet_until - now) > 0;
     if (quiet || !_rc_enabled) _rc_us = 0;
 
-    // Az ütem µs-ban, rögzített rácson: a késve küldött keret nem tolja el a következőket. Egy ütemnél nagyobb lemaradás
-    // (szünet, mentés) után új rács indul, nem pótol.
+    // The interval is in µs, on a fixed grid: a frame sent late does not shift the following ones. After a lag longer than one interval
+    // (pause, saving) a new grid starts, there is no catching up.
     const uint32_t due_us = micros();
     if (!quiet && _rc_enabled && (int32_t)(due_us - _rc_next) >= 0) {
         _rc_next += _rc_interval_us;
         if ((int32_t)(due_us - _rc_next) >= 0 || (int32_t)(_rc_next - due_us) > (int32_t)_rc_interval_us) _rc_next = due_us + _rc_interval_us;
-        // a szünet (kérdés-válasz) utáni táv nem az ütem szórása: azt nem mérjük
+        // the gap after a pause (question-answer) is not jitter of the interval: it is not measured
         const uint32_t us = due_us;
         if (_rc_us) { uint32_t g = us - _rc_us; _tim.frames++; _tim.gap_sum += g; if (g < _tim.gap_min) _tim.gap_min = g; if (g > _tim.gap_max) _tim.gap_max = g; }
         _rc_us = us | 1;

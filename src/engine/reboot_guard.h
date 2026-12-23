@@ -3,15 +3,15 @@
 #include "hal.h"
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Újraindítás és safe mode
+//  Restart and safe mode
 //
-//  Az RP2040-en a watchdog scratch regiszterei, itt három RTC_NOINIT szó (hal_noinit_words()) őrzi az
-//  állapotot: túléli a szoftveres, a watchdog- és a pánik-újraindítást, a tápelvételt nem.
-//    w[0] = SAFE_MAGIC   -> a következő indítás USB host nélkül megy (egyszeri kérés, a kezelőfelületről)
-//    w[1] = CRASH_TAG | n -> egymás utáni, NEM szándékos újraindítások (watchdog, pánik) száma
-//    w[2] = INTENT_MAGIC -> a mostani újraindítás szándékos volt (nem számít összeomlásnak)
-//  Három egymás utáni összeomlás után a rendszer magától safe mode-ban indul, így egy USB-eszköz, ami
-//  újraindítási hurkot okoz, nem zárja ki a javítást. A számláló 10 s stabil futás után törlődik.
+//  On the RP2040 the watchdog's scratch registers, here three RTC_NOINIT words (hal_noinit_words()) keep the
+//  state: it survives a software, watchdog and panic restart, but not a power cut.
+//    w[0] = SAFE_MAGIC   -> the next start is without the USB host (one-time request, from the user interface)
+//    w[1] = CRASH_TAG | n -> number of consecutive restarts that were NOT deliberate (watchdog, panic)
+//    w[2] = INTENT_MAGIC -> this restart was deliberate (does not count as a crash)
+//  After three consecutive crashes the system starts in safe mode by itself, so a USB device that causes
+//  a restart loop does not lock out the repair. The counter is cleared after 10 s of stable running.
 // ═══════════════════════════════════════════════════════════════════════════════
 #define ANYTX_SAFE_MAGIC    0x5AFE0001u
 #define ANYTX_INTENT_MAGIC  0x1E7E0001u
@@ -27,7 +27,7 @@ inline void anytxRebootSafe() {
     anytxRebootDeliberate();
 }
 
-// Indításkor egyszer hívandó. Visszaadja, hogy ebben a munkamenetben safe mode legyen-e.
+// To be called once at start-up. Returns whether this session should be in safe mode.
 inline bool anytxBootSafeDecision(uint8_t* crashes_out = nullptr) {
     uint32_t* w = hal_noinit_words();
     bool crashed  = hal_boot_info().crashed;
@@ -48,5 +48,5 @@ inline bool anytxBootSafeDecision(uint8_t* crashes_out = nullptr) {
     return safe;
 }
 
-// 10 s stabil futás után: a számláló nullázódik.
+// After 10 s of stable running: the counter is cleared.
 inline void anytxBootStable() { hal_noinit_words()[1] = ANYTX_CRASH_TAG; }

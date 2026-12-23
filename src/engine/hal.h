@@ -1,34 +1,34 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  AnyTx motor – hardver-absztrakció
+//  AnyTx engine – hardware abstraction
 //
-//  Az RP2040-es változatban a motor közvetlenül a pico-SDK-t hívta (gpio_set_inover, SerialPIO,
-//  watchdog_hw, add_alarm_in_us ...). Az ESP32-P4-es portban ezek mögé egy vékony réteg került:
-//    - hal_esp32.cpp     a valódi megvalósítás (ESP-IDF UART, gptimer, task watchdog, RTC-memória)
-//    - sim/engine_hal_sim.cpp  hoston futó megvalósítás a szimulátorhoz és a tesztekhez
-//  A motor logikája (keverő, CRSF, Engine, LinkServer, Companion) mindkettővel ugyanaz a kód.
+//  In the RP2040 version the engine called the pico-SDK directly (gpio_set_inover, SerialPIO,
+//  watchdog_hw, add_alarm_in_us ...). In the ESP32-P4 port these went behind a thin layer:
+//    - hal_esp32.cpp     the real implementation (ESP-IDF UART, gptimer, task watchdog, RTC memory)
+//    - sim/engine_hal_sim.cpp  host implementation for the simulator and the tests
+//  The logic of the engine (mixer, CRSF, Engine, LinkServer, Companion) is the same code with both.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <stdint.h>
 #include <stddef.h>
 #include "config.h"          // JoyReport
 
-// ── CRSF vonal az ELRS modul felé ───────────────────────────────────────────────
-// Félduplex (egy vezetékes JR modul) esetén a TX lábat csak adás idejére hajtjuk, utána nagyimpedanciás
-// bemenet lesz gyenge felhúzással/lehúzással (a nyugalmi szint a polaritástól függ).
+// ── CRSF line towards the ELRS module ───────────────────────────────────────────────
+// In half duplex (single-wire JR module) the TX pin is driven only while transmitting, then it becomes a high-impedance
+// input with a weak pull-up/pull-down (the idle level depends on the polarity).
 struct CrsfPort {
     virtual ~CrsfPort() {}
-    // single_pin: adás és vétel ugyanazon a lábon (PIN_CRSF_TX), a PIN_CRSF_RX nincs használva.
+    // single_pin: transmission and reception on the same pin (PIN_CRSF_TX), PIN_CRSF_RX is not used.
     virtual void   begin(uint32_t baud, bool single_pin) = 0;
     virtual void   setInvert(bool tx_invert, bool rx_invert) = 0;
-    virtual void   driveTx(bool drive, bool idle_low) = 0;   // drive=false: elengedi a vonalat (idle_low: lehúzás)
+    virtual void   driveTx(bool drive, bool idle_low) = 0;   // drive=false: releases the line (idle_low: pull-down)
     virtual size_t write(const uint8_t* d, size_t n) = 0;
-    virtual void   flush() = 0;                               // megvárja, amíg az utolsó bit is kiment
+    virtual void   flush() = 0;                               // waits until the last bit has gone out too
     virtual int    available() = 0;
-    virtual int    read() = 0;                                // -1, ha nincs bájt
+    virtual int    read() = 0;                                // -1 if there is no byte
 };
 
-// ── Kiegészítő soros bemenet (SBUS / CRSF aux / második RP2040 pot-gomb csomagja) ──
-enum class AuxFormat : uint8_t { NONE = 0, SBUS_8E2_INV, UART_8N1, IOX_8N1 };   // IOX_8N1: az RP2040 I/O-bővítő (a lapon külön lába lehet: PIN_IOX_RX)
+// ── Auxiliary serial input (SBUS / CRSF aux / the pot-button packet of a second RP2040) ──
+enum class AuxFormat : uint8_t { NONE = 0, SBUS_8E2_INV, UART_8N1, IOX_8N1 };   // IOX_8N1: the RP2040 I/O expander (it may have its own pin on the board: PIN_IOX_RX)
 struct AuxPort {
     virtual ~AuxPort() {}
     virtual void begin(uint32_t baud, AuxFormat fmt) = 0;
@@ -39,68 +39,68 @@ struct AuxPort {
 
 CrsfPort& hal_crsf_port();
 AuxPort&  hal_aux_port();
-AuxPort&  hal_iox_port();      // az RP2040 I/O-bővítő bemenete; ha ugyanaz, mint az AUX, a kettő kizárja egymást
+AuxPort&  hal_iox_port();      // the input of the RP2040 I/O expander; if it is the same as AUX, the two exclude each other
 
 // ── PPM ──────────────────────────────────────────────────────────────────────────
-// Mindkét irányt hardver időzíti: szoftveres (megszakításból mért / kapcsolt) éleknél a többi feladat +-40 µs-ot, azaz +-8 %-ot
-// ugráltatott a csatornákon.
-// Bemenet: minden felfutó élnél az előző óta eltelt idővel (µs) hívja az edge()-et, megszakításból.
+// Both directions are timed by hardware: with edges in software (measured / switched from an interrupt) the other tasks made the channels
+// jump by +-40 µs, that is +-8 %.
+// Input: on every rising edge calls edge() with the time since the previous one (µs), from an interrupt.
 void hal_ppm_in_begin(int pin, void (*edge)(uint32_t dt_us));
-// Kimenet: a frame() egy keretet ad: felváltva aktív / nyugalmi szakaszok hossza µs-ban (páros számú, az utolsó a szinkronszünet);
-// 0 = most csend legyen. Keretenként hívódik, a motorétól különböző taszkból.
+// Output: frame() gives one frame: lengths of alternating active / idle sections in µs (an even number, the last is the sync gap);
+// 0 = be silent now. Called once per frame, from a task different from the engine's.
 static const int PPM_FRAME_SEGS = 2 * 17;
 void hal_ppm_out_begin(int pin, bool invert, int (*frame)(void* arg, uint32_t us[PPM_FRAME_SEGS]), void* arg);
 void hal_ppm_out_end();
 
-// ── USB joystick (OutputMode::USB_JOY): HID-eszköz a nagysebességű USB-C porton ─────────────
-bool hal_joy_begin();                                   // egyszer, induláskor (a USB host helyett)
-void hal_joy_send(const JoyReport& r);                  // a legutóbbi állapot; a küldés saját taszkban, nem blokkol
-bool hal_joy_mounted();                                 // a PC felismerte (enumerálta) és nincs felfüggesztve
+// ── USB joystick (OutputMode::USB_JOY): HID device on the high-speed USB-C port ─────────────
+bool hal_joy_begin();                                   // once, at start-up (instead of the USB host)
+void hal_joy_send(const JoyReport& r);                  // the latest state; sending is in its own task, does not block
+bool hal_joy_mounted();                                 // the PC has recognised (enumerated) it and it is not suspended
 
 
-// A BOOT gomb nyomva van (ahol a lapon értelme van): a USB-port ekkor a PC-é marad.
+// The BOOT button is pressed (where it makes sense on the board): the USB port then stays with the PC.
 bool hal_boot_button();
 
-// Rövid kritikus szakasz (a PPM-megszakítás és a motor közös adataihoz; mindkét magon biztonságos).
+// Short critical section (for data shared by the PPM interrupt and the engine; safe on both cores).
 void hal_crit_enter();
 void hal_crit_exit();
 void hal_crit_enter_isr();
 void hal_crit_exit_isr();
-// Memóriakorlát a magok közötti seqlock-hoz (RP2040-en "dmb" volt).
+// Memory barrier for the seqlock between the cores (it was "dmb" on the RP2040).
 #define HAL_DMB() __sync_synchronize()
 
-// ── Panel I/O (a JP1 szabad lábai): egy láb = egy gomb vagy egy tengely ───────────────
-// func: 0 = kikapcsolva (bemenet, húzás nélkül), 1 = digitális bemenet (felhúzó; pull_down: lehúzó), 2 = analóg (ADC)
+// ── Panel I/O (the free pins of JP1): one pin = one button or one axis ───────────────
+// func: 0 = off (input, without a pull), 1 = digital input (pull-up; pull_down: pull-down), 2 = analog (ADC)
 void hal_pio_setup(int gpio, uint8_t func, bool pull_down);
-int  hal_pio_read(int gpio, uint8_t func);                // digitális: 0/1 szint, analóg: 0..4095, hiba: -1
-// ADS1115 az I2C-buszon (saját háttértaszk méri a bekapcsolt csatornákat sorban, 860 minta/s).
-void    hal_ads_config(uint8_t chmask);                   // bit i = A(i) mérése; 0 = ki
-int     hal_ads_read(uint8_t ch);                         // legutóbbi mérés 0..32767; -1 = nincs (ki / nem található)
-uint8_t hal_ads_addr();                                   // 0 = ki, 1 = nem található, 0x48..0x4B = ezen a címen
+int  hal_pio_read(int gpio, uint8_t func);                // digital: level 0/1, analog: 0..4095, error: -1
+// ADS1115 on the I2C bus (its own background task measures the enabled channels in turn, 860 samples/s).
+void    hal_ads_config(uint8_t chmask);                   // bit i = measure A(i); 0 = off
+int     hal_ads_read(uint8_t ch);                         // latest measurement 0..32767; -1 = none (off / not found)
+uint8_t hal_ads_addr();                                   // 0 = off, 1 = not found, 0x48..0x4B = at this address
 
-// ── Egyéb ───────────────────────────────────────────────────────────────────────
-void     hal_led(uint8_t r, uint8_t g, uint8_t b);      // opcionális WS2812 (PIN_LED < 0: semmi)
-void     hal_wdt_begin(uint32_t timeout_ms);              // a motor taszkját figyeli
+// ── Other ───────────────────────────────────────────────────────────────────────
+void     hal_led(uint8_t r, uint8_t g, uint8_t b);      // optional WS2812 (PIN_LED < 0: nothing)
+void     hal_wdt_begin(uint32_t timeout_ms);              // watches the engine's task
 void     hal_wdt_feed();
 uint32_t hal_random32();
-void     hal_reboot();                                    // azonnali újraindítás (szándékos)
+void     hal_reboot();                                    // immediate restart (deliberate)
 
-// Újraindítás-őr (lásd reboot_guard.h): túléli a szoftveres / watchdog-újraindítást, a tápelvételt nem.
-struct HalBootInfo { bool crashed; };                      // az előző futás összeomlással (watchdog/panic) ért véget
+// Reboot guard (see reboot_guard.h): survives a software / watchdog restart, but not a power cut.
+struct HalBootInfo { bool crashed; };                      // the previous run ended with a crash (watchdog/panic)
 HalBootInfo hal_boot_info();
-uint32_t*   hal_noinit_words();                            // 4 db 32 bites, újraindítást túlélő szó ([3] szabad)
+uint32_t*   hal_noinit_words();                            // 4 32-bit words that survive a restart ([3] is free)
 
-// ── Fájlrendszer: a motor beállításai és profiljai (ESP32-n LittleFS, hoston egy mappa) ──
-// Ha van SD-kártya, ott tároljuk (/sdcard/anytx), különben a belső flash LittleFS-partícióján.
-const char* hal_fs_root();                                 // pl. "/sdcard/anytx" - ehhez fűzzük a "/settings.bin"-t
+// ── File system: the engine's settings and profiles (LittleFS on the ESP32, a folder on the host) ──
+// With an SD card we store there (/sdcard/anytx), otherwise on the internal flash's LittleFS partition.
+const char* hal_fs_root();                                 // e.g. "/sdcard/anytx" - "/settings.bin" is appended to this
 bool        hal_fs_mount();
-void        hal_fs_set_sd(bool present);                   // a motor indítása előtt hívandó (main.cpp)
-// Mentés a háttérben: egy SD-írás 50-90 ms, ennyire a motor köre (és vele az RC-keretek) nem állhat meg. Az adatot lemásolja.
-// 1: átvette, 0: az előző írás még tart (később újra), -1: nincs háttérírás (a hívó maga írjon).
+void        hal_fs_set_sd(bool present);                   // to be called before starting the engine (main.cpp)
+// Saving in the background: an SD write takes 50-90 ms, the engine loop (and with it the RC frames) cannot stop that long. It copies the data.
+// 1: accepted, 0: the previous write is still running (try again later), -1: no background writing (the caller should write itself).
 int         hal_fs_save_async(const char* rel, const char* tmp_rel, const void* data, size_t n);
-void        hal_fs_save_wait();                            // megvárja a folyamatban lévő háttérírást (közvetlen írás / újraindítás előtt)
-// Fájlművelet a motor köréből: egy másik taszk (core 0) végzi, és amíg tart, a motor a pump()-ot futtatja (vezérlés, RC-keretek).
-// Más taszkból, vagy pump nélkül (indulás), helyben fut. A storage.h minden művelete ezen megy át (fsRun).
+void        hal_fs_save_wait();                            // waits for the background write in progress (before a direct write / restart)
+// File operation from the engine loop: done by another task (core 0), and while it lasts the engine runs pump() (control, RC frames).
+// From another task, or without a pump (start-up), it runs in place. Every operation in storage.h goes through this (fsRun).
 void        hal_fs_run(void (*fn)(void*), void* arg);
-void        hal_fs_set_pump(void (*pump)());               // a motor taszkjából hívandó; nullptr: kikapcsol
-bool        hal_fs_on_sd();                                // a beállítások a kártyán vannak
+void        hal_fs_set_pump(void (*pump)());               // to be called from the engine's task; nullptr: switches it off
+bool        hal_fs_on_sd();                                // the settings are on the card

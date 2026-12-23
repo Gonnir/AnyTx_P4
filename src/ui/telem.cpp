@@ -10,11 +10,11 @@
 namespace ui {
 
 namespace {
-// a riasztásban választható szenzorok: csak a számszerűek
+// the sensors that can be chosen in an alarm: only the numeric ones
 uint8_t     g_numSens[TS_COUNT]; int g_numN = 0;
 const char* g_numOpts[TS_COUNT];
 const char* const CMP_OPTS[2] = { "Falls below", "Rises above" };
-NumSpec     g_specs[TS_COUNT];                          // küszöb-mező szenzoronként (tartomány, tizedesek, egység)
+NumSpec     g_specs[TS_COUNT];                          // threshold field per sensor (range, decimals, unit)
 
 struct Ctx {
     Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
@@ -33,7 +33,7 @@ void alarm_text(const WireTAlarm& a, char* b, size_t n) {
     const TelemSensor& s = TELEM_SENSORS[a.sensor]; char v[20]; telem_fmt_num(a.value, s.dec, v, sizeof v);
     snprintf(b, n, "%s %s %s%s%s  -  %s", s.name, a.above ? ">" : "<", v, s.unit[0] ? " " : "", s.unit, a.track ? "sound" : "beep");
 }
-// alapküszöb egy újonnan választott szenzorhoz (a jellemző riasztási érték)
+// default threshold for a newly chosen sensor (the typical alarm value)
 int32_t default_value(uint8_t s) {
     switch (s) { case TS_VOLT: return 105; case TS_BATPCT: return 20; case TS_USED: return 1800; case TS_LQ: return 50; case TS_RSSI: return -100;
                  case TS_ALT: return 1200; case TS_SATS: return 6; default: { const TelemSensor& t = TELEM_SENSORS[s]; return t.lo > 0 ? t.lo : (t.hi < 0 ? t.hi : 0); } }
@@ -52,7 +52,7 @@ void back_click(lv_event_t*) {
 }
 void alarm_open(lv_event_t* e) { c.sel = (int)(intptr_t)lv_event_get_user_data(e); set_view(true); }
 
-// a küszöb-mező a szenzor tartományával és tizedeseivel; szenzorváltáskor újraépül
+// the threshold field with the sensor's range and decimals; rebuilt when the sensor changes
 void ensure_thr_field(uint8_t s) {
     if (c.thrSensor == s && c.thrF) return;
     if (c.thrF) { lv_obj_delete(c.thrF); c.thrF = nullptr; }
@@ -65,19 +65,19 @@ void ensure_thr_field(uint8_t s) {
 
 void telem_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    g_numN = 0; g_numSens[g_numN] = TS_NONE; g_numOpts[g_numN] = "None"; g_numN++;    // a lista eleje: nincs (az üres riasztás)
+    g_numN = 0; g_numSens[g_numN] = TS_NONE; g_numOpts[g_numN] = "None"; g_numN++;    // start of the list: none (the empty alarm)
     for (int s = 1; s < TS_COUNT; s++) {
         const TelemSensor& t = TELEM_SENSORS[s];
         if (t.numeric) { g_numSens[g_numN] = (uint8_t)s; g_numOpts[g_numN] = t.name; g_numN++; }
         int step = (t.dec == 1 && t.hi >= 1000) ? 1 : 1;
         g_specs[s] = NumSpec{ t.lo, t.hi, step, t.dec, t.unit, "Alarm threshold" };
     }
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Telemetry", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
 
-    // főoldal: élő értékek + riasztások
+    // main page: live values + alarms
     c.main = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
     auto sec = [&](const char* t) { lv_obj_t* l = make_title(c.main, t, F14, ACC); lv_obj_set_style_pad_top(l, SY(10), 0); lv_obj_set_style_pad_left(l, 6, 0); };
     sec("Sensors");
@@ -104,7 +104,7 @@ void telem_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
                                        "Alarms are saved with the model.", F14, MUTED);
       lv_obj_set_width(n, 452); lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_left(n, 6, 0); }
 
-    // riasztás-szerkesztő
+    // alarm editor
     c.edit = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H); vis(c.edit, false);
     lv_obj_t* r = row_card(c.edit, "Sensor", "What to watch");
     c.sensF = choice_field_create(r, "Alarm sensor", g_numOpts, g_numN, 0, [](int i, void*) {
@@ -132,7 +132,7 @@ void telem_refresh() {
         if (!choice_field_busy(c.sensF)) choice_field_set(c.sensF, si < 0 ? 0 : si);
         bool set = a.sensor != 0;
         vis(c.cmpRow, set); vis(c.thrRow, set); vis(c.sndRow, set);
-        if (!set) {                                                     // üres riasztás: a szenzor kiválasztása kezdi
+        if (!set) {                                                     // empty alarm: starts with choosing the sensor
             if (lv_obj_has_flag(c.thrRow, LV_OBJ_FLAG_HIDDEN) && c.thrF) { lv_obj_delete(c.thrF); c.thrF = nullptr; c.thrSensor = -1; }
             return;
         }

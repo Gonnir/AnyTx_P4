@@ -1,4 +1,4 @@
-// PPM kimenet -> PPM bemenet körben (PPMOut kerete a ppm_isr-be), és az SBUS-vevő: zaj, keret közepén induló vétel, zárójelek.
+// PPM output -> PPM input in a loop (PPMOut's frame into ppm_isr), and the SBUS receiver: noise, reception starting mid-frame, end markers.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +18,7 @@ uint8_t crsfCRC8(const uint8_t*, uint8_t) { return 0; }
 static int (*g_cb)(void*, uint32_t*); static void* g_arg; static uint64_t g_t, g_last;
 void hal_ppm_out_begin(int, bool, int (*cb)(void*, uint32_t*), void* a) { g_cb = cb; g_arg = a; } void hal_ppm_out_end() {}
 static void edge() { ppm_isr((uint32_t)(g_t - g_last)); g_last = g_t; }
-// egy keret lejátszása; fordított jelnél a felfutó él az impulzus vége. glitch >= 0: zavaró él az adott szakasz közepén.
+// plays one frame; with an inverted signal the rising edge is the end of the pulse. glitch >= 0: a disturbing edge in the middle of that section.
 static int play(bool inv, int glitch = -1) { uint32_t us[PPM_FRAME_SEGS]; int n = g_cb(g_arg, us); for (int i = 0; i < n; i++) { if ((i & 1) == (inv ? 1 : 0)) edge(); if (i == glitch) { g_t += us[i] / 2; edge(); g_t += us[i] - us[i] / 2; } else g_t += us[i]; } return n; }
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
@@ -38,7 +38,7 @@ static void ppm(int nch, bool inv, int frame) {
 }
 int main() {
     ppm(8, false, 22500); ppm(8, true, 22500); ppm(4, false, 20000); ppm(6, false, 22500); ppm(16, false, 40000);
-    // zavaró tüske egy csatorna közepén: a keret kimarad, nem csúsznak el a csatornák
+    // a disturbing spike in the middle of a channel: the frame is skipped, the channels do not slip
     { PPMConfig c; PPMOut o; g_t = 9000000; o.begin(1, c); uint16_t ch[16]; for (int i = 0; i < 16; i++) ch[i] = (uint16_t)(CRSF_CHANNEL_MIN + i * 100); o.setChannels(ch);
       int frames = 0, wrong = 0; play(false); g_ppm_updated = false;
       for (int k = 0; k < 40; k++) { play(false, k % 5 == 2 ? 3 : -1); if (g_ppm_updated) { g_ppm_updated = false; if (k) { frames++; if (g_ppm_count != 8 || abs((int)g_ppm_raw[0] - 1000) > 2) wrong++; } } }
@@ -48,7 +48,7 @@ int main() {
     uint16_t ch[16], got[16]; uint8_t f[25], fl = 0;
     for (int i = 0; i < 16; i++) ch[i] = (uint16_t)(172 + i * 109);
     for (uint8_t end : { 0x00, 0x04, 0x14, 0x24, 0x34 }) { SbusParser p; enc(ch, 0x08, end, f); int n = 0; for (uint8_t b : f) n += p.push(b, got, fl); CHECK(n == 1 && !memcmp(ch, got, sizeof ch) && fl == 0x08); }
-    // álló botok, az adatban 0F: a vétel bármelyik bájtnál indulhat, és csend-jelzés nélkül is helyreáll
+    // sticks at rest, 0F in the data: reception may start at any byte, and it recovers even without a silence signal
     { for (int i = 0; i < 16; i++) ch[i] = 992; ch[0] = 0x00F; enc(ch, 0, 0, f); int worst = 0;
       for (int start = 0; start < 25; start++) { SbusParser p; int first = -1, wrong = 0; for (int k = 0; k < 25 * 20; k++) if (p.push(f[(start + k) % 25], got, fl)) { if (first < 0) first = k; if (memcmp(ch, got, sizeof ch)) wrong++; }
           if (first > worst) worst = first; CHECK(first >= 0 && !wrong); }

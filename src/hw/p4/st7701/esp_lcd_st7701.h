@@ -146,8 +146,8 @@ esp_err_t esp_lcd_new_panel_st7701(const esp_lcd_panel_io_handle_t io, const esp
 /**
  * @brief MIPI-DSI bus configuration structure
  */
-// A DSI PHY PLL referencia-órája: a P4 v3.x-en a régi alapérték (PLL_F20M) nem létezik, és az
-// esp_lcd_new_dsi_bus() abort()-tal áll meg rajta. v3.x: XTAL (az új alapérték), v1.x: a régi.
+// Reference clock of the DSI PHY PLL: on the P4 v3.x the old default (PLL_F20M) does not exist, and
+// esp_lcd_new_dsi_bus() stops on it with abort(). v3.x: XTAL (the new default), v1.x: the old one.
 #include "sdkconfig.h"
 #if defined(CONFIG_ESP_REV_MIN_FULL) && CONFIG_ESP_REV_MIN_FULL >= 300
 #define ST7701_DSI_PHY_CLK_SRC MIPI_DSI_PHY_PLLREF_CLK_SRC_DEFAULT

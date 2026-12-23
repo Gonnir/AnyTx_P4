@@ -36,12 +36,12 @@
 namespace ui {
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Elrendezés (480×800, álló – Guition JC4880P443):
-//    állapotsor 56 | tartalom 668 | fülsáv 76 (Home · Channels · Model · System)
-//  A magas kijelzőn nincs szükség lapozásra: a Home egyetlen képernyőn mutatja a botokat, az
-//  időzítőt, a teljes link-statisztikát és a CH5-12 csatornákat; a Channels mind a 16 csatornát.
-//  A régi egyetlen hosszú Settings-lista két fülre vált: Model (a modellhez/profilhoz tartozó
-//  beállítások) és System (rádiókapcsolat, bemenet, biztonság, hang, kijelző, eszköz).
+//  Layout (480×800, portrait – Guition JC4880P443):
+//    status bar 56 | contents 668 | tab bar 76 (Home · Channels · Model · System)
+//  On the tall display no paging is needed: Home shows the sticks, the timer,
+//  the complete link statistics and channels CH5-12 on a single screen; Channels shows all 16 channels.
+//  The old single long Settings list was split into two tabs: Model (settings belonging to the
+//  model/profile) and System (radio link, input, safety, sound, display, device).
 // ═══════════════════════════════════════════════════════════════════════════════
 constexpr int SW = SCR_W, SH = SCR_H;
 
@@ -57,7 +57,7 @@ struct Edit  {
     lv_obj_t *mixHint, *mixBtn, *name, *rev, *min, *max, *sub, *curve, *fsMode, *fsVal, *fsValRow, *capBtn, *clrBtn;
     int ch = 0;
 };
-struct Sub { lv_obj_t *page = nullptr, *list = nullptr, *title = nullptr, *back = nullptr, *ret = nullptr; };   // almenü: saját oldal, vissza gombbal
+struct Sub { lv_obj_t *page = nullptr, *list = nullptr, *title = nullptr, *back = nullptr, *ret = nullptr; };   // submenu: its own page with a back button
 struct Sett {
     lv_obj_t *themeSel, *fx, *wifiRow, *wifiBtn, *wifiHint, *dispOpen, *dispHint, *batOpen, *batHint, *batNow, *batCells, *batWarn, *batCrit, *batCal, *bright, *dimMin, *dimLvl, *dimLvlRow, *logOpen, *logHint, *logMode, *logLs, *logLsRow, *logPer, *logNow, *findBtn, *findHint;
     lv_obj_t *modelOpen, *modelSetHint, *sndHint, *inBtn, *cvBtn, *gvBtn, *ctlBtn, *trimRow, *trimHint, *trimStep, *trimVal[TRIM_MAX], *trimLbl[TRIM_MAX], *trimSnd;
@@ -78,21 +78,21 @@ struct Shell {
     char storage[64] = "";
 } g;
 
-// ─── segédek ──────────────────────────────────────────────────────────────────
+// ─── helpers ──────────────────────────────────────────────────────────────────
 static void fmt_pct(char* b, size_t n, int v) { snprintf(b, n, "%+d", v); }
 static bool is_settings_tab(int t) { return t == TAB_MODEL || t == TAB_SYSTEM; }
 
 // ═══ HOME ════════════════════════════════════════════════════════════════════
-// Az oldalak és a widgetek: ui/home.cpp; a szerkesztő a Model > Home screen alatt (profilonként mentődik).
-// Az oldalak az első megnyitásukkor épülnek fel: így gyors az indulás, és csak az foglal memóriát, amit használnak.
+// The pages and widgets: ui/home.cpp; the editor is under Model > Home screen (saved per profile).
+// The pages are built when first opened: this makes the start fast, and only what is used takes memory.
 enum Page { PG_EDIT, PG_SETT, PG_CURVE, PG_INPUTS, PG_GVARS, PG_CONTROLS, PG_CAL, PG_WIZARD, PG_TIMERS, PG_SF, PG_SOUND, PG_TELEM, PG_LOGIC, PG_FINDMODEL, PG_MIXES, PG_PROFILES, PG_ELRS, PG_OUTPUT, PG_WIRELESS, PG_DIAG, PG_PIO, PG_HOMECFG, PG_COUNT };
 static void need(Page p);
 static void open_homecfg();
 
-// ═══ CHANNELS (a kimenetek) ══════════════════════════════════════════════════
+// ═══ CHANNELS (the outputs) ══════════════════════════════════════════════════
 static void row_click(lv_event_t* e) { open_channel((int)(intptr_t)lv_event_get_user_data(e)); }
 
-// mind a 16 csatorna egy képernyőn: FORM_CH_COLS oszlop, a sorok kitöltik a magasságot
+// all 16 channels on one screen: FORM_CH_COLS columns, the rows fill the height
 static constexpr int CH_COLS = FORM_CH_COLS, CH_ROWS = 16 / CH_COLS, CH_W = (SW - 16 - (CH_COLS - 1) * 8) / CH_COLS;
 static constexpr int CH_ROW_PITCH = (CONTENT_H - SY(6) - 3) / CH_ROWS, CH_ROW_H = CH_ROW_PITCH - SY(8);
 static void build_channels(lv_obj_t* parent) {
@@ -113,7 +113,7 @@ static void build_channels(lv_obj_t* parent) {
         lv_obj_add_event_cb(row, row_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }
 }
-// A csatorna összefoglalója: a keverősorai forrásai ("I1 Ail + T5"), és ha nem alap, a kimenet beállításai
+// Summary of the channel: the sources of its mix lines ("I1 Ail + T5"), and if not default, the settings of the output
 static void channel_summary(int i, char* t, size_t n) {
     const Model& m = *g.m; int k = 0, cnt = 0; t[0] = 0;
     for (const auto& l : m.mixl) if (l.src_type != LSO_NONE && l.dest == i) {
@@ -148,7 +148,7 @@ static void update_channels() {
 // ═══ OUTPUT EDIT (EdgeTX Outputs) ════════════════════════════════════════════
 template <typename F> static void out_set(F f) { WireOutput o = g.m->out[g.edit.ch]; f(o); if (output_valid(o)) g.link->setOutput((uint8_t)g.edit.ch, o); }
 static void open_mixes_for(int ch);
-// A jelenlegi kimenetet failsafe-értékként rögzíti: fs_value = a kimenet %-ban, mód = Fixed value.
+// Captures the current output as the failsafe value: fs_value = % of the output, mode = Fixed value.
 static void capture_failsafe(int from, int to) {
     for (int i = from; i < to; i++) {
         int pct = ((int)g.m->fast.ch[i] - 172) * 200 / (1811 - 172) - 100; if (pct < -100) pct = -100; if (pct > 100) pct = 100;
@@ -236,7 +236,7 @@ static void update_edit() {
     lv_bar_set_value(e.bar, p, LV_ANIM_OFF); fmt_pct(b, sizeof b, p); set_text_if_changed(e.val, b);
 }
 
-// ═══ ALMENÜK ═════════════════════════════════════════════════════════════════
+// ═══ SUBMENUS ═════════════════════════════════════════════════════════════════
 static void refresh_settings();
 static void sub_close_all() { if (g.subOpen) { lv_obj_add_flag(g.subOpen->page, LV_OBJ_FLAG_HIDDEN); g.subOpen = nullptr; } }
 static void sub_back_click(lv_event_t* e) {
@@ -256,7 +256,7 @@ static void build_sub(Sub& sb, lv_obj_t* parent, const char* title, lv_obj_t* re
     sb.title = make_title(sb.page, title, F20, TEXT); lv_obj_set_pos(sb.title, 128, SY(12));
     sb.list = make_list(sb.page, HEAD_H, CONTENT_H - HEAD_H);
 }
-// Almenübe vezető sor: cím, élő összegzés, nyíl
+// Row leading to a submenu: title, live summary, arrow
 static lv_obj_t* sub_row(lv_obj_t* list, const char* title, const char* hint, Sub& target, lv_obj_t** hintOut, lv_obj_t** openBtn) {
     lv_obj_t* r = row_card(list, title, hint, hintOut); lv_obj_set_style_bg_color(r, col(SUBROW), 0);
     lv_obj_t* b = pill_button(r, "Open  " LV_SYMBOL_RIGHT, 112, ACC); row_right(b); make_pressable(r, SEL);
@@ -274,7 +274,7 @@ static void open_cal();
 static void cal_back(); static void open_wizard();
 static void open_timers();
 static void timers_back();
-// A profil kimenete: ha a futótól eltérő kimenetet jelent, megerősítés után újraindul (a motor ment és újraindít).
+// Output of the profile: if it means another output than the running one, restarts after a confirmation (the engine saves and restarts).
 static int g_pendingProfOut = 0;
 static void profile_out_done(bool ok, void*) {
     if (!ok) { choice_field_set(g.sett.profOut, g.m->prof.out_sel <= 4 ? g.m->prof.out_sel : 0); return; }
@@ -310,14 +310,14 @@ static void open_pio();
 static int g_pendingMode = 0;
 static void mode_confirmed(bool ok, void*) {
     if (ok) mut_global([&](WireGlobal& v) { v.mode = (uint8_t)g_pendingMode; });
-    else refresh_settings();                                     // a választó visszaáll a tényleges értékre
+    else refresh_settings();                                     // the picker returns to the actual value
 }
 static void mode_changed(int i, void*) {
     if (i == g.m->global.mode) return;
     g_pendingMode = i;
     dialog_confirm("Switch input device?", "Channels are reset and AnyTx restarts to re-plumb the receiver.", "Switch", WARN, false, mode_confirmed, nullptr);
 }
-// ── USB port: vezérlő (Input) vagy PC. A váltást a motor menti és újraindul. ──
+// ── USB port: controller (Input) or PC. The engine saves the change and restarts. ──
 static const char* const USB_PORT_OPTS[] = { "Input", "PC" };
 static int g_pendingUsb = 0;
 static void usb_port_confirmed(bool ok, void*) {
@@ -327,7 +327,7 @@ static void usb_port_confirmed(bool ok, void*) {
 }
 static void usb_port_changed(int i, void*) {
     if (i == g.m->global.usb_port) return;
-    if (g.m->slow.out_mode == 2) {                               // a port most a joystické: a kettő egyszerre nem megy
+    if (g.m->slow.out_mode == 2) {                               // the port belongs to the joystick now: the two do not work at the same time
         toast(i ? "Saved" : "Saved - the USB joystick output keeps the port", i ? OK : WARN);
         mut_global([&](WireGlobal& v) { v.usb_port = (uint8_t)i; });
         return;
@@ -355,7 +355,7 @@ static void capture_all_done(bool ok, void*) {
 
 static void build_settings(lv_obj_t* parent) {
     Sett& s = g.sett;
-    // két fül, két külön oldal: Model és System
+    // two tabs, two separate pages: Model and System
     s.pageModel = make_plain(parent, 0, 0, SW, CONTENT_H); lv_obj_add_flag(s.pageModel, LV_OBJ_FLAG_HIDDEN);
     s.pageSys   = make_plain(parent, 0, 0, SW, CONTENT_H); lv_obj_add_flag(s.pageSys, LV_OBJ_FLAG_HIDDEN);
     s.page = s.pageModel;
@@ -385,13 +385,13 @@ static void build_settings(lv_obj_t* parent) {
     static const NumSpec sMid   = { 0, 255, 1, 0, "", "Model ID" };
     static const NumSpec sInact = { 1, 60, 1, 0, "min", "Inactivity time" };
 
-    // ════ MODEL fül: minden, ami a modellel / profillal együtt mentődik ════
+    // ════ MODEL tab: everything that is saved with the model / profile ════
     sec("Active model");
     r = open_row("Models", "Save, load and manage this input device's models", &s.profBtn, open_profiles);
-    s.modelHint = lv_obj_get_child(r, 1);                                         // a sor alcíme: az aktív rádió / modell
+    s.modelHint = lv_obj_get_child(r, 1);                                         // subtitle of the row: the active radio / model
     lv_obj_set_width(s.modelHint, 290); lv_label_set_long_mode(s.modelHint, LV_LABEL_LONG_DOT);
     open_row("Setup wizard", "Plane, car or boat in a few steps", &s.wizBtn, open_wizard, "Start  " LV_SYMBOL_RIGHT);
-    sub_row(list, "Model settings", "", g.subModel, &s.modelSetHint, &s.modelOpen);       // kimenet, Model ID
+    sub_row(list, "Model settings", "", g.subModel, &s.modelSetHint, &s.modelOpen);       // output, Model ID
     lv_obj_set_width(s.modelSetHint, 290); lv_label_set_long_mode(s.modelSetHint, LV_LABEL_LONG_DOT);
     sec("Mixing");
     open_row("Inputs", "Sticks with rates, expo, curves, trims", &s.inBtn, open_inputs);
@@ -406,11 +406,11 @@ static void build_settings(lv_obj_t* parent) {
     open_row("Timers", "Countdown / count-up", &s.tmBtn, open_timers);
     sec("Telemetry and screen");
     open_row("Telemetry", "Sensors and alarms", &s.telBtn, open_telem);
-    r = open_row("Find model", "", &s.findBtn, open_find);                       // az utolsó GPS-pozíció QR-kóddal
+    r = open_row("Find model", "", &s.findBtn, open_find);                       // the last GPS position with a QR code
     s.findHint = lv_obj_get_child(r, 1); lv_obj_set_width(s.findHint, 290); lv_label_set_long_mode(s.findHint, LV_LABEL_LONG_DOT);
-    open_row("Home screen", "Pages, widgets, virtual controls", &s.homeBtn, open_homecfg);       // profilonként mentődik
+    open_row("Home screen", "Pages, widgets, virtual controls", &s.homeBtn, open_homecfg);       // saved per profile
 
-    // ── Model settings almenü (a profillal mentődik) ──
+    // ── Model settings submenu (saved with the profile) ──
     list = g.subModel.list;
     r = add("Output", "For this profile; another output restarts");
     {   static const char* const PO[] = { "Device default", "CRSF (ELRS)", "PPM trainer", "USB joystick" };
@@ -418,7 +418,7 @@ static void build_settings(lv_obj_t* parent) {
     r = add("Model ID", "ELRS model match, 0 = off");
     s.modelId = num_field_create(r, sMid, 0, [](int32_t x, void*) { WireProfileMeta pm = g.m->prof; pm.model_id = (uint8_t)x; g.link->setProfileMeta(pm); }, nullptr); right(s.modelId);
 
-    // ── Trims almenü: a modell T1..T8 trimje (a gombjuk a rádióé: System › Controls) ──
+    // ── Trims submenu: the model's trims T1..T8 (their buttons belong to the radio: System › Controls) ──
     list = g.subTrims.list;
     {   static const NumSpec sTS = { 1, 25, 1, 0, "%", "Trim step" };
         static const NumSpec sTV = { -100, 100, 1, 0, "%", "Trim value" };
@@ -438,13 +438,13 @@ static void build_settings(lv_obj_t* parent) {
         lv_obj_add_event_cb(b, [](lv_event_t*) { WireTrims t = g.m->trims; memset(t.v, 0, sizeof t.v); g.link->setTrims(t); toast(LV_SYMBOL_OK "  Trims centred", OK); }, LV_EVENT_CLICKED, nullptr);
     }
 
-    // ════ SYSTEM fül ════
+    // ════ SYSTEM tab ════
     list = listS;
     sec("Radio link");
     open_row("ELRS Setup", "Rate, power, bind", &s.elrsBtn, open_elrs);
     open_row("Output setup", "Signal, wiring, PPM", &s.outBtn, open_output);
     if (g.wifi) {
-        s.wifiRow = row_card(list, "Wireless", "", &s.wifiHint);                  // Wi-Fi az AnyTxCompanion webalkalmazáshoz
+        s.wifiRow = row_card(list, "Wireless", "", &s.wifiHint);                  // Wi-Fi for the AnyTxCompanion web application
         s.wifiBtn = pill_button(s.wifiRow, "Open  " LV_SYMBOL_RIGHT, 112, ACC); right(s.wifiBtn);
         lv_obj_add_event_cb(s.wifiBtn, [](lv_event_t*) { open_wireless(); }, LV_EVENT_CLICKED, nullptr);
     }
@@ -453,7 +453,7 @@ static void build_settings(lv_obj_t* parent) {
     s.devHint = lv_obj_get_child(r, 1); lv_obj_set_width(s.devHint, 290); lv_label_set_long_mode(s.devHint, LV_LABEL_LONG_DOT);
     open_row("Controls", "Teach sticks, pots, buttons and trims", &s.ctlBtn, open_controls);
     open_row("Calibration", "Range, centre, deadband", &s.calBtn, open_cal);
-    r = add("Panel buttons and pots", "Use Panel I/O with this input device");       // a rádióé (System > Panel I/O)
+    r = add("Panel buttons and pots", "Use Panel I/O with this input device");       // the radio's (System > Panel I/O)
     s.pioUse = switch_create(r, false, [](bool on, void*) { WireProfileMeta pm = g.m->prof; pm.panel_io = on ? 1 : 0; g.link->setProfileMeta(pm); }, nullptr);
     lv_obj_align(s.pioUse, LV_ALIGN_RIGHT_MID, -14, 0);
     open_row("Panel I/O", "Wired buttons, pots, RP2040 expander", &s.pioBtn, open_pio);
@@ -462,21 +462,21 @@ static void build_settings(lv_obj_t* parent) {
     r = row_card(list, "USB port", "", &s.usbPortHint); lv_obj_set_width(s.usbPortHint, 208); lv_label_set_long_mode(s.usbPortHint, LV_LABEL_LONG_DOT);
     s.usbPort = choice_field_create(r, "USB port", USB_PORT_OPTS, 2, 0, usb_port_changed, nullptr); right(s.usbPort);
     if (!FORM_USB_SHARED) lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
-    s.usbRow = sub_row(list, "USB options", "Pad port, raw HID, stall recovery", g.subUsb, nullptr, &s.usbOpen);          // csak USB-kontrollernél
+    s.usbRow = sub_row(list, "USB options", "Pad port, raw HID, stall recovery", g.subUsb, nullptr, &s.usbOpen);          // only with a USB controller
     sec("Sound and alerts");
-    r = open_row("Sound setup", "", &s.sndBtn, open_sound);                     // a hang a készüléké (nem profilonként)
+    r = open_row("Sound setup", "", &s.sndBtn, open_sound);                     // the sound belongs to the device (not per profile)
     s.sndHint = lv_obj_get_child(r, 1); lv_obj_set_width(s.sndHint, 290); lv_label_set_long_mode(s.sndHint, LV_LABEL_LONG_DOT);
     s.safetyRow = sub_row(list, "Safety", "", g.subSafety, &s.safetyHint, &s.safetyOpen);
     sec("Display and power");
     sub_row(list, "Display", "", g.subDisplay, &s.dispHint, &s.dispOpen);
     sub_row(list, "Battery", "", g.subBattery, &s.batHint, &s.batOpen);
     sec("System");
-    sub_row(list, "Flight log", "", g.subLog, &s.logHint, &s.logOpen);             // CSV az SD-kártyára (globális)
+    sub_row(list, "Flight log", "", g.subLog, &s.logHint, &s.logOpen);             // CSV to the SD card (global)
     lv_obj_set_width(s.logHint, 290); lv_label_set_long_mode(s.logHint, LV_LABEL_LONG_DOT);
     open_row("Input info", "USB, raw, axes, link", &s.diagBtn, open_diag);
     sub_row(list, "Device", "Storage, restart, safe mode, factory reset", g.subDevice, nullptr, &s.deviceOpen);
 
-    // ── USB-opciók almenü ──
+    // ── USB options submenu ──
     lv_obj_t* ul = g.subUsb.list;
     r = row_card(ul, "Pad port", "USB port of the pad");
     s.padPort = choice_field_create(r, "Pad port", PORT_OPTS, 2, 0, [](int i, void*) { mut_global([&](WireGlobal& v) { v.hid_port = (uint8_t)i; }); }, nullptr); right(s.padPort);
@@ -485,7 +485,7 @@ static void build_settings(lv_obj_t* parent) {
     r = row_card(ul, "Stall recovery", "Restart stuck HID");
     s.stall = switch_create(r, false, [](bool on, void*) { mut_global([&](WireGlobal& v) { v.stall_recovery = on; }); }, nullptr); lv_obj_align(s.stall, LV_ALIGN_RIGHT_MID, -14, 0);
 
-    // ── Safety almenü ──
+    // ── Safety submenu ──
     lv_obj_t* sl = g.subSafety.list;
     r = row_card(sl, "On link loss", "Action if input disappears");
     s.loss = choice_field_create(r, "On link loss", LOSS_OPTS, 2, 0, [](int i, void*) { mut_global([&](WireGlobal& v) { v.loss_action = (uint8_t)i; }); }, nullptr); right(s.loss);
@@ -505,7 +505,7 @@ static void build_settings(lv_obj_t* parent) {
         dialog_confirm("Capture failsafe?", "Every channel's current output becomes its failsafe value and the mode is set to Fixed value.", "Hold to capture", ACC, true, capture_all_done, nullptr);
     }, LV_EVENT_CLICKED, nullptr);
 
-    // ── Display almenü ──
+    // ── Display submenu ──
     static const NumSpec sBr  = { 5, 100, 5, 0, "%", "Brightness" };
     static const NumSpec sDm  = { 0, 60, 1, 0, "min", "Power save after" };
     static const NumSpec sDl  = { 1, 100, 1, 0, "%", "Power save brightness" };
@@ -529,7 +529,7 @@ static void build_settings(lv_obj_t* parent) {
     r = row_card(yl, "Power save brightness", "Dimmed backlight, touch wakes it"); s.dimLvlRow = r;
     s.dimLvl = num_field_create(r, sDl, 15, [](int32_t x, void*) { if (!g.prefs) return; g.prefs->dim_brightness = (uint8_t)x; prefs_sanitize(*g.prefs); if (g.prefsChanged) g.prefsChanged(); refresh_settings(); }, nullptr); right(s.dimLvl);
 
-    // ── Battery almenü ──
+    // ── Battery submenu ──
     {   static const NumSpec sBc = { 1, 4, 1, 0, nullptr, "Battery cells" };
         static const NumSpec sBw = { 300, 390, 5, 2, "V", "Warning level per cell" };
         static const NumSpec sBk = { 280, 370, 5, 2, "V", "Critical level per cell" };
@@ -546,7 +546,7 @@ static void build_settings(lv_obj_t* parent) {
         s.batCal = num_field_create(r, sBa, 1000, [](int32_t x, void*) { if (!g.prefs) return; g.prefs->bat_cal = (uint16_t)x; prefs_sanitize(*g.prefs); if (g.prefsChanged) g.prefsChanged(); refresh_settings(); }, nullptr); right(s.batCal);
     }
 
-    // ── Flight log almenü ──
+    // ── Flight log submenu ──
     {   static const char* const LM[] = { "Off", "While telemetry", "While a logic switch" };
         static const char* const LP[] = { "0.2 s", "0.5 s", "1 s", "2 s", "5 s" };
         static const uint8_t LPV[] = { 2, 5, 10, 20, 50 };
@@ -563,12 +563,12 @@ static void build_settings(lv_obj_t* parent) {
         lv_obj_set_width(n, 452); lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP); lv_obj_set_style_pad_left(n, 6, 0);
     }
 
-    // ── Device almenü ──
+    // ── Device submenu ──
     
     lv_obj_t* dl = g.subDevice.list;
-    r = row_card(dl, "Storage", "", &s.storeHint);                    // hol vannak a beállítások és a modellek (SD vagy belső flash)
+    r = row_card(dl, "Storage", "", &s.storeHint);                    // where the settings and the models are (SD or internal flash)
     lv_obj_set_width(s.storeHint, 440);
-    r = row_card(dl, "Free memory", "", &s.memHint);                  // a legkisebb érték mutatja, mennyi tartalék maradt terhelés alatt
+    r = row_card(dl, "Free memory", "", &s.memHint);                  // the smallest value shows how much reserve was left under load
     lv_obj_set_width(s.memHint, 440);
     r = row_card(dl, "Restart AnyTx", "Saves settings, then reboots");
     s.restartBtn = pill_button(r, LV_SYMBOL_REFRESH "  Restart", 132, WARN); right(s.restartBtn);
@@ -589,7 +589,7 @@ static void build_settings(lv_obj_t* parent) {
 static void refresh_settings() {
     Sett& s = g.sett; const WireGlobal& gl = g.m->global; const WireSound& so = g.m->sound;
     if (!choice_field_busy(s.mode)) choice_field_set(s.mode, gl.mode < 5 ? gl.mode : 0);
-    vis(s.usbRow, gl.mode == 0);                                                    // pad port / raw HID / stall csak USB-kontrollernél
+    vis(s.usbRow, gl.mode == 0);                                                    // pad port / raw HID / stall only with a USB controller
     if (!num_field_busy(s.modelId)) num_field_set(s.modelId, g.m->prof.model_id);
     switch_set(s.pioUse, g.m->prof.panel_io != 0);
     if (!choice_field_busy(s.profOut)) choice_field_set(s.profOut, g.m->prof.out_sel <= 4 ? g.m->prof.out_sel : 0);
@@ -600,8 +600,8 @@ static void refresh_settings() {
     if (!choice_field_busy(s.loss)) choice_field_set(s.loss, gl.loss_action < 2 ? gl.loss_action : 0);
     if (!num_field_busy(s.grace))   num_field_set(s.grace, gl.loss_grace_ms);
     switch_set(s.thr, gl.thr_check); if (!num_field_busy(s.thrCh)) num_field_set(s.thrCh, gl.thr_ch + 1);
-    vis(s.thrChRow, gl.thr_check);                                                  // gázcsatorna csak bekapcsolt ellenőrzésnél
-    {   char t[80];                                                                 // összegzések az almenükbe vezető sorokon
+    vis(s.thrChRow, gl.thr_check);                                                  // throttle channel only with the check switched on
+    {   char t[80];                                                                 // summaries on the rows leading to submenus
         int k = so.enabled ? snprintf(t, sizeof t, "Voice on, volume %d", so.volume) : snprintf(t, sizeof t, "Voice off");
         if (g.prefs) snprintf(t + k, sizeof t - k, "  -  beeps %s", g.prefs->beep_on ? "on" : "off");
         set_text_if_changed(s.sndHint, t);
@@ -624,7 +624,7 @@ static void refresh_settings() {
         }
         switch_set(s.trimSnd, g.m->prof.trim_sound_off == 0); }
     switch_set(s.inact, gl.inact_enabled); if (!num_field_busy(s.inactMin)) num_field_set(s.inactMin, gl.inact_minutes);
-    vis(s.inactMinRow, gl.inact_enabled);                                           // idő csak bekapcsolt riasztásnál
+    vis(s.inactMinRow, gl.inact_enabled);                                           // time only with the alarm switched on
     if (g.prefs) {
         const PanelPrefs& pp = *g.prefs; char d[64];
         if (!num_field_busy(s.bright)) num_field_set(s.bright, pp.brightness);
@@ -641,7 +641,7 @@ static void refresh_settings() {
             char lt[48]; if (pp.log_mode == 2) snprintf(lt, sizeof lt, "While L%u, every %u.%u s", pp.log_ls + 1, pp.log_period / 10, pp.log_period % 10);
             else if (pp.log_mode == 1) snprintf(lt, sizeof lt, "%s, every %u.%u s", LMS[1], pp.log_period / 10, pp.log_period % 10); else snprintf(lt, sizeof lt, "Off");
             set_text_if_changed(s.logHint, lt); }
-        vis(s.dimLvlRow, pp.dim_minutes > 0);                                        // halvány szint csak bekapcsolt energiatakarékosságnál
+        vis(s.dimLvlRow, pp.dim_minutes > 0);                                        // dim level only with power saving switched on
         if (pp.dim_minutes) snprintf(d, sizeof d, "Brightness %d%%  -  dims to %d%% after %d min", pp.brightness, pp.dim_brightness < pp.brightness ? pp.dim_brightness : pp.brightness, pp.dim_minutes);
         else snprintf(d, sizeof d, "Brightness %d%%  -  power save off", pp.brightness);
         set_text_if_changed(s.dispHint, d);
@@ -698,7 +698,7 @@ static void open_mixes_for(int ch) { g.inMixes = true; g_mixFromEdit = true; lv_
 static void inputs_back() { g.inInputs = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_inputs() { g.inInputs = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_INPUTS); inputs_open(); }
 static void curves_back() {
-    if (g_curveFromMix) { g_curveFromMix = false; g.inCurves = false; g.inMixes = true; mixes_resume(); return; }   // vissza a keverősorhoz
+    if (g_curveFromMix) { g_curveFromMix = false; g.inCurves = false; g.inMixes = true; mixes_resume(); return; }   // back to the mix line
     g.inCurves = false; refresh_settings(); lv_obj_remove_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); fx_reveal(g.sett.page, FX_BACK); }
 static void open_curves() { g_curveFromMix = false; g.inCurves = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_CURVE); curve_open(); }
 static void open_curve_from_mix(int idx) { g.inMixes = false; g.inCurves = true; g_curveFromMix = true; mixes_suspend(); need(PG_CURVE); curve_open(idx, true); }
@@ -730,7 +730,7 @@ static void pio_back() { g.inPio = false; refresh_settings(); lv_obj_remove_flag
 static void open_pio() { g.inPio = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_PIO); pio_open(); }
 static void open_cal() { g.inCal = true; lv_obj_add_flag(g.sett.page, LV_OBJ_FLAG_HIDDEN); need(PG_CAL); cal_open(); }
 
-// ═══ ÁLLAPOTSOR, FÜLSÁV, KERET ═══════════════════════════════════════════════
+// ═══ STATUS BAR, TAB BAR, FRAME ═══════════════════════════════════════════════
 static void save_click(lv_event_t*) { g.link->commit(false); }
 
 static void pulse_exec(void* o, int32_t v) { lv_obj_set_style_opa((lv_obj_t*)o, (lv_opa_t)v, 0); }
@@ -748,10 +748,10 @@ static void build_statusbar(lv_obj_t* scr) {
     lv_obj_t* bar = make_plain(scr, 0, 0, SW, BAR_H);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(bar, col(g_flat ? BG0 : BG1), 0);
     lv_obj_set_style_border_width(bar, 1, 0); lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_BOTTOM, 0); lv_obj_set_style_border_color(bar, col(LINE), 0);
-    // Két soros (P4: logó, alatta a modell neve) vagy egysoros (S3: a név a logó mellett) elrendezés
+    // Two-row (P4: logo, the model's name below it) or one-row (S3: the name next to the logo) layout
     lv_obj_t* a = make_label(bar, "ANY", F24, LOGO); lv_obj_set_pos(a, ONE ? 10 : 14, ONE ? 2 : 4);
     lv_obj_t* t = make_label(bar, "TX", F24, TEXT); lv_obj_align_to(t, a, LV_ALIGN_OUT_RIGHT_MID, 2, 0);
-    // az aktív profil neve; koppintásra a profilok
+    // name of the active profile; a tap opens the profiles
     g.prof = make_label(bar, "", F12, MUTED); lv_obj_set_size(g.prof, PROF_W, LV_SIZE_CONTENT); lv_label_set_long_mode(g.prof, LV_LABEL_LONG_DOT); lv_obj_set_pos(g.prof, PROF_X, ONE ? 7 : 34);
     lv_obj_add_flag(g.prof, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_ext_click_area(g.prof, 10);
     lv_obj_add_event_cb(g.prof, [](lv_event_t*) { goto_tab(TAB_MODEL); open_profiles(); }, LV_EVENT_CLICKED, nullptr);
@@ -780,11 +780,11 @@ static void build_statusbar(lv_obj_t* scr) {
     lv_obj_add_event_cb(g.saveBtn, save_click, LV_EVENT_CLICKED, nullptr); lv_obj_add_flag(g.saveBtn, LV_OBJ_FLAG_HIDDEN);
 }
 
-// Az állapot-pirula középen, de sosem takarja a logót / profilnevet, és ha a Save gomb látszik, elé kerül.
+// The status pill is in the middle but never covers the logo / profile name, and if the Save button is visible, it goes before it.
 static void place_pill() {
     int w = lv_obj_get_width(g.pill), right = g.saveShown ? 312 : 396;
     int x = (SW - w) / 2; if (x + w > right) x = right - w; if (x < 138) x = 138;
-    if (ONE) lv_obj_set_width(g.prof, x - PROF_X - 8 < PROF_W ? x - PROF_X - 8 : PROF_W);   // egysoros: a név a piruláig tart
+    if (ONE) lv_obj_set_width(g.prof, x - PROF_X - 8 < PROF_W ? x - PROF_X - 8 : PROF_W);   // one row: the name reaches up to the pill
     lv_obj_set_x(g.pill, x);
 }
 enum PillState { P_NOLINK, P_PROTO, P_LOADING, P_FAILSAFE, P_TXCUT, P_THR, P_NOMOD, P_BATLOW, P_BATCRIT, P_OK, P_COUNT };
@@ -801,7 +801,7 @@ static void update_statusbar() {
     else if (g.batHave && g.batLevel == BAT_CRIT) { st = P_BATCRIT; txt = "BATTERY CRITICAL"; c = BAD; }
     else if (g.batHave && g.batLevel == BAT_LOW)  { st = P_BATLOW;  txt = "LOW BATTERY";      c = WARN; }
     else                         { st = P_OK;       txt = "READY";             c = OK; }
-    if (st != g.pillState || strcmp(lv_label_get_text(g.pillTxt), txt)) {   // azonos állapotban is változhat a szöveg
+    if (st != g.pillState || strcmp(lv_label_get_text(g.pillTxt), txt)) {   // the text may change in the same state too
         g.pillState = st;
         set_text_if_changed(g.pillTxt, txt);
         lv_obj_set_style_text_color(g.pillTxt, col(c), 0);
@@ -813,13 +813,13 @@ static void update_statusbar() {
         place_pill();
         pulse(g.pillDot, st != P_OK);
     }
-    // Ha van akkumérés, az akku foglalja el az LQ helyét (sávok + szám); a linkminőség a Home/Diagnostics képernyőn marad
+    // With battery measurement the battery takes the place of LQ (bars + number); the link quality stays on the Home/Diagnostics screen
     if (g.batHave != g.lqHidden) {
         g.lqHidden = g.batHave;
         for (int i = 0; i < 4; i++) { if (g.lqHidden) lv_obj_add_flag(g.lqBars[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(g.lqBars[i], LV_OBJ_FLAG_HIDDEN); }
         if (g.lqHidden) lv_obj_add_flag(g.lqTxt, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(g.lqTxt, LV_OBJ_FLAG_HIDDEN);
     }
-    // profilnév, LQ
+    // profile name, LQ
     char b[24];
     set_text_if_changed(g.prof, m.have_slow && m.slow.model && m.slow.prof_name[0] ? m.slow.prof_name : "not saved");
     int lq = m.have_slow && m.flag(LF_LINK_OK) ? m.slow.link.lq : 0;
@@ -840,7 +840,7 @@ static void update_statusbar() {
                 pulse(g.batLbl, g.batLevel == BAT_CRIT);
                 if (g.batShownLevel != 255 && g.batLevel > g.batShownLevel) { toast(g.batLevel == BAT_CRIT ? "Battery critical - land / stop now" : "Low battery", g.batLevel == BAT_CRIT ? BAD : WARN); g.batToastMs = lv_tick_get(); sound_play_battery(g.batLevel); }
                 g.batShownLevel = g.batLevel; g.batShownPct = -1;
-            } else if (g.batLevel == BAT_CRIT && lv_tick_get() - g.batToastMs > 30000) { toast("Battery critical - land / stop now", BAD); g.batToastMs = lv_tick_get(); sound_play_battery(BAT_CRIT); }   // kritikusnál 30 mp-enként újra
+            } else if (g.batLevel == BAT_CRIT && lv_tick_get() - g.batToastMs > 30000) { toast("Battery critical - land / stop now", BAD); g.batToastMs = lv_tick_get(); sound_play_battery(BAT_CRIT); }   // again every 30 s when critical
         }
     }
     bool dirty = m.flag(LF_DIRTY);
@@ -852,12 +852,12 @@ void goto_tab(int tab) {
     if (tab < 0 || tab >= TAB_COUNT) return;
     const int prevTab = g.tab;
     const bool deep = g.inEdit || g.inInputs || g.inCurves || g.inGvars || g.inControls || g.subOpen || g.inCal || g.inTimers || g.inSf || g.inSound || g.inTelem || g.inLogic || g.inMixes || g.inFind || g.inProfiles || g.inElrs || g.inOutput ||
-                      g.inDiag || g.inWireless || g.inWizard || g.inHomeCfg || g.inPio;   // almenüből a saját fülére: "vissza" irány
+                      g.inDiag || g.inWireless || g.inWizard || g.inHomeCfg || g.inPio;   // from a submenu to its own tab: "back" direction
     g_curveFromMix = false; g.tab = tab; g.inEdit = false; g.inInputs = false; g.inCurves = false; g.inGvars = false; g.inControls = false; g.inCal = false; g.inTimers = false; g.inSf = false; g.inSound = false; g.inTelem = false; g.inLogic = false; g.inMixes = false; g.inFind = false; g.inProfiles = false; g.inElrs = false; g.inOutput = false; g.inDiag = false; g.inWireless = false; g.inWizard = false; g.inHomeCfg = false; g.inPio = false; sub_close_all(); homecfg_close(); pio_close(); wizard_close(); wireless_close(); curve_close(); inputs_close(); gvars_close(); controls_close(); cal_close(); timers_close(); sf_close(); sound_close(); telem_close(); logic_close(); mixes_close(); findmodel_close(); profiles_close(); elrs_close(); output_close(); diag_close();
     lv_obj_add_flag(home_root(), LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g.chans.page, LV_OBJ_FLAG_HIDDEN);
     if (is_settings_tab(tab)) need(PG_SETT);
     for (lv_obj_t* o : { g.edit.page, g.sett.pageModel, g.sett.pageSys }) if (o) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
-    if (tab == TAB_MODEL) g.sett.page = g.sett.pageModel; else if (tab == TAB_SYSTEM) g.sett.page = g.sett.pageSys;   // ide térnek vissza a részképernyők
+    if (tab == TAB_MODEL) g.sett.page = g.sett.pageModel; else if (tab == TAB_SYSTEM) g.sett.page = g.sett.pageSys;   // the sub-screens return here
     show_page(tab == TAB_HOME ? home_root() : tab == TAB_CHANNELS ? g.chans.page : g.sett.page, (tab == prevTab && deep) ? FX_BACK : FX_TAB);
     for (int i = 0; i < TAB_COUNT; i++) {
         bool a = i == tab;
@@ -867,7 +867,7 @@ void goto_tab(int tab) {
         lv_obj_set_style_bg_opa(g.tabBtn[i], (a && !g_flat) ? LV_OPA_10 : LV_OPA_TRANSP, 0);
         if (g_flat) lv_obj_invalidate(g.tabIcon[i]);
     }
-    if (prevTab != tab && prevTab >= 0 && prevTab < TAB_COUNT)                   // a jelző átcsúszik a régi fül helyéről
+    if (prevTab != tab && prevTab >= 0 && prevTab < TAB_COUNT)                   // the indicator slides over from the place of the old tab
         fx_slide_indicator(g.tabInd[tab], (int)lv_obj_get_x(g.tabBtn[prevTab]) - (int)lv_obj_get_x(g.tabBtn[tab]));
     if (tab == TAB_CHANNELS) refresh_channels();
     if (is_settings_tab(tab)) refresh_settings();
@@ -880,11 +880,11 @@ void open_channel(int ch) {
 }
 static void tab_click(lv_event_t* e) { goto_tab((int)(intptr_t)lv_event_get_user_data(e)); }
 
-// Vonalas fül-ikonok (nem kell hozzájuk betűkészlet): a szín a text_color stílusból jön.
+// Line tab icons (no font needed for them): the colour comes from the text_color style.
 static void tab_icon_draw(lv_event_t* e) {
     lv_layer_t* layer = lv_event_get_layer(e); lv_obj_t* o = lv_event_get_target_obj(e);
     int kind = (int)(intptr_t)lv_event_get_user_data(e);
-    lv_area_t a; lv_obj_get_coords(o, &a); int x0 = a.x1, y0 = a.y1; const int S = lv_area_get_width(&a);   // a rajz 28-as rácson készült
+    lv_area_t a; lv_obj_get_coords(o, &a); int x0 = a.x1, y0 = a.y1; const int S = lv_area_get_width(&a);   // the drawing was made on a grid of 28
     lv_color_t c = lv_obj_get_style_text_color(o, LV_PART_MAIN);
     auto line = [&](int x1, int y1, int x2, int y2) {
         lv_draw_line_dsc_t d; lv_draw_line_dsc_init(&d); d.color = c; d.width = 2; d.round_start = 1; d.round_end = 1;
@@ -895,9 +895,9 @@ static void tab_icon_draw(lv_event_t* e) {
         d.start_angle = s0; d.end_angle = e0; d.rounded = 1; lv_draw_arc(layer, &d);
     };
     if (kind == TAB_HOME) { line(3, 13, 14, 4); line(14, 4, 25, 13); line(6, 12, 6, 24); line(6, 24, 22, 24); line(22, 24, 22, 12); }
-    else if (kind == TAB_CHANNELS) { line(5, 24, 5, 14); line(11, 24, 11, 6); line(17, 24, 17, 10); line(23, 24, 23, 17); }   // oszlopok
-    else if (kind == TAB_MODEL) { line(4, 8, 24, 8); line(4, 20, 24, 20); arc(10, 8, 3, 0, 359); arc(18, 20, 3, 0, 359); }     // csúszkák
-    else { arc(14, 14, 4, 0, 359); for (int i = 0; i < 6; i++) arc(14, 14, 10, i * 60 + 6, i * 60 + 46); }                   // fogaskerék
+    else if (kind == TAB_CHANNELS) { line(5, 24, 5, 14); line(11, 24, 11, 6); line(17, 24, 17, 10); line(23, 24, 23, 17); }   // columns
+    else if (kind == TAB_MODEL) { line(4, 8, 24, 8); line(4, 20, 24, 20); arc(10, 8, 3, 0, 359); arc(18, 20, 3, 0, 359); }     // sliders
+    else { arc(14, 14, 4, 0, 359); for (int i = 0; i < 6; i++) arc(14, 14, 10, i * 60 + 6, i * 60 + 46); }                   // gear
 }
 static void build_tabbar(lv_obj_t* scr) {
     g.tabbar = make_plain(scr, 0, SH - TAB_H, SW, TAB_H);
@@ -908,7 +908,7 @@ static void build_tabbar(lv_obj_t* scr) {
     int w = SW / TAB_COUNT;
     for (int i = 0; i < TAB_COUNT; i++) {
         lv_obj_t* t = make_plain(g.tabbar, i * w, 0, w, TAB_H); g.tabBtn[i] = t;
-        lv_obj_add_flag(t, LV_OBJ_FLAG_OVERFLOW_VISIBLE);   // a jelző csúszás közben átér a szomszéd fülre
+        lv_obj_add_flag(t, LV_OBJ_FLAG_OVERFLOW_VISIBLE);   // the indicator reaches over to the neighbouring tab while sliding
         lv_obj_set_style_bg_color(t, col(ACC), 0); lv_obj_set_style_bg_grad_color(t, col(ACC), 0);
         if (g_flat) { lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0); }
         lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
@@ -921,7 +921,7 @@ static void build_tabbar(lv_obj_t* scr) {
             lv_obj_set_style_text_color(g.tabIcon[i], col(DIM), 0); lv_obj_add_event_cb(g.tabIcon[i], tab_icon_draw, LV_EVENT_DRAW_POST, (void*)(intptr_t)i);
         } else { g.tabIcon[i] = make_label(t, icons[i], F24, DIM); lv_obj_align(g.tabIcon[i], LV_ALIGN_TOP_MID, 0, SY(12)); }
         g.tabTxt[i]  = make_title(t, names[i], F14, DIM); lv_obj_align(g.tabTxt[i], LV_ALIGN_BOTTOM_MID, 0, -SY(9));
-        if (ONE) { lv_obj_align(g.tabTxt[i], LV_ALIGN_CENTER, 13, 1); lv_obj_align_to(g.tabIcon[i], g.tabTxt[i], LV_ALIGN_OUT_LEFT_MID, -6, 0); }   // alacsony sáv: ikon és név egymás mellett
+        if (ONE) { lv_obj_align(g.tabTxt[i], LV_ALIGN_CENTER, 13, 1); lv_obj_align_to(g.tabIcon[i], g.tabTxt[i], LV_ALIGN_OUT_LEFT_MID, -6, 0); }   // low bar: icon and name side by side
         lv_obj_add_event_cb(t, tab_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }
 }
@@ -929,7 +929,7 @@ static void build_tabbar(lv_obj_t* scr) {
 static void build_overlay(lv_obj_t* parent) {
     g.overlay = make_plain(parent, 0, 0, SW, CONTENT_H);
     lv_obj_set_style_bg_opa(g.overlay, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(g.overlay, col(BG0), 0);
-    lv_obj_add_flag(g.overlay, LV_OBJ_FLAG_CLICKABLE);               // blokkolja az érintést, amíg nincs adat
+    lv_obj_add_flag(g.overlay, LV_OBJ_FLAG_CLICKABLE);               // blocks touch while there is no data
     g.ovSpin = lv_arc_create(g.overlay);
     lv_obj_set_size(g.ovSpin, SY(64), SY(64)); lv_obj_align(g.ovSpin, LV_ALIGN_CENTER, 0, -SY(60));
     lv_obj_remove_style(g.ovSpin, nullptr, LV_PART_KNOB); lv_obj_remove_flag(g.ovSpin, LV_OBJ_FLAG_CLICKABLE);
@@ -965,7 +965,7 @@ static void update_thr_warn() {
     else if (!want && shown) lv_obj_add_flag(g_thr, LV_OBJ_FLAG_HIDDEN);
     if (!want) return;
     int ch = m.global.thr_ch < LINK_NUM_CHANNELS ? m.global.thr_ch : 2;
-    // nyugalmi állás: a csatorna failsafe-értéke (autó / hajó: semleges), különben a minimum (a motor ugyanígy dönt)
+    // rest position: the channel's failsafe value (car / boat: neutral), otherwise the minimum (the engine decides the same way)
     const WireOutput& tc = m.out[ch]; bool neutral = tc.fs_mode == 1 && tc.fs_value > -90;
     char b[64];
     if (neutral && tc.fs_value >= -2 && tc.fs_value <= 2) snprintf(b, sizeof b, "Move CH%d to neutral (centre) to enable output.", ch + 1);
@@ -990,12 +990,12 @@ static void update_overlay() {
 
 void set_storage_info(const char* text) { snprintf(g.storage, sizeof g.storage, "%s", text ? text : ""); }
 void set_memory(const MemInfo& m) {
-    if (!g.sett.memHint) return;                         // a System oldal még nem épült fel
-    char b[96]; auto mb = [](uint32_t v) { return (unsigned)((v + 52429) / 104858); };                // tized MB
+    if (!g.sett.memHint) return;                         // the System page has not been built yet
+    char b[96]; auto mb = [](uint32_t v) { return (unsigned)((v + 52429) / 104858); };                // tenths of a MB
     snprintf(b, sizeof b, "Internal %u KB (lowest %u), PSRAM %u.%u MB (lowest %u.%u)", (unsigned)(m.internal / 1024), (unsigned)(m.internal_min / 1024),
              mb(m.psram) / 10, mb(m.psram) % 10, mb(m.psram_min) / 10, mb(m.psram_min) % 10);
     set_text_if_changed(g.sett.memHint, b);
-    lv_obj_set_style_text_color(g.sett.memHint, col(m.internal_min < 48 * 1024 ? WARN : MUTED), 0);   // 48 KB: a memória-kapu
+    lv_obj_set_style_text_color(g.sett.memHint, col(m.internal_min < 48 * 1024 ? WARN : MUTED), 0);   // 48 KB: the memory gate
 }
 lv_obj_t* dbg_memory_hint() { return g.sett.memHint; }
 void set_battery(bool present, uint32_t pack_mv, uint8_t level) {
@@ -1043,15 +1043,15 @@ static void need(Page p) {
         default: break;
     }
     lv_obj_enable_style_refresh(true);
-    // az új oldalak stílusai egyszerre frissülnek, és a gáz-figyelmeztetés meg az indulási takaró alá kerülnek
+    // the styles of the new pages are refreshed at once, and they go below the throttle warning and the start-up cover
     const uint32_t n1 = lv_obj_get_child_count(g.content); const int32_t under = lv_obj_get_index(g_thr);
     for (uint32_t i = n0; i < n1; i++) lv_obj_refresh_style(lv_obj_get_child(g.content, (int32_t)i), LV_PART_ANY, LV_STYLE_PROP_ANY);
     for (uint32_t i = n0; i < n1; i++) lv_obj_move_to_index(lv_obj_get_child(g.content, (int32_t)i), under + (int32_t)(i - n0));
-    lv_obj_update_layout(g.content);                 // a feliratok még a szöveg beállítása előtt kapjanak szélességet (különben "..." lesz belőlük)
+    lv_obj_update_layout(g.content);                 // the labels should get a width before their text is set (otherwise they become "...")
     if (g_pageBuilt) g_pageBuilt((int)p, lv_tick_elaps(t0));
 }
-// ── indítóképernyő ──
-// Az összes menüoldal induláskor épül fel, egy külön képernyő mögött: utána minden menü azonnal nyílik. A motor közben a másik magon már fut.
+// ── boot screen ──
+// All menu pages are built at start-up behind a separate screen: after that every menu opens immediately. Meanwhile the engine is already running on the other core.
 static lv_obj_t *g_boot = nullptr, *g_bootBar = nullptr, *g_bootTxt = nullptr;
 static const int BOOT_W = 280;
 static void boot_show(const char* what, int permille) {
@@ -1063,7 +1063,7 @@ static void boot_show(const char* what, int permille) {
 void boot_begin() {
     if (g_boot) return;
     fx_hold(true);
-    g.scr = lv_screen_active();                          // a felület ide épül, amíg az indítóképernyő látszik
+    g.scr = lv_screen_active();                          // the UI is built here while the boot screen is visible
     g_boot = lv_obj_create(nullptr); lv_obj_remove_style_all(g_boot);
     lv_obj_set_style_bg_opa(g_boot, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(g_boot, col(BG0), 0);
     lv_obj_remove_flag(g_boot, LV_OBJ_FLAG_SCROLLABLE);
@@ -1103,9 +1103,9 @@ void init(Model* m, LinkClient* link) {
     else { lv_obj_set_style_bg_color(g.scr, col(BG1), 0); lv_obj_set_style_bg_grad_color(g.scr, col(BG0), 0); lv_obj_set_style_bg_grad_dir(g.scr, LV_GRAD_DIR_VER, 0); }
     lv_obj_remove_flag(g.scr, LV_OBJ_FLAG_SCROLLABLE);
     g.content = make_plain(g.scr, 0, BAR_H, SW, CONTENT_H);
-    // Csak a kezdőképernyő és a csatornalista épül fel most; a többi oldal itt csupán a modell és a link mutatóját kapja meg (a közös
-    // segédfüggvényeik, pl. a görbék nevei, enélkül nem működnének), az elemeik a boot_build()-ben (vagy legkésőbb az első megnyitáskor) készülnek el: need().
-    lv_obj_enable_style_refresh(false);                              // egyenként több ezer felesleges frissítés lenne
+    // Only the home screen and the channel list are built now; the other pages only get the pointers of the model and the link here (their common
+    // helper functions, e.g. the names of the curves, would not work without them), their elements are made in boot_build() (or when first opened at the latest): need().
+    lv_obj_enable_style_refresh(false);                              // one by one it would be several thousand needless refreshes
     home_build(g.content, m, link, open_homecfg); home_set_find_cb(open_find); init_step("home");
     build_channels(g.content); init_step("channels");
     srcpick_init(m);
@@ -1141,10 +1141,10 @@ void init(Model* m, LinkClient* link) {
 }
 
 void update() {
-    if (g.ovSpin && !lv_obj_has_flag(g.overlay, LV_OBJ_FLAG_HIDDEN)) lv_arc_set_rotation(g.ovSpin, (int)((lv_tick_get() % 1000) * 360 / 1000));   // 1 fordulat/mp, óra szerint
+    if (g.ovSpin && !lv_obj_has_flag(g.overlay, LV_OBJ_FLAG_HIDDEN)) lv_arc_set_rotation(g.ovSpin, (int)((lv_tick_get() % 1000) * 360 / 1000));   // 1 turn/s, by the clock
     update_statusbar(); update_overlay(); update_thr_warn();
     nav_update();
-    if (g.m->rev != g.seenRev) {                                   // a konfiguráció változott: a mezők frissítése
+    if (g.m->rev != g.seenRev) {                                   // the configuration changed: refreshing the fields
         g.seenRev = g.m->rev;
         if (g.inMixes) mixes_refresh(); else if (g_curveFromMix && g.inCurves) curve_refresh(); else if (g.inEdit) refresh_edit();
         else if (g.inInputs) inputs_refresh(); else if (g.inCurves) curve_refresh(); else if (g.inGvars) gvars_refresh(); else if (g.inControls) controls_refresh();
@@ -1152,13 +1152,13 @@ void update() {
         else if (g.inPio) { pio_refresh(); refresh_settings(); }
         else if (is_settings_tab(g.tab)) refresh_settings(); else if (g.tab == TAB_CHANNELS) refresh_channels();
     }
-    { static uint32_t outT = 0;                                   // Output: a kapcsolat állapota (SLOW) nem lépteti a rev-et
+    { static uint32_t outT = 0;                                   // Output: the state of the connection (SLOW) does not step rev
       if (g.inOutput && lv_tick_elaps(outT) > 250) { outT = lv_tick_get(); output_refresh(); }
       else if (g.tab == TAB_SYSTEM && g_built[PG_SETT] && lv_tick_elaps(outT) > 250) { outT = lv_tick_get(); refresh_usb_port(); } }
     learn_update();
     home_tick(); homecfg_update(); pio_update();
     if (g.inWireless) wireless_update();
-    else if (g.wifi && g.tab == TAB_SYSTEM && !g.subOpen && lv_tick_get() - g.wifiHintMs > 600) {          // a System-sor összefoglalója követi az állapotot
+    else if (g.wifi && g.tab == TAB_SYSTEM && !g.subOpen && lv_tick_get() - g.wifiHintMs > 600) {          // the summary of the System row follows the state
         g.wifiHintMs = lv_tick_get(); char b[48]; wireless_summary(b, sizeof b); if (g.sett.wifiHint) set_text_if_changed(g.sett.wifiHint, b);
     }
     if (g.inElrs) elrs_update();
@@ -1166,7 +1166,7 @@ void update() {
     if (g.inLogic) logic_update();
     if (g.inFind) findmodel_update();
     gpslog_tick(*g.m, lv_tick_get());
-    {   static uint32_t fh = 0; uint32_t now = lv_tick_get();             // a Find model sor és a Flight log állapota 1 Hz-en
+    {   static uint32_t fh = 0; uint32_t now = lv_tick_get();             // the Find model row and the state of the Flight log at 1 Hz
         if (g.tab == TAB_MODEL && now - fh >= 1000) { fh = now; char t[64]; const LastPos& p = gpslog_last(); char a[32]; gps_age_text(p, now, a, sizeof a);
             if (p.valid) { char la[24], lo[24]; snprintf(t, sizeof t, "%s  -  %s, %s", a, gps_coord_text(p.lat, true, la, sizeof la), gps_coord_text(p.lon, false, lo, sizeof lo)); }
             else snprintf(t, sizeof t, "No GPS position yet");
@@ -1212,7 +1212,7 @@ lv_obj_t* dbg_save_button() { return g.saveBtn; }
 lv_obj_t* dbg_edit_list() { return g.edit.list; }
 lv_obj_t* dbg_model_set_hint() { return g.sett.modelSetHint; }
 lv_obj_t* dbg_settings_list(int tab) { return lv_obj_get_child(tab == TAB_SYSTEM ? g.sett.pageSys : g.sett.pageModel, 0); }
-int dbg_tab_of(lv_obj_t* o) {                                 // melyik fül oldalán van egy beállítás-elem
+int dbg_tab_of(lv_obj_t* o) {                                 // which tab's page a settings element is on
     for (lv_obj_t* p = o; p; p = lv_obj_get_parent(p)) { if (p == g.sett.pageModel) return TAB_MODEL; if (p == g.sett.pageSys) return TAB_SYSTEM; if (p == g.chans.page) return TAB_CHANNELS; }
     return TAB_HOME;
 }

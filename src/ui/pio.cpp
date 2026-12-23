@@ -10,10 +10,10 @@ namespace ui {
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  System > Panel I/O
-//    főnézet:  "Use in this model" kapcsoló, alatta a 7 láb: funkció (Off / Button / Pot), élő érték;
-//              alatta az I2C-s ADS1115 állapota és a négy bemenete (Off / Pot)
-//              végül az RP2040 I/O-bővítő: állapot, a lenyomott gombjai, négy potméter
-//    lábnézet: funkció, irány, élő érték sávval; potméternél holtsáv és kalibrálás (végállások, közép)
+//    main view:  "Use in this model" switch, below it the 7 pins: function (Off / Button / Pot), live value;
+//              below them the state of the I2C ADS1115 and its four inputs (Off / Pot)
+//              finally the RP2040 I/O expander: state, its pressed buttons, four potentiometers
+//    pin view:   function, direction, live value with a bar; for a potentiometer deadband and calibration (end points, centre)
 // ═══════════════════════════════════════════════════════════════════════════════
 namespace {
 constexpr int WW = SCR_W - 16;
@@ -21,8 +21,8 @@ const char* const FUNC_D[] = { "Off", "Button" };
 const char* const FUNC_A[] = { "Off", "Button", "Pot / axis" };
 const char* const DIR_BTN[] = { "To GND", "To 3V3" };
 const char* const DIR_AX[]  = { "Normal", "Reversed" };
-const char* const FUNC_ADS[] = { "Off", "Pot / axis" };      // az ADS-nél a választó 1 = PF_AXIS
-// a mezők címe ("IO49 function"): tartós szöveg kell, a választó a mutatót tartja
+const char* const FUNC_ADS[] = { "Off", "Pot / axis" };      // for the ADS the picker's 1 = PF_AXIS
+// titles of the fields ("IO49 function"): persistent text is needed, the picker keeps the pointer
 const char* slot_title(int i, bool dir) {
     static char t[2][LINK_PANEL_SLOTS][28];
     snprintf(t[dir][i], sizeof t[0][0], "%s %s", pio_pin_name(i), dir ? "direction" : "function"); return t[dir][i];
@@ -42,9 +42,9 @@ struct Ctx {
 bool analog(int i) { return i >= 3; }
 bool ads(int i) { return linkSlotIsAds((uint8_t)i); }
 bool iox(int i) { return linkSlotIsIox((uint8_t)i); }
-bool potOnly(int i) { return i >= LINK_PANEL_PINS; }        // ADS vagy bővítő: "Button" nincs
+bool potOnly(int i) { return i >= LINK_PANEL_PINS; }        // ADS or expander: no "Button"
 int  rawMax(int i) { return potOnly(i) ? 32767 : 4095; }
-// a funkció-választó listája és a választott index <-> PF_* átváltás (az ADS-nél nincs "Button")
+// list of the function picker and conversion between the selected index <-> PF_* (no "Button" for the ADS)
 const char* const* func_opts(int i, int* n) { if (potOnly(i)) { *n = 2; return FUNC_ADS; } *n = analog(i) ? 3 : 2; return analog(i) ? FUNC_A : FUNC_D; }
 int  func_to_idx(int i, uint8_t f) { if (f > PF_AXIS) f = PF_OFF; return potOnly(i) ? (f == PF_AXIS ? 1 : 0) : f; }
 uint8_t idx_to_func(int i, int k) { return potOnly(i) ? (k ? PF_AXIS : PF_OFF) : (uint8_t)k; }
@@ -98,7 +98,7 @@ void build_main() {
     lv_obj_align(c.use, LV_ALIGN_RIGHT_MID, -14, 0);
     sec(BOARD_PANEL_TITLE);
     for (int i = 0; i < LINK_PANEL_SLOTS; i++) {
-        if (!pio_src_here(true, i)) continue;                    // ezen a lapon nincs ilyen láb
+        if (!pio_src_here(true, i)) continue;                    // no such pin on this board
         const WirePanelPin& p = c.m->pio[i];
         if (i == LINK_PANEL_PINS) {
             sec(BOARD_ADS_TITLE);
@@ -195,7 +195,7 @@ const char* pio_pin_name(int i) {
     if (iox(i))      snprintf(n[i], sizeof n[0], "Exp GP%d", IOX_ADC_GPIO0 + i - LINK_PANEL_IOX0);
     else if (ads(i)) snprintf(n[i], sizeof n[0], "ADS A%d", i - LINK_PANEL_PINS);
     else if (LINK_PANEL_GPIO[i] >= 0) snprintf(n[i], sizeof n[0], "IO%d", LINK_PANEL_GPIO[i]);
-    else             snprintf(n[i], sizeof n[0], "No pin %d", i + 1);         // másik lapon mentett modellben fordulhat elő
+    else             snprintf(n[i], sizeof n[0], "No pin %d", i + 1);         // can occur in a model saved on another board
     return n[i];
 }
 const char* pio_src_label(int i, bool axis, char* b, size_t n) {
@@ -229,7 +229,7 @@ const char* const* pio_opts(int* cnt) {
 
 void pio_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); vis(c.page, false);
     c.back = back_button(c.page);
     lv_obj_add_event_cb(c.back, [](lv_event_t*) {

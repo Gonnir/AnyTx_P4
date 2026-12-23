@@ -1,11 +1,11 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-//  AnyTx – egyetlen ESP32-P4-en (Guition JC4880P443C-I-W, 4,3" 480x800)
+//  AnyTx – on a single ESP32-P4 (Guition JC4880P443C-I-W, 4.3" 480x800)
 //
-//  Az RP2040 + ESP32-S3 panel felállás helyett mindkét rész ezen a chipen fut, két taszkban:
-//    motor (core 1, magas prioritás): USB host → keverő → CRSF/PPM kimenet, Engine, LinkServer
-//    kezelőfelület (core 0): LVGL, érintés, hang (SD), Wi-Fi companion, LinkClient
-//  A kettőt a régi link-protokoll köti össze, memórián belüli csövön (hw/loopback_link.h).
-//  A motor a UI nélkül is teljes értékűen működik (ahogy az RP2040 a panel nélkül).
+//  Instead of the RP2040 + ESP32-S3 panel setup both parts run on this chip, in two tasks:
+//    engine (core 1, high priority): USB host → mixer → CRSF/PPM output, Engine, LinkServer
+//    user interface (core 0): LVGL, touch, sound (SD), Wi-Fi companion, LinkClient
+//  The two are connected by the old link protocol, over an in-memory pipe (hw/loopback_link.h).
+//  The engine is fully functional without the UI too (as the RP2040 is without the panel).
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "hw/log.h"
 #include "engine/iox_link.h"
@@ -48,18 +48,18 @@
 static uint32_t ms_now() { return millis(); }
 static void     yield_1ms() { vTaskDelay(1); }
 
-// A nagy, nem időkritikus objektumok (~125 KB) a PSRAM-ban: a setup() hozza létre, a taszkok indulása előtt.
+// The large, not time-critical objects (~125 KB) are in PSRAM: created by setup() before the tasks start.
 struct App {
     LoopbackLink pipe{ms_now, yield_1ms};
     Model        model;
     LinkClient   anytx{pipe.ui, model};
-    WifiManager  wifi;                        // Wi-Fi + webszerver a companion oldalhoz; alapból KI
+    WifiManager  wifi;                        // Wi-Fi + web server for the companion page; OFF by default
     SoundIndex   catalog;                     // ~32 KB
 };
 static App* app = nullptr;
 
-static void on_beep(uint16_t arg);            // a beállítások szerint szűrve (lent, a prefs után)
-// Motor -> UI események: a hangot itt játsszuk, a többit a UI kapja.
+static void on_beep(uint16_t arg);            // filtered according to the settings (below, after prefs)
+// Engine -> UI events: sound is played here, the UI gets the rest.
 struct Sink : LinkEventSink {
     void onEvent(uint8_t ev, uint16_t arg) override {
         switch (ev) {
@@ -71,7 +71,7 @@ struct Sink : LinkEventSink {
     }
 } sink;
 
-// ── a kezelőfelület saját beállításai (fényerő, halványítás, téma, akku): NVS, változás után 1 s-cal mentve ──
+// ── the user interface's own settings (brightness, dimming, theme, battery): NVS, saved 1 s after a change ──
 static PanelPrefs prefs;
 static void on_beep(uint16_t arg) {
     uint8_t kind = (uint8_t)(arg >> 8), param = (uint8_t)arg;
@@ -86,7 +86,7 @@ static void prefs_load() {
     prefs.menu_fx = p.getUChar("fx", prefs.menu_fx);
     prefs.beep_on = p.getUChar("bpon", prefs.beep_on); prefs.beep_level = p.getUChar("bplvl", prefs.beep_level); prefs.beep_trim = p.getUChar("bptrim", prefs.beep_trim);
     prefs.beep_countdown = p.getUChar("bpcd", prefs.beep_countdown); prefs.beep_fallback = p.getUChar("bpfb", prefs.beep_fallback);
-    prefs.snd_defaults = p.isKey("bsndl") ? p.getUChar("sndv", 0) : prefs.snd_defaults;   // régi mentés: 0 -> frissítés
+    prefs.snd_defaults = p.isKey("bsndl") ? p.getUChar("sndv", 0) : prefs.snd_defaults;   // old save: 0 -> update
     p.end(); prefs_migrate(prefs); prefs_sanitize(prefs);
 }
 static void prefs_save() {
@@ -101,21 +101,21 @@ static void prefs_save() {
 }
 static void prefs_changed() { prefsDirty = true; prefsChangedAt = millis(); }
 
-// A webes szerkesztő (Wi-Fi) panel-parancsai: a panel saját beállításainak mentése / visszaállítása (app/panel_prefs_cmd.h).
-// A Wi-Fi-híd a fő (UI) szálon hívja, így a prefs biztonságosan írható.
+// Panel commands of the web editor (Wi-Fi): backup / restore of the panel's own settings (app/panel_prefs_cmd.h).
+// The Wi-Fi bridge calls it on the main (UI) thread, so prefs can be written safely.
 static size_t panel_local_cmd(void*, const char* line, char* out, size_t cap) {
     size_t n = 0; PanelCmdResult r = panel_prefs_cmd(prefs, line, out, cap, &n);
     if (!r.handled) return 0;
     if (r.fx) ui::fx_enable(prefs.menu_fx != 0);
-    if (r.changed) prefs_changed();                   // 1 s múlva NVS-be; a fényerő a következő körben érvényes, a téma újraindítás után
+    if (r.changed) prefs_changed();                   // into NVS after 1 s; the brightness takes effect in the next round, the theme after a restart
     return n;
 }
 
-// A kezdőképernyő elrendezése profilonként: <tároló>/home.bin (alap) és <tároló>/home/VVVVPPPP.bin (SD-n, ha van).
-// A betöltést / mentést a UI (home_tick) végzi a betöltött profil szerint.
+// Layout of the home screen per profile: <storage>/home.bin (default) and <storage>/home/VVVVPPPP.bin (on SD if there is one).
+// Loading / saving is done by the UI (home_tick) according to the loaded profile.
 static HomeStore homeStore;
 
-// ── motor-taszk: 2 kHz-es ütemezés (0,5 ms-os esp_timer ébreszti), így 500 Hz-es ELRS-nél is pontos ──
+// ── engine task: 2 kHz schedule (woken by a 0.5 ms esp_timer), so it is accurate with 500 Hz ELRS too ──
 static TaskHandle_t engineTask = nullptr;
 static void engine_tick(void*) { if (engineTask) xTaskNotifyGive(engineTask); }
 static void engine_task(void*) {
@@ -134,12 +134,12 @@ static void heap_log(const char* at) {
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA),
                   (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-    // a vermek legkisebb szabad tartaléka eddig (bájt): ha valamelyik 1-2 KB alá megy, a veremméretet növelni kell
+    // smallest free reserve of the stacks so far (bytes): if one goes below 1-2 KB, its stack size has to be increased
     Log.printf("stack low-water: engine %u of 12288, ui %u of 16384\n",
                   engineTask ? (unsigned)uxTaskGetStackHighWaterMark(engineTask) : 0u, (unsigned)uxTaskGetStackHighWaterMark(nullptr));
 }
 
-// ── kezelőfelület-taszk ──
+// ── user interface task ──
 static void ui_task(void*) {
     lv_init();
     lv_tick_set_cb([]() -> uint32_t { return millis(); });
@@ -147,7 +147,7 @@ static void ui_task(void*) {
     lv_mem_attach(lv_display_get_default());
     prefs_load();
     ui::theme_apply(prefs.theme);
-    ui::boot_begin();                          // innen kép van; a menük mögötte épülnek fel
+    ui::boot_begin();                          // there is a picture from here; the menus are built behind it
     backlight_set(prefs.brightness);
 
     char dir[48] = "/";
@@ -158,20 +158,20 @@ static void ui_task(void*) {
     ui::sound_set_beep_preview([](uint8_t k, uint8_t p) { if (prefs.beep_on) audio_beep(k, p); });
 
     app->anytx.setEventSink(&sink);
-    app->wifi.begin(&app->anytx, &app->model);               // a kulcsot és a mentett hálózatot betölti; a Wi-Fi-t nem indítja el
+    app->wifi.begin(&app->anytx, &app->model);               // loads the key and the saved network; does not start Wi-Fi
     ui::set_wifi(&app->wifi);
     app->wifi.setLocalCmd(panel_local_cmd, nullptr);
     ui::set_restart([] { prefs_save(); ui::gpslog_flush(); delay(150); ESP.restart(); });
     ui::set_prefs(&prefs, prefs_changed);
-    ui::fx_set_grabber(display_grab);              // a menüváltási effekt a DPI framebufferből veszi a régi képet
+    ui::fx_set_grabber(display_grab);              // the menu transition effect takes the old picture from the DPI framebuffer
     homeStore.begin(hal_fs_root()); ui::home_set_store(&homeStore);
-    { char d[160]; snprintf(d, sizeof d, "%s/images", hal_fs_root()); mkdir(d, 0775); ui::home_set_image_dir(d); }   // modellképek (SD: /anytx/images)
-    ui::gpslog_begin(hal_fs_root(), &prefs);                                       // utolsó GPS-pozíció + repülési napló (SD: /anytx/logs)
+    { char d[160]; snprintf(d, sizeof d, "%s/images", hal_fs_root()); mkdir(d, 0775); ui::home_set_image_dir(d); }   // model pictures (SD: /anytx/images)
+    ui::gpslog_begin(hal_fs_root(), &prefs);                                       // last GPS position + flight log (SD: /anytx/logs)
     ui::set_storage_info(sd_present() ? "SD card  -  /anytx  (settings and models)" : "Internal flash  -  no SD card inserted");
     static uint32_t t0, tl; t0 = tl = millis();
     ui::set_init_step([](const char* what) {
         uint32_t n = millis(); if (n - tl >= 50) Log.printf("ui: %s %u ms\n", what, (unsigned)(n - tl));
-        vTaskDelay(10); tl = millis();            // az IDLE0 és a háttérmentés is szóhoz jut: különben a taszk-watchdog újraindítaná a lapot
+        vTaskDelay(10); tl = millis();            // IDLE0 and the background saving get their turn too: otherwise the task watchdog would restart the board
     });
     ui::set_page_built([](int p, uint32_t ms) { Log.printf("ui: page %d built in %u ms\n", p, (unsigned)ms); });
     ui::init(&app->model, &app->anytx);
@@ -179,7 +179,7 @@ static void ui_task(void*) {
     Log.printf("ui: built in %u ms\n", (unsigned)(millis() - t0));
     battery_begin();
     hwinput_begin();
-    // A beállítások betöltése még az indítóképernyő mögött; ha a motor nem válaszol, 5 mp után a kezdőképernyő jelzi
+    // Loading the settings still behind the boot screen; if the engine does not answer, the home screen shows it after 5 s
     for (uint32_t t = millis(); millis() - t < 5000 && !app->model.synced && !app->model.proto_mismatch; ) { app->anytx.poll(); vTaskDelay(1); }
     ui::update(); ui::boot_end();
     lv_refr_now(nullptr);
@@ -190,10 +190,10 @@ static void ui_task(void*) {
     for (;;) {
         uint32_t now = millis();
         app->anytx.poll();
-        // Beállítások betöltése (indulás, modellváltás): ~300 kérés-válasz. Képkockánként egy 15 mp lenne, ezért ilyenkor
-        // körönként legfeljebb 40 ms-ig ezredmásodpercenként fordulunk a motorhoz.
+        // Loading settings (start-up, model change): ~300 request-answers. One per frame would take 15 s, so in this case
+        // we turn to the engine every millisecond, for at most 40 ms per round.
         while (app->model.linked && !app->model.synced && !app->model.proto_mismatch && millis() - now < 40) { vTaskDelay(1); app->anytx.poll(); }
-        { static uint8_t st = 0;                  // az indulás mérföldkövei a naplóban
+        { static uint8_t st = 0;                  // milestones of the start-up in the log
           if (st == 0 && app->model.linked) { st = 1; Log.printf("link: up at %u ms\n", (unsigned)now); }
           if (st == 1 && app->model.synced) { st = 2; Log.printf("link: synced at %u ms\n", (unsigned)now); } }
         app->wifi.loop();
@@ -208,7 +208,7 @@ static void ui_task(void*) {
             }
         }
         if (now - lastUi >= 33) { lastUi = now; ui::update(); }
-        {   // memória-kapu: a szabad és az eddigi legkisebb szabad belső RAM / PSRAM, 2 mp-enként
+        {   // memory gate: the free and the smallest free internal RAM / PSRAM so far, every 2 s
             static uint32_t lastMem = 0;
             if (now - lastMem >= 2000) {
                 lastMem = now;
@@ -242,9 +242,9 @@ static void ui_task(void*) {
 }
 
 void setup() {
-    // A gyári beállítás minden 4 KB alatti malloc-ot a belső RAM-ba tesz; az SD (FAT-ablakok, fájlpufferek), a hanglista
-    // és a többi apró foglalás így elfogyasztotta a Wi-Fi / SD-DMA számára kellő belső memóriát.
-    // 256 bájt fölött inkább a PSRAM-ot használjuk (a DMA-t igénylő meghajtók úgyis kifejezetten belső RAM-ot kérnek).
+    // The factory setting puts every malloc below 4 KB into internal RAM; the SD (FAT windows, file buffers), the sound list
+    // and the other small allocations used up the internal memory needed by Wi-Fi / the SD DMA this way.
+    // Above 256 bytes we prefer PSRAM (drivers that need DMA ask for internal RAM explicitly anyway).
     heap_caps_malloc_extmem_enable(256);
     board_early_init();
     app = psram_new<App>();
@@ -255,14 +255,14 @@ void setup() {
     Log.printf("reset reason %d, chip rev %d, free internal %u, free PSRAM %u\n", (int)esp_reset_reason(), ESP.getChipRevision(),
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 
-    // Az SD-t a motor előtt csatoljuk: ha van kártya, a beállítások és a modellek rajta vannak (/anytx).
+    // The SD card is mounted before the engine: if there is a card, the settings and the models are on it (/anytx).
     hal_fs_set_sd(sd_begin());
     if (!sd_present()) Log.println("SD: no card - settings in internal flash, no sounds");
-    fsMount();                                 // a tároló a két taszk indulása előtt csatolva (a UI is olvas róla: home.bin)
+    fsMount();                                 // the storage is mounted before the two tasks start (the UI reads from it too: home.bin)
 
-    i2c_bus();                                 // a közös I2C-busz a taszkok előtt (érintés, kodek, ADS1115 osztozik rajta)
+    i2c_bus();                                 // the shared I2C bus before the tasks (touch, codec and ADS1115 share it)
     xTaskCreatePinnedToCore(engine_task, "engine", 12288, nullptr, 5, &engineTask, 1);
     xTaskCreatePinnedToCore(ui_task, "ui", 16384, nullptr, 2, nullptr, 0);
 }
 
-void loop() { vTaskDelete(nullptr); }        // minden a két taszkban fut
+void loop() { vTaskDelete(nullptr); }        // everything runs in the two tasks

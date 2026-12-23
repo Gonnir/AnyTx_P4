@@ -1,4 +1,4 @@
-// RP2040 I/O-bővítő: keret, zaj, újraszinkronizálás, kiesés. g++ -std=c++17 -Isrc -Isrc/engine -Ishared -Isim/host sim/test_iox.cpp
+// RP2040 I/O expander: frame, noise, resynchronisation, dropout. g++ -std=c++17 -Isrc -Isrc/engine -Ishared -Isim/host sim/test_iox.cpp
 #include "engine/iox_link.h"
 #include <stdio.h>
 #include <deque>
@@ -16,7 +16,7 @@ int main() {
     uint8_t w[IOX_FRAME_LEN]; CHECK(iox_encode(a, w) == 18);
     { IoxParser p; IoxState r; int n = 0; for (uint8_t b : w) n += p.push(b, r);
       CHECK(n == 1 && r.seq == 7 && r.buttons == 0x2A55 && r.adc[1] == 0x5AA5 && r.adc[2] == 32760 && r.adc[3] == 12345); }
-    // bármely egyetlen hibás bájt: a keret elvész, a következő megjön
+    // any single bad byte: that frame is lost, the next one arrives
     for (int k = 0; k < IOX_FRAME_LEN; k++) for (int bit = 0; bit < 8; bit++) {
         IoxParser p; IoxState r; int n = 0; uint8_t bad[IOX_FRAME_LEN]; memcpy(bad, w, sizeof bad); bad[k] ^= (uint8_t)(1 << bit);
         for (uint8_t b : bad) n += p.push(b, r);
@@ -24,14 +24,14 @@ int main() {
         for (int j = 0; j < 2; j++) for (uint8_t b : w) n += p.push(b, r);
         CHECK(n >= 1 && r.buttons == 0x2A55);
     }
-    // zaj (benne sok szinkronbájttal) a keretek között: hamis keret nincs, a keretek legalább fele megjön
+    // noise (with many sync bytes in it) between frames: no false frame, at least half of the frames arrive
     { std::mt19937 g(1); IoxParser p; IoxState r; int n = 0; bool wrong = false;
       for (int i = 0; i < 20000; i++) {
           int z = g() % 20; for (int j = 0; j < z; j++) { uint32_t v = g(); uint8_t b = v % 4 == 0 ? IOX_SYNC1 : v % 4 == 1 ? IOX_SYNC2 : (uint8_t)(v >> 8); if (p.push(b, r)) wrong = true; }
           for (uint8_t b : w) if (p.push(b, r)) { n++; if (r.adc[3] != 12345 || r.buttons != 0x2A55) wrong = true; }
       }
       printf("noise: %d / 20000 frames\n", n); CHECK(!wrong && n > 10000); }
-    // kapcsolat: keresés, él, 250 ms-ig tart, aztán minden elengedve
+    // connection: searching, alive, holds for 250 ms, then everything released
     { Fake q; IoxLink l; l.begin(nullptr); CHECK(l.status() == IOX_OFF && l.adc(0) < 0); l.poll(1);
       l.begin(&q); CHECK(q.fmt == AuxFormat::IOX_8N1 && q.baud == 115200 && l.status() == IOX_SEARCHING && l.adc(2) == -1);
       q.q.insert(q.q.end(), w, w + sizeof w); l.poll(1000); CHECK(l.ok() && l.adc(2) == 32760 && l.adc(4) == -1 && l.buttons() == 0x2A55);

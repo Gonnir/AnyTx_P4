@@ -1,6 +1,6 @@
 #pragma once
-// Output Setup: a kimenet típusa (CRSF / PPM), CRSF polaritás, huzalozás (újraindítással), automatikus
-// polaritás; PPM módban csatornaszám, keretidő, impulzusszélesség, polaritás. Mint az eredeti Link Setup.
+// Output Setup: type of the output (CRSF / PPM), CRSF polarity, wiring (with a restart), automatic
+// polarity; in PPM mode number of channels, frame time, pulse width, polarity. Like the original Link Setup.
 #include <lvgl.h>
 #include "../app/model.h"
 #include "../app/link_client.h"
@@ -15,6 +15,6 @@ void output_refresh();
 
 lv_obj_t* output_dbg_back();
 lv_obj_t* output_dbg_status();
-bool      output_dbg_visible(const char* title);   // az adott mező kártyája látszik-e
+bool      output_dbg_visible(const char* title);   // whether the card of the given field is visible
 
 } // namespace ui

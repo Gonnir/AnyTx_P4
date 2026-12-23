@@ -6,7 +6,7 @@ static i2c_master_bus_handle_t g_bus = nullptr;
 i2c_master_bus_handle_t i2c_bus() {
     if (g_bus) return g_bus;
     i2c_master_bus_config_t c = {};
-    c.i2c_port = I2C_NUM_0;   // a lap I2C-busza (az érintés, a kodek és a Qwiic osztozik rajta)
+    c.i2c_port = I2C_NUM_0;   // the board's I2C bus (shared by the touch, the codec and the Qwiic)
     c.sda_io_num = (gpio_num_t)PIN_I2C_SDA; c.scl_io_num = (gpio_num_t)PIN_I2C_SCL;
     c.clk_source = I2C_CLK_SRC_DEFAULT; c.glitch_ignore_cnt = 7;
     c.flags.enable_internal_pullup = true;

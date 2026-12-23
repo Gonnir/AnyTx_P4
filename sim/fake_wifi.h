@@ -1,5 +1,5 @@
 #pragma once
-// A panel Wi-Fi-jének szimulált vezérlője (a szimulátorhoz és a tesztekhez): ugyanaz a felület, mint a WifiManager-é.
+// Simulated controller of the panel's Wi-Fi (for the simulator and the tests): the same interface as WifiManager's.
 #include "../src/net/wifi_ctl.h"
 #include <string>
 #include <vector>

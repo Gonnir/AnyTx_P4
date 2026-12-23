@@ -1,16 +1,16 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  RP2040-Zero I/O-bővítő: a soros protokoll. Ezt a fájlt a bővítő (rp2040_io/), a motor és a szimulátor is használja.
+//  RP2040-Zero I/O expander: the serial protocol. Used by the expander (rp2040_io/), the engine and the simulator.
 //
-//  RP2040-Zero (Waveshare) lábai, mind a lap szélén:
-//    GP0        UART TX -> AnyTx (S3: IO16, P4: IO31)         GP1  UART RX (fenntartva)
-//    GP2..GP15  14 gomb / kapcsoló, GND-re húz (belső felhúzó)
-//    GP26..GP29 4 potméter: 3V3 és GND között, a csúszka a lábon
-//    GP16       a lap saját WS2812 LED-je (állapotjelzés)
+//  Pins of the RP2040-Zero (Waveshare), all on the edge of the board:
+//    GP0        UART TX -> AnyTx (S3: IO44, P4: IO31)         GP1  UART RX (reserved)
+//    GP2..GP15  14 buttons / switches, pull to GND (internal pull-up)
+//    GP26..GP29 4 potentiometers: between 3V3 and GND, the wiper on the pin
+//    GP16       the board's own WS2812 LED (status)
 //
-//  Vonal: 115200 8N1, csak a bővítő ad, 5 ms-onként (200 Hz) egy 18 bájtos keretet (~1,6 ms):
+//  Line: 115200 8N1, only the expander transmits, one 18-byte frame every 5 ms (200 Hz) (~1.6 ms):
 //    A5 5A | ver | len | seq fw btn_lo btn_hi adc0_lo adc0_hi ... adc3_hi | crc_lo crc_hi
-//  CRC16-CCITT-FALSE a ver..payload részen. Ismeretlen verzió vagy hossz: a keret eldobva.
+//  CRC16-CCITT-FALSE over ver..payload. Unknown version or length: the frame is dropped.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <stdint.h>
 #include <stddef.h>
@@ -25,13 +25,13 @@
 #define IOX_BTN_GPIO0  2
 #define IOX_ADCS       4           // GP26..GP29
 #define IOX_ADC_GPIO0  26
-#define IOX_ADC_MAX    32760       // a 12 bites ADC átlaga * 8
+#define IOX_ADC_MAX    32760       // average of the 12-bit ADC * 8
 #define IOX_PAYLOAD    12
 #define IOX_FRAME_LEN  (4 + IOX_PAYLOAD + 2)
 
 struct IoxState {
     uint8_t  seq = 0, fw = 0;
-    uint16_t buttons = 0;          // bit i = GP(2+i) lenyomva
+    uint16_t buttons = 0;          // bit i = GP(2+i) pressed
     uint16_t adc[IOX_ADCS] = {};   // 0..IOX_ADC_MAX
 };
 
@@ -50,8 +50,8 @@ static inline size_t iox_encode(const IoxState& s, uint8_t out[IOX_FRAME_LEN]) {
     return IOX_FRAME_LEN;
 }
 
-// Bájtonkénti vevő. Hibás keret után a már vett bájtokban keresi tovább a következő kezdetét, így egy zajbájt
-// legfeljebb egy keretbe kerül.
+// Byte-by-byte receiver. After a bad frame it keeps looking for the start of the next one in the bytes already received, so a noise
+// byte costs at most one frame.
 class IoxParser {
 public:
     bool push(uint8_t b, IoxState& out) {

@@ -1,21 +1,21 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  A lap saját része: ennyit kell egy új lapnak megvalósítania (src/hw/p4/, src/hw/s3/).
-//    board_pins.h   lábak és a lap állandói (a fordító a -Isrc/hw/<lap> útvonalon találja meg)
-//    display.cpp    kijelző, érintés, háttérvilágítás (hw/display.h)
-//    board.cpp      az alábbi függvények
-//  Minden más a src/hw-ben közös: motor-HAL, USB host és joystick, hang, SD-lista, gombok, akku, LVGL-memória.
+//  The board's own part: this is all a new board has to implement (src/hw/p4/, src/hw/s3/).
+//    board_pins.h   pins and constants of the board (the compiler finds it on the -Isrc/hw/<board> path)
+//    display.cpp    display, touch, backlight (hw/display.h)
+//    board.cpp      the functions below
+//  Everything else in src/hw is common: engine HAL, USB host and joystick, sound, SD list, buttons, battery, LVGL memory.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <stdint.h>
 namespace fs { class FS; }
 
-const char* board_name();              // a naplóba: "ESP32-P4, JC4880P443"
-void        board_early_init();        // a setup() elején, a Serial előtt
-void        board_early_log();         // ugyanennek az eredménye a naplóba, a Serial után
+const char* board_name();              // for the log: "ESP32-P4, JC4880P443"
+void        board_early_init();        // at the start of setup(), before Serial
+void        board_early_log();         // the result of the same for the log, after Serial
 
-bool     board_sd_mount();             // csatolás a /sdcard pontra; false: nincs kártya
+bool     board_sd_mount();             // mounting at /sdcard; false: no card
 uint64_t board_sd_bytes();
 fs::FS&  board_sd_fs();
 
-void     board_amp_mute();             // a hang indítása előtt: az erősítő ki (ha kapcsolható)
-bool     board_codec_begin();          // az I2S órajelek indulása után: kodek és erősítő be
+void     board_amp_mute();             // before starting the sound: amplifier off (if it can be switched)
+bool     board_codec_begin();          // after the I2S clocks have started: codec and amplifier on

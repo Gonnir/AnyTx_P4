@@ -7,23 +7,23 @@
 #include "hal.h"
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Fájlrendszer
+//  File system
 //
-//  Minden tartós adat a LittleFS-partíción van (ESP32-n a "spiffs" címkéjű partíció, a
-//  hal_fs_root() alá csatolva; hoston egy közönséges mappa):
-//      /settings.bin      globális beállítások
-//      /p/VVVVPPPP        egy fájl USB-vezérlőnként / slotonként
-//  A partíció a firmware-frissítést túléli (csak az alkalmazás-partíció íródik).
-//  A hozzáférés sima POSIX stdio-val megy, így ugyanaz a kód fut a lapon és a hoston.
+//  All persistent data is on the LittleFS partition (on the ESP32 the partition labelled "spiffs",
+//  mounted under hal_fs_root(); an ordinary folder on the host):
+//      /settings.bin      global settings
+//      /p/VVVVPPPP        one file per USB controller / slot
+//  The partition survives a firmware update (only the application partition is written).
+//  Access goes through plain POSIX stdio, so the same code runs on the board and on the host.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 #define FS_SETTINGS   "/settings.bin"
 #define FS_SETTINGS_T "/settings.tmp"
 #define FS_PROFILE_DIR "/p"
 
-// A motor köréből minden kártyaművelet a háttértaszkon fut, közben a vezérlés tovább megy (hal_fs_run). Egymásba ágyazható.
+// From the engine loop every card operation runs on the background task while control keeps going (hal_fs_run). Can be nested.
 template <typename F> inline void fsRun(F fn) { hal_fs_run([](void* p) { (*(F*)p)(); }, &fn); }
-// Amíg él, a várakozás alatt a motor az utolsó csatornaértékeket küldi, nem kever: a rádió és a modell cseréje közben a beállítás vegyes.
+// While it is alive, the engine sends the last channel values during the wait and does not mix: while the radio and the model are being replaced the settings are mixed.
 inline int& fsHoldCount() { static int n = 0; return n; }
 struct FsHold { FsHold() { fsHoldCount()++; } ~FsHold() { fsHoldCount()--; } FsHold(const FsHold&) = delete; };
 
@@ -41,7 +41,7 @@ inline bool fsMount() {
     return ok;
 }
 
-// A fájl tartalmát olvassa be (legfeljebb max bájtot). -1: nincs ilyen fájl.
+// Reads the contents of the file (at most max bytes). -1: no such file.
 inline long fsReadFile(const char* rel, void* buf, size_t max) {
     char p[64]; fsPath(p, sizeof p, rel);
     long got = -1;
@@ -54,7 +54,7 @@ inline long fsReadFile(const char* rel, void* buf, size_t max) {
     return got;
 }
 
-// Ideiglenes fájlba ír, majd átnevezi: egy megszakadt írás nem hagy félkész fájlt.
+// Writes to a temporary file, then renames it: an interrupted write leaves no half-finished file.
 inline bool fsWriteFile(const char* rel, const char* tmp_rel, const void* data, size_t n) {
     char p[64], t[64]; fsPath(p, sizeof p, rel); fsPath(t, sizeof t, tmp_rel);
     bool ok = false;
@@ -71,7 +71,7 @@ inline bool fsWriteFile(const char* rel, const char* tmp_rel, const void* data, 
     return ok;
 }
 
-// Helyben felülír egy darabot (a profil átnevezése így nem változtatja meg a fájl hosszát).
+// Overwrites a part in place (so renaming the profile does not change the length of the file).
 inline bool fsPatchFile(const char* rel, long offset, const void* data, size_t n) {
     char p[64]; fsPath(p, sizeof p, rel);
     bool ok = false;

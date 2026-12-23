@@ -27,10 +27,10 @@ struct Ctx {
 void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 void setline(int i, const char* t, uint32_t color) { set_text_if_changed(c.line[i], t); lv_obj_set_style_text_color(c.line[i], col(color), 0); snprintf(c.text[i], sizeof c.text[i], "%s", t); }
 
-// ── hálózatválasztás és jelszó ─────────────────────────────────────────────────
+// ── network selection and password ─────────────────────────────────────────────────
 void pass_done(bool ok, const char* text, void*) {
     if (!ok) return;
-    c.w->setStation(c.pendSsid, text);                       // üres jelszó = nyílt hálózat
+    c.w->setStation(c.pendSsid, text);                       // empty password = open network
     wireless_refresh();
 }
 void open_pass_kb(lv_timer_t* t) {
@@ -48,7 +48,7 @@ void open_name_kb(lv_timer_t* t) { lv_timer_delete(t); textkb_open_ex("Network n
 void net_picked(int i, void*) {
     if (i < 0 || i >= c.nitems) return;
     if (!c.lastWasNet[i]) { lv_timer_t* t = lv_timer_create(open_name_kb, 60, nullptr); lv_timer_set_repeat_count(t, 1); return; }   // "Other network..."
-    WifiScanItem it; if (!c.w->scanItem(i, it)) return;          // a lista elemei 1:1-ben a keresési találatok, a végén az "Other network..." 
+    WifiScanItem it; if (!c.w->scanItem(i, it)) return;          // the items of the list are 1:1 the search results, with "Other network..." at the end 
     snprintf(c.pendSsid, sizeof c.pendSsid, "%s", it.ssid); c.pendSecure = it.secure;
     if (!it.secure) { c.w->setStation(it.ssid, ""); wireless_refresh(); return; }
     lv_timer_t* t = lv_timer_create(open_pass_kb, 60, nullptr); lv_timer_set_repeat_count(t, 1);
@@ -85,7 +85,7 @@ void back_click(lv_event_t*) { wireless_close(); if (c.onBack) c.onBack(); }
 
 void wireless_build(lv_obj_t* parent, WifiCtl* wifi, void (*onBack)()) {
     c.w = wifi; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Wireless", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
@@ -93,7 +93,7 @@ void wireless_build(lv_obj_t* parent, WifiCtl* wifi, void (*onBack)()) {
     lv_obj_t* r;
     r = row_card(c.list, "Wi-Fi", "For the Companion web app");
     c.mode = choice_field_create(r, "Wi-Fi", MODE_OPTS, 3, 0, mode_cb, nullptr); row_right(c.mode);
-    // állapotkártya: négy sor
+    // status card: four rows
     c.card = make_card(c.list, 0, 0, 464, SY(104), SY(16));
     for (int i = 0; i < 4; i++) {
         c.line[i] = make_label(c.card, " ", i == 0 ? F16 : F14, i == 0 ? TEXT : MUTED);

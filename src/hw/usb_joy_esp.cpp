@@ -1,14 +1,14 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-//  USB joystick (OutputMode::USB_JOY): a nagysebességű ("High speed") USB-C port HID-eszköz lesz,
-//  a PC-n "AnyTx Joystick" játékvezérlőként jelenik meg (Windows: joy.cpl, Linux: /dev/input/js*,
-//  macOS: HID gamepad). Illesztőprogram nem kell.
+//  USB joystick (OutputMode::USB_JOY): the "High speed" USB-C port becomes a HID device,
+//  and appears on the PC as the "AnyTx Joystick" game controller (Windows: joy.cpl, Linux: /dev/input/js*,
+//  macOS: HID gamepad). No driver is needed.
 //
-//  8 tengely (X, Y, Z, Rx, Ry, Rz, Slider, Dial; 16 bit, ±32767) + 32 gomb, report-azonosító nélkül,
-//  20 bájt. A csatornák leképezése a config.h joyFromChannels() függvényében van.
+//  8 axes (X, Y, Z, Rx, Ry, Rz, Slider, Dial; 16 bit, ±32767) + 32 buttons, without a report id,
+//  20 bytes. The mapping of the channels is in joyFromChannels() in config.h.
 //
-//  A motor (2 kHz) csak beírja a legutóbbi állapotot; a küldést egy kis taszk végzi: változáskor
-//  azonnal (legfeljebb 1 kHz-cel), változatlan állapotnál 100 ms-onként (életjel).
-//  A TinyUSB az Arduino-magé (USB.h / USBHID.h): P4-en a HS OTG-n (rhport 1) fut.
+//  The engine (2 kHz) only writes the latest state; sending is done by a small task: on a change
+//  immediately (at 1 kHz at most), with an unchanged state every 100 ms (sign of life).
+//  TinyUSB belongs to the Arduino core (USB.h / USBHID.h): on the P4 it runs on the HS OTG (rhport 1).
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "log.h"
 #include <Arduino.h>
@@ -69,7 +69,7 @@ void joy_task(void*) {
         if (!changed && millis() - last < 100) continue;
         if (g_hid.SendReport(0, &r, sizeof r, 4)) { g_sent = r; last = millis(); }
         else { portENTER_CRITICAL(&g_mux); g_dirty = true; portEXIT_CRITICAL(&g_mux); }
-        vTaskDelay(1);                                   // legfeljebb ~1 kHz: a PC úgysem olvassa gyorsabban
+        vTaskDelay(1);                                   // ~1 kHz at most: the PC does not read faster anyway
     }
 }
 
@@ -79,12 +79,12 @@ bool hal_joy_begin() {
     if (g_task) return true;
     USBHID::addDevice(&g_dev, sizeof DESC);
     g_hid.begin();
-    if (BOARD_USB_SHARED) {                              // egyetlen port: a joystick mellett soros port is (napló, feltöltés)
+    if (BOARD_USB_SHARED) {                              // a single port: beside the joystick there is a serial port too (log, upload)
         USBCDC* cdc = new USBCDC(0);
         cdc->setTxTimeoutMs(0); cdc->begin(115200);
         Log.addPort(cdc);
     }
-    USB.VID(0x1209); USB.PID(BOARD_USB_SHARED ? 0x0008 : 0x0007);                    // pid.codes teszt-azonosító (saját, nem terjesztett eszközhöz)
+    USB.VID(0x1209); USB.PID(BOARD_USB_SHARED ? 0x0008 : 0x0007);                    // pid.codes test id (for one's own device, not for distribution)
     USB.manufacturerName("AnyTx");
     USB.productName("AnyTx Joystick");
     USB.serialNumber(BOARD_USB_SERIAL);

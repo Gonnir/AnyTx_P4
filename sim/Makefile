@@ -1,8 +1,8 @@
-# Hoston futó teljes rendszer-szimulátor: LVGL + a valódi UI + a valódi AnyTx-motor (src/engine)
-# a memórián belüli linken, szimulált ELRS-modullal és USB gamepaddal. Hardver nem kell.
-#   make PROFILE=p4|s3 LVGL=/útvonal/lvgl     (LVGL 9.2.2 forrása; PlatformIO után: ../.pio/libdeps/jc4880p443_r3/lvgl)
-#   A program: build/<profil>/ui_sim [téma]; egy üres mappából indítsd (oda ír: shots/, anytx_sim_fs/).
-# Az LVGL mindkét profilhoz ugyanaz (build/lv), csak egyszer fordul le.
+# Full system simulator running on the host: LVGL + the real UI + the real AnyTx engine (src/engine)
+# over the in-memory link, with a simulated ELRS module and USB gamepad. No hardware needed.
+#   make PROFILE=p4|s3 LVGL=/path/to/lvgl     (LVGL 9.2.2 source; after a PlatformIO build: ../.pio/libdeps/jc4880p443_r3/lvgl)
+#   The program: build/<profile>/ui_sim [theme]; start it from an empty folder (it writes there: shots/, anytx_sim_fs/).
+# LVGL is the same for both profiles (build/lv), it is compiled only once.
 PROFILE ?= p4
 LVGL ?= ../.pio/libdeps/jc4880p443_r3/lvgl
 OUT  ?= build
@@ -39,7 +39,7 @@ $(OUT)/lv/app/%.o: ../src/%.c
 $(APP)/sim/%.o: %.cpp sim_engine.h fake_wifi.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
-# a tárgyfájlok listája fájlban: Windowson a parancssor hossza korlátos
+# the list of object files goes into a file: the command line length is limited on Windows
 $(APP)/ui_sim: $(LVOBJ) $(OBJ)
 	$(file >$(APP)/objs.rsp,$^)
 	@$(CXX) @$(APP)/objs.rsp -o $@ -lm

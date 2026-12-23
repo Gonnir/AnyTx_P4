@@ -1,8 +1,8 @@
 #pragma once
-// Hardveres bemenetek hordozható magja (az Arduino-rétegtől független, hoston tesztelhető): gomb-szűrő és kvadratúra-dekóder.
+// Portable core of the hardware inputs (independent of the Arduino layer, testable on the host): button filter and quadrature decoder.
 #include <stdint.h>
 
-// Gomb-szűrő: a nyers állapotnak DEBOUNCE_MS-ig stabilnak kell lennie. update() igaz, ha a szűrt állapot változott.
+// Button filter: the raw state has to be stable for DEBOUNCE_MS. update() is true if the filtered state changed.
 struct BtnFilter {
     static constexpr uint32_t DEBOUNCE_MS = 20;
     bool state = false, raw = false; uint32_t since = 0;
@@ -13,13 +13,13 @@ struct BtnFilter {
     }
 };
 
-// Kvadratúra-dekóder: az A/B jel minden érvényes váltása negyed lépés (±1); a pattogás oda-vissza kioltja önmagát,
-// a kihagyott (érvénytelen) váltás nem számít. Egy kattanás (detent) = `stepsPerDetent` negyedlépés (4: teljes, 2: fél).
-// step() +1 / -1 értéket ad egy kattanás elérésekor, különben 0. ISR-ből is hívható (egy bájt + egy előjeles szám az állapot).
+// Quadrature decoder: every valid transition of the A/B signal is a quarter step (±1); bouncing back and forth cancels itself out,
+// a skipped (invalid) transition does not count. One detent = `stepsPerDetent` quarter steps (4: full, 2: half).
+// step() returns +1 / -1 when a detent is reached, otherwise 0. Can be called from an ISR too (the state is one byte + one signed number).
 struct QuadDecoder {
     uint8_t stepsPerDetent = 4; uint8_t old = 0; int8_t acc = 0; bool primed = false;
     int step(bool a, bool b) {
-        // régi(2 bit) << 2 | új(2 bit) -> ±1 / 0; a kód: 00 01 11 10 sorrend az egyik irány
+        // old(2 bits) << 2 | new(2 bits) -> ±1 / 0; the code: the order 00 01 11 10 is one direction
         static const int8_t t[16] = { 0, +1, -1, 0,   -1, 0, 0, +1,   +1, 0, 0, -1,   0, -1, +1, 0 };
         uint8_t nw = (uint8_t)((a ? 1 : 0) | (b ? 2 : 0));
         if (!primed) { primed = true; old = nw; return 0; }

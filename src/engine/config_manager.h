@@ -38,7 +38,7 @@ public:
         cfg.version = CONFIG_VERSION;
         _dirty = false;
 
-        hal_fs_save_wait();                        // egy régebbi háttérírás ne írja felül utólag
+        hal_fs_save_wait();                        // an older background write should not overwrite it afterwards
         return _fs && fsSaveRecord(FS_SETTINGS, FS_SETTINGS_T, cfg);
     }
 
@@ -54,7 +54,7 @@ public:
         cfg.magic = CONFIG_MAGIC; cfg.version = CONFIG_VERSION;
         int r = _fs ? hal_fs_save_async(FS_SETTINGS, FS_SETTINGS_T, &cfg, sizeof cfg) : -1;
         if (r < 0) return save();
-        if (r == 0) return false;                  // még az előző íródik: a módosítás megmarad, a következő kör újra próbálja
+        if (r == 0) return false;                  // the previous one is still being written: the change is kept, the next round tries again
         _dirty = false;
         return true;
     }
@@ -79,7 +79,7 @@ private:
     // A file written by different firmware may hold values this build cannot
     // use. Clamp anything that would otherwise misbehave.
 public:
-    // A panel egy lábának beállítása: tengely csak analóg lábon, a kalibráció 0..4095 és rendezett.
+    // Setting of one panel pin: axis only on an analog pin, the calibration is 0..4095 and ordered.
     static void sanitisePin(PanelPinCfg& p, uint8_t slot) {
         if ((uint8_t)p.func > (uint8_t)PanelFunc::AXIS) p.func = PanelFunc::OFF;
         if (p.func == PanelFunc::AXIS && !panelPinAnalog(slot)) p.func = PanelFunc::OFF;
@@ -89,7 +89,7 @@ public:
     }
 private:
     void sanitise() {
-        normConfigBools(cfg);                     // előbb: a további ellenőrzések már érvényes bool-okat látnak
+        normConfigBools(cfg);                     // first: the further checks then see valid bools
         if ((uint8_t)cfg.mode >= (uint8_t)DeviceMode::_COUNT)
             cfg.mode = DeviceMode::USB_INPUT;
         if (cfg.thr_ch >= CRSF_NUM_CHANNELS) cfg.thr_ch = 2;
@@ -104,14 +104,14 @@ private:
             if (cfg.rd.cal[i].deadband > 25) cfg.rd.cal[i].deadband = 0;
 
         for (uint8_t i = 0; i < PANEL_SLOTS; i++) sanitisePin(panelSlotCfg(cfg, i), i);
-        if ((uint8_t)cfg.out_mode > (uint8_t)OutputMode::USB_JOY) cfg.out_mode = OutputMode::CRSF;   // a régi Bluetooth (3) is
-        if (cfg.md.profile_out > 3) cfg.md.profile_out = 0;   // a régi Bluetooth (4): a készülék alapja
+        if ((uint8_t)cfg.out_mode > (uint8_t)OutputMode::USB_JOY) cfg.out_mode = OutputMode::CRSF;   // the old Bluetooth (3) too
+        if (cfg.md.profile_out > 3) cfg.md.profile_out = 0;   // the old Bluetooth (4): the device default
 
         // hid_port out of range would match no interface at all, so no
         // controller would ever be adopted - a silent total failure.
         if (cfg.hid_port > 1) cfg.hid_port = 0;
         if (cfg.usb_port > 1) cfg.usb_port = 0;
 
-        // A modell és a rádió tartalmát a normModelData / normRadioData ellenőrzi (normConfigBools).
+        // The contents of the model and the radio are checked by normModelData / normRadioData (normConfigBools).
     }
 };

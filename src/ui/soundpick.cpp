@@ -17,16 +17,16 @@ struct Pick {
     bool open = false; char title[40] = {}; uint16_t cur = 0; SoundPickCb cb = nullptr; void* user = nullptr;
     char query[24] = {};
     lv_obj_t *backdrop = nullptr, *searchBox = nullptr, *searchLbl = nullptr, *clearBtn = nullptr, *cancel = nullptr, *list = nullptr, *info = nullptr;
-    int rows = 0; lv_obj_t *item[MAX_ROWS + 2] = {}, *prev[MAX_ROWS + 2] = {}; int itemTrack[MAX_ROWS + 2] = {};   // + "Off" + a kiválasztott
+    int rows = 0; lv_obj_t *item[MAX_ROWS + 2] = {}, *prev[MAX_ROWS + 2] = {}; int itemTrack[MAX_ROWS + 2] = {};   // + "Off" + the selected one
     uint16_t order[SoundIndex::MAX]; int nOrder = 0;
-    const char* zeroList = nullptr;   // a 0-s sor felirata (nullptr: "Off (no sound)")
+    const char* zeroList = nullptr;   // label of row 0 (nullptr: "Off (no sound)")
 } p;
 
 // "0114_hello world.wav" -> "hello world"; "SYSTEM/hello.wav" -> "hello"
 void pretty(const char* file, char* out, size_t n) {
     const char* sl = strrchr(file, '/'); if (sl) file = sl + 1;
     const char* s = file; while (isdigit((unsigned char)*s)) s++;
-    if (!*s || *s == '.') s = file;                                    // "0042.wav": a szám maga a név
+    if (!*s || *s == '.') s = file;                                    // "0042.wav": the number itself is the name
     while (*s == '_' || *s == '-' || *s == ' ' || *s == '.') s++;
     size_t k = 0; for (; *s && k + 1 < n; s++, k++) out[k] = *s == '_' ? ' ' : *s;
     out[k] = 0; char* d = strrchr(out, '.'); if (d) *d = 0;
@@ -37,12 +37,12 @@ bool contains_ci(const char* hay, const char* needle) {
     for (; *hay; hay++) { size_t i = 0; while (i < nl && hay[i] && tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i])) i++; if (i == nl) return true; }
     return false;
 }
-// a listában mutatott név: az EdgeTX-csomag szövege ("telemetry lost"), különben a fájlnévből
+// the name shown in the list: the text of the EdgeTX pack ("telemetry lost"), otherwise from the file name
 void display_name(int idx, char* out, size_t n) {
     const char* t = catalog->textAt(idx);
     if (t) snprintf(out, n, "%s", t); else pretty(catalog->nameAt(idx), out, n);
 }
-// rendezés: 0 = saját fájl (2000+), 1 = mondat / eseményhang, 2 = kimondott szám ("42", "point five" nem az)
+// sorting: 0 = own file (2000+), 1 = phrase / event sound, 2 = spoken number ("42"; "point five" is not one)
 uint32_t sort_key(int idx) {
     uint16_t id = catalog->idAt(idx); const char* t = catalog->textAt(idx);
     int rank = 1;
@@ -81,7 +81,7 @@ void rebuild() {
     lv_obj_clean(p.list); p.rows = 0;
     char num[8], nm[48]; int shown = 0, matches = 0;
     if (!p.query[0]) add_row(0, "-", p.zeroList ? p.zeroList : "Off (no sound)", p.cur == 0, false);
-    // a kiválasztott hang mindig látszik (a lista csak az első MAX_ROWS találatot mutatja)
+    // the selected sound is always visible (the list shows only the first MAX_ROWS hits)
     int curIdx = -1;
     if (!p.query[0] && p.cur) for (int i = 0; i < p.nOrder && curIdx < 0; i++) if (catalog->idAt(p.order[i]) == p.cur && i >= MAX_ROWS - 1) curIdx = p.order[i];
     if (curIdx >= 0) { display_name(curIdx, nm, sizeof nm); snprintf(num, sizeof num, "%u", p.cur); add_row(p.cur, num, nm, true, true); }
@@ -89,7 +89,7 @@ void rebuild() {
         int idx = p.order[i]; display_name(idx, nm, sizeof nm);
         char hay[96]; snprintf(hay, sizeof hay, "%u %s %s", catalog->idAt(idx), nm, catalog->nameAt(idx));
         if (!contains_ci(hay, p.query)) continue;
-        if (idx == curIdx) continue;                                   // már fent van
+        if (idx == curIdx) continue;                                   // already there
         matches++;
         if (shown >= MAX_ROWS) continue;
         snprintf(num, sizeof num, "%u", catalog->idAt(idx));
@@ -135,7 +135,7 @@ void soundpick_open(const char* title, uint16_t cur, SoundPickCb cb, void* user)
     if (p.open) return;
     p.open = true; p.zeroList = nullptr; p.cur = cur; p.cb = cb; p.user = user; p.query[0] = 0; snprintf(p.title, sizeof p.title, "%s", title ? title : "Sound");
     p.nOrder = 0;
-    if (catalog) {                                                // saját fájlok, mondatok, végül a számok; azon belül azonosító szerint
+    if (catalog) {                                                // own files, phrases, finally the numbers; within those by id
         for (int i = 0; i < catalog->count(); i++) {
             uint32_t ki = sort_key(i);
             int j = p.nOrder++; while (j > 0 && sort_key(p.order[j - 1]) > ki) { p.order[j] = p.order[j - 1]; j--; }
@@ -163,7 +163,7 @@ void soundpick_open(const char* title, uint16_t cur, SoundPickCb cb, void* user)
     p.list = lv_obj_create(bd); lv_obj_remove_style_all(p.list); lv_obj_set_pos(p.list, 10, SY(122)); lv_obj_set_size(p.list, 460, SCR_H - SY(122) - SY(12));
     lv_obj_set_flex_flow(p.list, LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_row(p.list, SY(6), 0); scroll_style(p.list);
     rebuild();
-    // az éppen kiválasztott sort a látható részre görgetjük
+    // the currently selected row is scrolled into the visible part
     for (int i = 0; i < p.rows; i++) if (p.itemTrack[i] == (int)p.cur && p.cur) { lv_obj_scroll_to_view(p.item[i], LV_ANIM_OFF); break; }
     fade_in(bd, 140);
 }

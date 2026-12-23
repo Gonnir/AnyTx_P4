@@ -10,11 +10,11 @@
 namespace ui {
 
 namespace {
-// ── operandus-fajták a választókhoz ──
+// ── operand kinds for the pickers ──
 const uint8_t     AN_KINDS[] = { LSO_INPUT, LSO_AXIS, LSO_CHANNEL, LSO_VAXIS, LSO_PAXIS, LSO_TRIM, LSO_GVAR, LSO_TELEM, LSO_TIMER };
 const char* const AN_NAMES[] = { "Input (I1..)", "Stick / axis", "Channel output", "Virtual axis", "Panel pot", "Trim", "Global variable", "Telemetry", "Timer" };
 const int         N_AN = 9;
-const uint8_t     BO_KINDS[] = { LSO_NONE, LSO_BUTTON, LSO_VIRT, LSO_PBTN, LSO_LOGIC };    // a 0. (None) csak az ÉS-nél
+const uint8_t     BO_KINDS[] = { LSO_NONE, LSO_BUTTON, LSO_VIRT, LSO_PBTN, LSO_LOGIC };    // item 0 (None) only for the AND
 const char* const BO_NAMES[] = { "None", "Input button", "Virtual button", "Panel button", "Logic switch" };
 const uint8_t     FN_ORDER[] = { LS_NONE, LS_A_GT_X, LS_A_LT_X, LS_ABS_GT_X, LS_ABS_LT_X, LS_A_GT_B, LS_A_LT_B, LS_AND, LS_OR, LS_XOR, LS_STICKY, LS_TIMER };
 const char* const FN_NAMES[] = { "None", "a > x", "a < x", "|a| > x", "|a| < x", "a > b", "a < b", "a AND b", "a OR b", "a XOR b", "Sticky (a on, b off)", "Timer (on / off)" };
@@ -23,7 +23,7 @@ char        g_axisN[16][24], g_btnN[32][24], g_chN[16][20], g_tmN[4][10], g_lsN[
 const char* g_axisO[16]; const char* g_btnO[32]; const char* g_chO[16]; const char* g_tmO[4]; const char* g_lsO[LS_MAX];
 const char* g_inO[16]; const char* g_trO[8]; const char* g_gvO[GVAR_MAX]; const char* g_paxO[LINK_PANEL_SLOTS]; const char* g_pbtO[LINK_PANEL_BTNS];
 const char* const g_maxO[1] = { "MAX (100%)" };
-uint8_t     g_telS[TS_COUNT]; const char* g_telO[TS_COUNT]; int g_telN = 0;      // számszerű szenzorok
+uint8_t     g_telS[TS_COUNT]; const char* g_telO[TS_COUNT]; int g_telN = 0;      // numeric sensors
 
 const NumSpec S_PCT   = { -100, 100, 1, 0, "%", "Logic value" };
 const NumSpec S_APCT  = { 0, 100, 1, 0, "%", "Logic value" };
@@ -39,7 +39,7 @@ struct Ctx {
     lv_obj_t *page = nullptr, *back = nullptr, *title = nullptr;
     lv_obj_t *list = nullptr, *row[LS_MAX] = {}, *hint[LS_MAX] = {}, *dot[LS_MAX] = {};
     lv_obj_t *edit = nullptr, *stateLbl = nullptr;
-    // a szerkesztő mezői (újraépülnek, ha a szerkezet változik)
+    // the editor's fields (rebuilt if the structure changes)
     lv_obj_t *fn = nullptr, *aK = nullptr, *aI = nullptr, *bK = nullptr, *bI = nullptr, *aNot = nullptr, *bNot = nullptr,
              *x = nullptr, *on = nullptr, *off = nullptr, *andK = nullptr, *andI = nullptr, *andNot = nullptr, *dly = nullptr, *dur = nullptr;
     int sel = -1; bool open = false; uint32_t sig = 0xFFFFFFFF; uint16_t lastState = 0xFFFF;
@@ -48,9 +48,9 @@ struct Ctx {
 
 void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
-// Egy fajta elemei a választóhoz (a nevek frissen: a vezérlők, bemenetek, GV-k neve változhat)
+// Items of one kind for the picker (the names fresh: the names of controls, inputs and GVs may change)
 template <size_t L> void fill_names(uint8_t t, char (*buf)[L], const char** o, int cnt) { for (int i = 0; i < cnt; i++) { logic_op_label(t, (uint8_t)i, buf[i], L); o[i] = buf[i]; } }
-// a panel-források közül csak azok, amelyek ezen a lapon léteznek
+// of the panel sources only those that exist on this board
 template <size_t L> int fill_panel(uint8_t t, char (*buf)[L], const char** o) {
     int k = 0; for (int i; (i = pio_src_at(t == LSO_PAXIS, k)) >= 0; k++) { logic_op_label(t, (uint8_t)i, buf[k], L); o[k] = buf[k]; } return k;
 }
@@ -75,7 +75,7 @@ const char* const* items_of(uint8_t t, int* n) {
 int item_pos(uint8_t t, uint8_t idx) { if (t == LSO_PAXIS || t == LSO_PBTN) return pio_src_pos(t == LSO_PAXIS, idx); if (t != LSO_TELEM) return idx; for (int i = 0; i < g_telN; i++) if (g_telS[i] == idx) return i; return 0; }
 uint8_t item_idx(uint8_t t, int pos) { if (t == LSO_PAXIS || t == LSO_PBTN) { int i = pio_src_at(t == LSO_PAXIS, pos); return (uint8_t)(i < 0 ? 0 : i); } return t == LSO_TELEM ? g_telS[pos < g_telN ? pos : 0] : (uint8_t)pos; }
 
-// Az x értéke szövegként, a forrás egységében
+// The value of x as text, in the source's unit
 void x_text(uint8_t at, uint8_t ai, int32_t x, char* b, size_t n) {
     if (at == LSO_TELEM && ai < TS_COUNT) {
         const TelemSensor& s = TELEM_SENSORS[ai]; char v[20]; telem_fmt_num(x, s.dec, v, sizeof v);
@@ -85,7 +85,7 @@ void x_text(uint8_t at, uint8_t ai, int32_t x, char* b, size_t n) {
     else snprintf(b, n, "%ld%%", (long)x);
 }
 
-// A kapcsoló érvényessé tétele szerkesztés után (függvényváltáskor ésszerű alapértékek)
+// Making the switch valid after editing (sensible defaults when the function changes)
 void fixup(WireLogic& l) {
     if (l.func == LS_NONE) { l = WireLogic{}; return; }
     if (ls_func_cmp_x(l.func) || ls_func_cmp_b(l.func)) {
@@ -131,7 +131,7 @@ void row_click(lv_event_t* e) { c.sel = (int)(intptr_t)lv_event_get_user_data(e)
 
 int kind_pos(const uint8_t* kinds, int n, uint8_t t) { for (int i = 0; i < n; i++) if (kinds[i] == t) return i; return 0; }
 
-// Fajta + elem mezőpár egy sorban-sorban. which: 0 = a, 1 = b, 2 = ÉS
+// Kind + item field pair on two rows. which: 0 = a, 1 = b, 2 = AND
 void op_rows(int which, bool analog, const WireLogic& l) {
     static const char* const KT[3] = { "Logic A source", "Logic B source", "Logic AND source" };
     static const char* const IT[3] = { "Logic A", "Logic B", "Logic AND" };
@@ -166,7 +166,7 @@ void op_rows(int which, bool analog, const WireLogic& l) {
         }); }, (void*)(intptr_t)which);
     row_right(f);
     if (which == 0) c.aI = f; else if (which == 1) c.bI = f; else c.andI = f;
-    if (!analog) {                                                               // tagadás: "nem"
+    if (!analog) {                                                               // negation: "not"
         lv_obj_t* nr = row_card(c.edit, which == 0 ? "Invert a" : which == 1 ? "Invert b" : "Invert AND switch", "On = when it is NOT active");
         lv_obj_set_style_bg_color(nr, col(SUBROW), 0);
         uint8_t bit = which == 0 ? LS_NEG_A : which == 1 ? LS_NEG_B : LS_NEG_AND;
@@ -229,9 +229,9 @@ void build_edit() {
 }
 } // namespace
 
-// ── szövegek ──
+// ── texts ──
 const char* logic_op_label(uint8_t t, uint8_t i, char* b, size_t n) {
-    // a betanított vezérlő neve (a rádióé), ha van
+    // name of the taught control (the radio's), if it has one
     if (c.m && (t == LSO_AXIS || t == LSO_BUTTON || t == LSO_PAXIS || t == LSO_PBTN))
         for (const auto& k : c.m->ctl) if (k.type == t && k.idx == i && k.name[0]) { char nm[CTL_NAME + 1]; snprintf(b, n, "%s", io_name(k.name, CTL_NAME, nm, sizeof nm)); return b; }
     switch (t) {
@@ -296,7 +296,7 @@ void logic_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)())
     g_telN = 0; for (int s = 1; s < TS_COUNT; s++) if (TELEM_SENSORS[s].numeric) { g_telS[g_telN] = (uint8_t)s; g_telO[g_telN] = TELEM_SENSORS[s].name; g_telN++; }
     logic_ls_opts();
 
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Logic switches", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
@@ -329,7 +329,7 @@ void logic_refresh() {
         return;
     }
     const WireLogic& l = c.m->ls[c.sel];
-    if (struct_sig(l) != c.sig) { build_edit(); }                     // a szerkezet változott: újraépül
+    if (struct_sig(l) != c.sig) { build_edit(); }                     // the structure changed: rebuild
     else {
         int fp = 0; for (int i = 0; i < (int)sizeof FN_ORDER; i++) if (FN_ORDER[i] == l.func) fp = i;
         if (c.fn && !choice_field_busy(c.fn)) choice_field_set(c.fn, fp);

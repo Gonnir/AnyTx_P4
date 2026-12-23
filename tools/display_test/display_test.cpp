@@ -1,8 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Kijelző-diagnosztika (JC4880P443): LVGL és AnyTx nélkül.
-//  - Soros napló (USB-C "FULL SPEED" port, 115200): chip rev, PSRAM, minden lépés eredménye.
-//  - Háttérvilágítás 100 %, majd a teljes kép 2 s-onként: piros, zöld, kék, fehér, színcsíkok.
-//  - Érintésre kiírja a koordinátát (GT911).
+//  Display diagnostics (JC4880P443): without LVGL and AnyTx.
+//  - Serial log (USB-C "FULL SPEED" port, 115200): chip rev, PSRAM, the result of every step.
+//  - Backlight 100 %, then the whole picture every 2 s: red, green, blue, white, colour bars.
+//  - Prints the coordinates on touch (GT911).
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <Arduino.h>
 #include "esp_lcd_panel_ops.h"
@@ -15,7 +15,7 @@
 #include "board_pins.h"
 #include "hw/i2c_bus.h"
 
-// A napló MINDKÉT soros kimenetre megy: UART0 (a lap "USB UART" / CH340-es portja) és a P4 saját USB-Serial/JTAG-ja.
+// The log goes to BOTH serial outputs: UART0 (the board's "USB UART" / CH340 port) and the P4's own USB-Serial/JTAG.
 struct Both : public Print {
     size_t write(uint8_t c) override { Serial0.write(c); Serial.write(c); return 1; }
     size_t write(const uint8_t* b, size_t n) override { Serial0.write(b, n); Serial.write(b, n); return n; }
@@ -72,7 +72,7 @@ static i2c_master_dev_handle_t tp = nullptr;
 void setup() {
     Serial0.begin(115200);
     Serial.begin(115200);
-    // Életjel a polaritástól függetlenül: a háttérvilágítás lába 3 mp-ig 2 Hz-cel villog
+    // Sign of life regardless of the polarity: the backlight pin flashes at 2 Hz for 3 s
     pinMode(PIN_LCD_BL, OUTPUT);
     for (int i = 0; i < 6; i++) { digitalWrite(PIN_LCD_BL, i & 1); delay(250); LOG.printf("blink %d\n", i); }
     esp_chip_info_t ci; esp_chip_info(&ci);

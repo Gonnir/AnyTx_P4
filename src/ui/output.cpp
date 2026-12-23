@@ -29,7 +29,7 @@ void wire_done(bool ok, void*) {
     if (!ok) { output_refresh(); return; }
     int st = c.pendingWire;
     mut([&](WireGlobal& g) { g.crsf_half_duplex = st >= 1; g.crsf_single_pin = st == 2; });
-    c.link->commit(false); c.link->command(CMD_REBOOT, 0);                  // az eredeti is elmenti és újraindul
+    c.link->commit(false); c.link->command(CMD_REBOOT, 0);                  // the original also saves and restarts
     toast(LV_SYMBOL_REFRESH "  Restarting AnyTx", WARN);
 }
 void wire_cb(int i, void*) {
@@ -39,13 +39,13 @@ void wire_cb(int i, void*) {
 }
 void out_done(bool ok, void*) {
     if (!ok) { output_refresh(); return; }
-    mut([&](WireGlobal& g) { g.out_mode = (uint8_t)c.pendingOut; });          // az RP elmenti és újraindul
+    mut([&](WireGlobal& g) { g.out_mode = (uint8_t)c.pendingOut; });          // the RP saves and restarts
     toast(LV_SYMBOL_REFRESH "  Restarting AnyTx", WARN);
 }
 void out_cb(int i, void*) {
     if (i == c.m->global.out_mode) return;
     c.pendingOut = i;
-    // ha az aktív profilnak saját kimenete van, a készülék-alap módosítása most nem jár újraindítással
+    // if the active profile has its own output, changing the device default does not restart now
     if (profile_effective_out(c.m->prof.out_sel, (uint8_t)i) == c.m->slow.out_mode) {
         mut([&](WireGlobal& g) { g.out_mode = (uint8_t)i; });
         toast(c.m->prof.out_sel ? "Saved - the active profile keeps its own output" : "Saved", OK);
@@ -59,7 +59,7 @@ void back_click(lv_event_t*) { output_close(); if (c.onBack) c.onBack(); }
 
 void output_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Output setup", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));
@@ -101,7 +101,7 @@ void output_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()
 void output_refresh() {
     if (!c.open) return;
     const WireGlobal& g = c.m->global; const int run = c.m->slow.out_mode;
-    // a beállító sorok a futó kimenetéi (a joystickhoz nincs mit állítani), az állapot is a futóé
+    // the setup rows belong to the running output (there is nothing to set for the joystick), the state is that of the running one too
     bool ppm = run == 1, joy = run == 2, crsf = !ppm && !joy;
     { char rb[80];
       if (c.m->prof.out_sel >= 1 && c.m->prof.out_sel <= 3) snprintf(rb, sizeof rb, "%s  -  set by the active profile", out_name(run));

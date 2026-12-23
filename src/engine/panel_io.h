@@ -1,21 +1,21 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Panel I/O: a panel JP1 tüskesorára közvetlenül kötött gombok és potméterek.
+//  Panel I/O: buttons and potentiometers wired directly to the panel's JP1 header.
 //
-//  Egy láb = egy gomb vagy egy tengely (nincs mátrix / multiplexelés). A lábak funkciója globális
-//  (AppConfig.pio[], a bekötés a lapé), a használatuk profilonként kapcsolható (AppConfig.panel_io_on).
-//  A motor taszkja hívja minden ciklusban (2 kHz), így a bemenet ~0,5 ms alatt jut a keverőbe.
+//  One pin = one button or one axis (no matrix / multiplexing). The function of the pins is global
+//  (AppConfig.pio[], the wiring belongs to the board), their use can be switched per profile (AppConfig.panel_io_on).
+//  Called by the engine's task in every cycle (2 kHz), so the input reaches the mixer in ~0.5 ms.
 //
-//  Gomb:    a változást azonnal elfogadja (nincs késleltetés), utána 15 ms-ig nem enged újabb váltást
-//           (pergésmentesítés). Alapból GND-re húz (belső felhúzó), "invert"-tel 3V3-ra (belső lehúzó).
-//  Tengely: 12 bites ADC, exponenciális simítás (~1 ms időállandó), kalibráció (min / közép / max),
-//           holtsáv a közép körül, opcionális fordítás.
-//  ADS1115: a 7 láb után a 7..10. hely az I2C-s ADS1115 A0..A3 bemenete (csak tengely, 0..32767 nyers
-//           tartomány). A mérést a HAL háttértaszkja végzi; itt csak a legutóbbi értéket vesszük át
-//           (simítás nélkül: a chip maga átlagol). Ha a chip nem válaszol, a tengely középen marad.
-//  Bővítő:  a 11..14. hely az RP2040 I/O-bővítő négy potmétere, a 7..20. gomb a 14 gombja (iox_link.h, 200 Hz). A
-//           gombokra ugyanaz a pergésmentesítés él. Kiesésnél a gombok elengedettek, a potméterek középen vannak; hogy a
-//           csatornák ilyenkor failsafe-be menjenek, arról az engine_main.cpp gondoskodik.
+//  Button:  accepts a change immediately (no delay), then allows no further change for 15 ms
+//           (debouncing). By default it pulls to GND (internal pull-up), with "invert" to 3V3 (internal pull-down).
+//  Axis:    12-bit ADC, exponential smoothing (~1 ms time constant), calibration (min / centre / max),
+//           deadband around the centre, optional reversal.
+//  ADS1115: after the 7 pins, slots 7..10 are the inputs A0..A3 of the I2C ADS1115 (axis only, raw range
+//           0..32767). The HAL's background task does the measuring; only the latest value is taken over here
+//           (without smoothing: the chip itself averages). If the chip does not answer, the axis stays centred.
+//  Expander: slots 11..14 are the four potentiometers of the RP2040 I/O expander, buttons 7..20 its 14 buttons (iox_link.h, 200 Hz). The
+//           same debouncing applies to the buttons. On a dropout the buttons are released and the potentiometers centred; engine_main.cpp
+//           makes sure that the channels go to failsafe in that case.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <stdint.h>
 #include <string.h>
@@ -27,7 +27,7 @@ class PanelIO {
 public:
     static const uint32_t DEBOUNCE_MS = 15;
 
-    // A konfiguráció változásakor újra beállítja a lábakat (olcsó összehasonlítás minden ciklusban).
+    // When the configuration changes, it sets up the pins again (a cheap comparison in every cycle).
     void configure(const AppConfig& ac) {
         uint8_t mask = 0;
         for (uint8_t k = 0; k < PANEL_ADS_CH; k++) {
@@ -48,7 +48,7 @@ public:
         _have = true;
     }
 
-    // Egy mintavétel; now = ms
+    // One sampling; now = ms
     void sample(uint32_t now, const IoxLink& iox) {
         for (uint8_t i = 0; i < PANEL_SLOTS; i++) {
             const PanelPinCfg& c = _applied[i];
@@ -64,11 +64,11 @@ public:
                 _raw[i] = (int16_t)lv;
                 bool pressed = c.invert ? lv != 0 : lv == 0;
                 debounce(i, pressed, now);
-                _val[i] = ((_btn >> i) & 1u) ? 32767 : -32768;        // tengelyként: két állású kapcsoló
+                _val[i] = ((_btn >> i) & 1u) ? 32767 : -32768;        // as an axis: a two-position switch
             } else if (c.func == PanelFunc::AXIS) {
                 int r = hal_pio_read(PANEL_IO_GPIO[i], 2);
                 if (r < 0) continue;
-                // simítás: y += (x - y) / 2, 16-szoros felbontással (2 kHz-en ~1 ms időállandó)
+                // smoothing: y += (x - y) / 2, with 16 times the resolution (~1 ms time constant at 2 kHz)
                 int32_t x = (int32_t)r << 4;
                 _filt[i] = _filt[i] < 0 ? x : _filt[i] + (x - _filt[i]) / 2;
                 _raw[i] = (int16_t)((_filt[i] + 8) >> 4);
@@ -77,13 +77,13 @@ public:
                 _raw[i] = 0; _val[i] = 0;
             }
         }
-        // élre billenő (sticky) állapot a gombokhoz
+        // state toggling on the edge (sticky) for the buttons
         for (uint8_t k = 0; k < PANEL_IOX_BTN; k++) debounce((uint8_t)(PANEL_IO_PINS + k), (iox.buttons() >> k) & 1u, now);
         uint32_t rising = _btn & ~_prev; _prev = _btn;
         for (uint8_t i = 0; i < PANEL_BTNS; i++) if (rising & (1UL << i)) _tgl[i] = !_tgl[i];
     }
 
-    // A nyers ADC-érték (0..4095) -> -32768..32767 a kalibrációval, holtsávval és fordítással.
+    // The raw ADC value (0..4095) -> -32768..32767 with the calibration, deadband and reversal.
     static int16_t calibrate(int32_t raw, const PanelPinCfg& c) {
         int32_t lo = c.min, mid = c.center, hi = c.max, v;
         if (raw >= mid) v = hi > mid ? ((raw - mid) * 32767) / (hi - mid) : 0;
@@ -100,9 +100,9 @@ public:
         return (int16_t)v;
     }
 
-    int16_t  value(uint8_t i) const { return i < PANEL_SLOTS ? _val[i] : 0; }     // feldolgozott
-    int16_t  raw(uint8_t i)   const { return i < PANEL_SLOTS ? _raw[i] : 0; }     // ADC 0..4095 (ADS 0..32767) vagy a láb szintje
-    uint32_t buttons()        const { return _btn; }                               // bit i = lenyomva (pergésmentesítve)
+    int16_t  value(uint8_t i) const { return i < PANEL_SLOTS ? _val[i] : 0; }     // processed
+    int16_t  raw(uint8_t i)   const { return i < PANEL_SLOTS ? _raw[i] : 0; }     // ADC 0..4095 (ADS 0..32767) or the pin level
+    uint32_t buttons()        const { return _btn; }                               // bit i = pressed (debounced)
     bool     toggle(uint8_t i) const { return i < PANEL_BTNS && _tgl[i]; }
 
 private:

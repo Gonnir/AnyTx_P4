@@ -1,5 +1,5 @@
-// Webes mentés / visszaállítás a könyvtárral (rádiók, alattuk a modellek), a modellek kezdőképernyőjével (HGET / HBEGIN /
-// HDATA / HEND / HDEL) és a panel beállításaival.
+// Web backup / restore with the library (radios, the models under them), with the models' home screens (HGET / HBEGIN /
+// HDATA / HEND / HDEL) and the panel's settings.
 global.__theme = 2;
 let JSDOM; try { ({ JSDOM } = require('jsdom')); } catch (e) { ({ JSDOM } = require('/tmp/fontgen/node_modules/jsdom')); }
 const fs = require('fs'), path = require('path');
@@ -14,7 +14,7 @@ const dom = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true
 } });
 const w = dom.window; const T = w.__t;
 let fails = 0; const check = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
-const HX = 'A703' + '00'.repeat(300);              // egy elrendezés hexben (a tartalom itt mindegy)
+const HX = 'A703' + '00'.repeat(300);              // a layout in hex (the contents do not matter here)
 const sent = []; let nextR = 7, nextM = 30;
 T.link.ready = true;
 T.link.cmd = async (text) => {
@@ -48,12 +48,12 @@ const rd = b => new Promise(r => { const f = new w.FileReader(); f.onload = () =
   check(j.radios[1].models[0].home === null && j.radios[1].models[1].home === HX && j.radios[1].models[0].data['ex.0'], 'each model has its own layout (or null = default) and its data');
   check(j.live.pio === '1' && j.global.mode === '0' && !('pio' in j.global), 'the live radio key is not global');
   check(j.panel && j.panel['u.bright'] === '70' && Object.keys(j.panel).length === 6, 'backup has the panel settings');
-  // régi firmware (nem ismeri a HGET-et): a mentés működik, home nélkül
+  // old firmware (does not know HGET): the backup works, without home
   const old = T.link.cmd; T.link.cmd = async t => t.startsWith('HGET') || t === 'UGET' ? { ok: false, msg: 'unknown command', lines: [] } : old(t);
   blob = null; await T.backupAll(); await new Promise(r => setTimeout(r, 50));
   const j2 = JSON.parse(await rd(blob)); check(!('home' in j2) && !('home' in j2.radios[0].models[0]), 'old firmware: backup without home layouts');
   T.link.cmd = old;
-  // visszaállítás felülírással: a meglévő rádió és modell a saját számán, a többi új
+  // restore with overwriting: the existing radio and model under their own numbers, the rest are new
   j.radios[1].models.push({ id: 9, name: 'boat', data: { mid: '3' } });
   sent.length = 0;
   T.restoreDialog(j, 'x.json'); await new Promise(r => setTimeout(r, 20));
@@ -73,7 +73,7 @@ const rd = b => new Promise(r => { const f = new w.FileReader(); f.onload = () =
   check(sent.includes('HBEGIN DEF'), 'default layout restored with the settings');
   const us = sent.filter(t => t.startsWith('USET ')); check(us.length === 6 && us.includes('USET u.bat=2,3600,3400,1012'), 'panel settings restored (USET)');
   check(sent.indexOf('UGET') >= 0 && sent.indexOf('UGET') < sent.indexOf(us[0]), 'current theme read before restoring');
-  // felülírás nélkül minden rádió új
+  // without overwriting every radio is new
   sent.length = 0;
   T.restoreDialog({ format: 'AnyTxCompanion', version: 2, radios: [j.radios[1]] }, 'y.json'); await new Promise(r => setTimeout(r, 20));
   const d2 = [...doc.querySelectorAll('dialog')].pop(); const cbs = [...d2.querySelectorAll('input[type=checkbox]')];

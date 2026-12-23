@@ -1,22 +1,22 @@
 #pragma once
-// Akkufigyelő hordozható magja (hoston tesztelhető): ADC -> pack-feszültség, töltöttség %, szint-állapotgép szűréssel.
+// Portable core of the battery monitor (testable on the host): ADC -> pack voltage, charge %, level state machine with filtering.
 #include <stdint.h>
 
 enum BatLevel : uint8_t { BAT_OK = 0, BAT_LOW = 1, BAT_CRIT = 2 };
 
 struct BatCfg {
-    uint8_t  cells   = 2;      // sorba kötött Li-ion/LiPo cellák száma
-    uint16_t warn_mv = 3500;   // figyelmeztetés cellánként
-    uint16_t crit_mv = 3300;   // kritikus cellánként
+    uint8_t  cells   = 2;      // number of Li-ion/LiPo cells in series
+    uint16_t warn_mv = 3500;   // warning per cell
+    uint16_t crit_mv = 3300;   // critical per cell
 };
 
-// Az ADC-n mért (az ellenállásosztó után lévő) feszültségből a pack feszültsége. cal_permille: finomhangolás (1000 = 1,000).
+// Pack voltage from the voltage measured on the ADC (after the resistor divider). cal_permille: fine tuning (1000 = 1.000).
 inline uint32_t bat_pack_mv(uint32_t adc_mv, uint32_t r_top, uint32_t r_bot, uint32_t cal_permille) {
     if (!r_bot) return 0;
     return (uint32_t)(((uint64_t)adc_mv * (r_top + r_bot) / r_bot) * cal_permille / 1000);
 }
 
-// Töltöttség % cellafeszültségből (terheletlen Li-ion görbe, közelítés: terhelés alatt a feszültség lejjebb esik).
+// Charge % from the cell voltage (unloaded Li-ion curve, an approximation: the voltage drops lower under load).
 inline int bat_percent(uint32_t cell_mv) {
     static const uint16_t mv[]  = { 3300, 3500, 3600, 3700, 3750, 3800, 3850, 3900, 3950, 4020, 4100, 4200 };
     static const uint8_t  pct[] = {    0,    5,   10,   20,   30,   40,   50,   60,   70,   80,   90,  100 };
@@ -26,8 +26,8 @@ inline int bat_percent(uint32_t cell_mv) {
     return 100;
 }
 
-// Szűrő + szint: a feszültség exponenciális átlag (kb. 1,5 s), a szintváltás csak akkor, ha az új szint 3 másodpercig tartósan fennáll
-// (rövid terhelés-esés ne riasszon), és visszalépéskor 80 mV/cella hiszterézis kell (ne villogjon a küszöb körül).
+// Filter + level: the voltage is an exponential average (about 1.5 s), the level changes only if the new level holds for 3 seconds
+// (a short load drop should not alarm), and going back needs 80 mV/cell of hysteresis (so it does not flicker around the threshold).
 struct BatMonitor {
     static constexpr uint32_t HOLD_MS = 3000, HYST_MV = 80;
     bool have = false; uint32_t mv = 0; BatLevel level = BAT_OK;
@@ -35,7 +35,7 @@ struct BatMonitor {
 
     static BatLevel target(uint32_t cell, const BatCfg& c, BatLevel cur) {
         uint32_t crit = c.crit_mv, warn = c.warn_mv;
-        if (cur >= BAT_CRIT) crit += HYST_MV;          // már kritikus: csak a küszöb + hiszterézis fölött lép feljebb
+        if (cur >= BAT_CRIT) crit += HYST_MV;          // already critical: steps up only above the threshold + hysteresis
         if (cur >= BAT_LOW)  warn += HYST_MV;
         if (cell < crit) return BAT_CRIT;
         if (cell < warn) return BAT_LOW;

@@ -25,7 +25,7 @@ lv_obj_t* gps_qr_create(lv_obj_t* parent, int size) {
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(box, lv_color_white(), 0); lv_obj_set_style_radius(box, 8, 0);
     lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(box, LV_OBJ_FLAG_EVENT_BUBBLE);
     QrBox* q = new QrBox{}; q->qr = lv_qrcode_create(box);
-    lv_qrcode_set_size(q->qr, size - 16);                        // 8 px fehér csend-zóna körben
+    lv_qrcode_set_size(q->qr, size - 16);                        // 8 px white quiet zone all around
     lv_qrcode_set_dark_color(q->qr, lv_color_black()); lv_qrcode_set_light_color(q->qr, lv_color_white());
     lv_obj_center(q->qr); vis(q->qr, false);
     lv_obj_set_user_data(box, q);
@@ -45,7 +45,7 @@ void gps_qr_set(lv_obj_t* box, int32_t lat, int32_t lon, bool valid) {
 
 void findmodel_build(lv_obj_t* parent, Model* m, void (*onBack)()) {
     c.m = m; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Find model", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));

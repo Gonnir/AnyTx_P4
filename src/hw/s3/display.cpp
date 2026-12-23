@@ -1,16 +1,16 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Kijelző (AXS15231B, QSPI, natívan 320x480) + érintés (I2C 0x3B) + LVGL 9 port, fekvő 480x320
+//  Display (AXS15231B, QSPI, natively 320x480) + touch (I2C 0x3B) + LVGL 9 port, landscape 480x320
 //
-//  A vezérlő nem támogat részleges frissítést és hardveres forgatást, ezért:
-//  - az LVGL RÉSZLEGES módban rajzol egy kis, belső RAM-ban lévő sávpufferbe (csak a megváltozott területet),
-//  - a flush a területet elforgatja és beírja a PSRAM-ban lévő natív képkockába (blit.h),
-//  - a frissítés végén a teljes képkockát külön taszk küldi ki a háttérben, DMA-val, szinte processzoridő nélkül.
-//  Két képkocka váltja egymást: amíg az egyik kimegy, az LVGL már a másikba rajzol, így nem csúszik össze két kép.
+//  The controller supports neither partial refresh nor hardware rotation, therefore:
+//  - LVGL draws in PARTIAL mode into a small band buffer in internal RAM (only the changed area),
+//  - the flush rotates the area and writes it into the native frame in PSRAM (blit.h),
+//  - at the end of the refresh a separate task sends the whole frame in the background with DMA, using almost no processor time.
+//  Two frames alternate: while one goes out LVGL already draws into the other, so two pictures do not get mixed.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "../log.h"
 #include <Arduino.h>
 #include <lvgl.h>
-#include <src/display/lv_display_private.h>       // a rajzolás előtt álló területek (inv_areas)
+#include <src/display/lv_display_private.h>       // areas waiting before drawing (inv_areas)
 #include <Arduino_GFX_Library.h>
 #include <esp_heap_caps.h>
 #include <esp_cache.h>
@@ -25,25 +25,25 @@
 #include "../../app/panel_prefs.h"
 
 static Arduino_AXS15231B* g_panel = nullptr;
-static uint16_t*    g_frame = nullptr;         // ebbe rajzolunk: natív 320x480 RGB565, felcserélt bájtokkal, PSRAM
-static uint16_t*    g_shown = nullptr;         // ez megy (vagy ment utoljára) a kijelzőre, PSRAM
-// Az LVGL sávpuffere. Minden sávhoz újra bejárja a képernyő elemeit, ezért minél magasabb, annál gyorsabb a rajz (mérve, görgetés:
-// belső 16 sor 11, belső 48 sor 15, PSRAM 160 sor 12 kép/mp). Belső RAM-ban indul; ha a Wi-Fi kéri a helyet, a PSRAM-ba költözik.
+static uint16_t*    g_frame = nullptr;         // we draw into this: native 320x480 RGB565, with swapped bytes, PSRAM
+static uint16_t*    g_shown = nullptr;         // this goes (or went last) to the display, PSRAM
+// LVGL's band buffer. It walks the elements of the screen again for every band, so the taller it is, the faster the drawing (measured, scrolling:
+// internal 16 rows 11, internal 48 rows 15, PSRAM 160 rows 12 frames/s). Starts in internal RAM; if Wi-Fi asks for the room, it moves to PSRAM.
 static const int    BAND_H_FAST = 48, BAND_H_PSRAM = 160;
 static uint16_t*    g_band  = nullptr;
 static lv_display_t* g_disp = nullptr;
 
-// teljesítménymérő: 2 másodpercenként egy sor a naplóban
+// performance meter: one line in the log every 2 seconds
 static uint32_t perfT0 = 0, perfFrames = 0, perfFlushUs = 0, perfPixels = 0;
 
-// ── A teljes képkocka kiküldése ──
-// Külön taszk küldi, a felület közben tovább rajzol. A DMA két kis belső pufferbe másolja a képkocka következő darabját, amíg a másik
-// kimegy a buszon. Közvetlenül a PSRAM-ból küldeni nem lehet: a meghajtó minden darabnál adathiányt (TX underflow) jelez.
+// ── Sending the whole frame ──
+// Sent by a separate task while the UI goes on drawing. The DMA copies the next piece of the frame into two small internal buffers while the other one
+// goes out on the bus. Sending directly from PSRAM is not possible: the driver reports a lack of data (TX underflow) at every piece.
 static spi_device_handle_t g_qspi = nullptr;
-static const int PUSH_ROWS = 12, PUSH_N = BLIT_NATIVE_H / PUSH_ROWS;               // 320 * 12 * 2 = 7680 bájt, 0,4 ms
+static const int PUSH_ROWS = 12, PUSH_N = BLIT_NATIVE_H / PUSH_ROWS;               // 320 * 12 * 2 = 7680 bytes, 0.4 ms
 static const size_t PUSH_BYTES = (size_t)BLIT_NATIVE_W * PUSH_ROWS * 2;
-static_assert(BLIT_NATIVE_H % PUSH_ROWS == 0, "a kepkocka nem egesz szamu darab");
-static uint8_t*             g_out[2] = {};     // a két küldőpuffer, belső RAM
+static_assert(BLIT_NATIVE_H % PUSH_ROWS == 0, "the frame is not a whole number of pieces");
+static uint8_t*             g_out[2] = {};     // the two sending buffers, internal RAM
 static async_memcpy_handle_t g_copy = nullptr;
 static SemaphoreHandle_t    g_copied = nullptr, g_go = nullptr, g_idle = nullptr;
 static const uint16_t* volatile g_todo = nullptr;
@@ -59,20 +59,20 @@ static void push_task(void*) {
     for (;;) {
         xSemaphoreTake(g_go, portMAX_DELAY);
         const uint8_t* src = (const uint8_t*)g_todo;
-        esp_cache_msync((void*)src, PUSH_BYTES * PUSH_N, ESP_CACHE_MSYNC_FLAG_DIR_C2M);      // a DMA a PSRAM-ot látja, nem a gyorsítótárat
+        esp_cache_msync((void*)src, PUSH_BYTES * PUSH_N, ESP_CACHE_MSYNC_FLAG_DIR_C2M);      // the DMA sees PSRAM, not the cache
         copy_start(g_out[0], src);
         g_panel->startWrite(); g_panel->writeAddrWindow(0, 0, BLIT_NATIVE_W, BLIT_NATIVE_H); g_panel->endWrite();
         spi_device_acquire_bus(g_qspi, portMAX_DELAY);
         gpio_set_level((gpio_num_t)PIN_LCD_CS, 0);
         for (int i = 0; i < PUSH_N; i++) {
-            xSemaphoreTake(g_copied, portMAX_DELAY);                                   // az i. darab a pufferben van
+            xSemaphoreTake(g_copied, portMAX_DELAY);                                   // piece i is in the buffer
             spi_transaction_ext_t& x = tr[i & 1]; x = {};
             x.base.flags = SPI_TRANS_MODE_QIO;
-            if (i == 0) { x.base.cmd = 0x32; x.base.addr = 0x003C00; }                 // az első darab viszi a parancsot, a többi folytatja
+            if (i == 0) { x.base.cmd = 0x32; x.base.addr = 0x003C00; }                 // the first piece carries the command, the others continue it
             else x.base.flags |= SPI_TRANS_VARIABLE_CMD | SPI_TRANS_VARIABLE_ADDR | SPI_TRANS_VARIABLE_DUMMY;
             x.base.tx_buffer = g_out[i & 1]; x.base.length = PUSH_BYTES * 8;
             ESP_ERROR_CHECK(spi_device_queue_trans(g_qspi, &x.base, portMAX_DELAY));
-            if (i > 0) spi_device_get_trans_result(g_qspi, &done, portMAX_DELAY);      // az előző kiment: a puffere szabad
+            if (i > 0) spi_device_get_trans_result(g_qspi, &done, portMAX_DELAY);      // the previous one has gone out: its buffer is free
             if (i + 1 < PUSH_N) copy_start(g_out[(i + 1) & 1], src + PUSH_BYTES * (i + 1));
         }
         spi_device_get_trans_result(g_qspi, &done, portMAX_DELAY);
@@ -88,7 +88,7 @@ static bool push_begin() {
     if (spi_bus_add_device(SPI2_HOST, &c, &g_qspi) != ESP_OK) return false;
     int khz = 0; spi_device_get_actual_freq(g_qspi, &khz);
     async_memcpy_config_t m = ASYNC_MEMCPY_DEFAULT_CONFIG(); m.backlog = 2;
-    if (esp_async_memcpy_install(&m, &g_copy) != ESP_OK) g_copy = nullptr;             // enélkül a processzor másol
+    if (esp_async_memcpy_install(&m, &g_copy) != ESP_OK) g_copy = nullptr;             // without it the processor copies
     Log.printf("display: QSPI clock %d kHz (asked %d), DMA copy %s\n", khz, LCD_QSPI_HZ / 1000, g_copy ? "on" : "OFF");
     for (uint8_t*& b : g_out) if (!(b = (uint8_t*)heap_caps_aligned_alloc(16, PUSH_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA))) return false;
     g_copied = xSemaphoreCreateCounting(2, 0); g_go = xSemaphoreCreateBinary(); g_idle = xSemaphoreCreateBinary();
@@ -96,14 +96,14 @@ static bool push_begin() {
     xSemaphoreGive(g_idle);
     return xTaskCreatePinnedToCore(push_task, "push", 3072, nullptr, 4, nullptr, 0) == pdPASS;
 }
-static void push_frame(const uint16_t* frame) {      // megvárja az előző képkockát, aztán átadja ezt
+static void push_frame(const uint16_t* frame) {      // waits for the previous frame, then hands over this one
     xSemaphoreTake(g_idle, portMAX_DELAY);
     g_todo = frame; xSemaphoreGive(g_go);
 }
 
-// ── A két képkocka ──
-// A g_frame-be rajzolunk, a g_shown megy a kijelzőre. Csere után a g_frame egy képkockával régebbi: rajzolás előtt átmásoljuk bele, ami
-// az előző képben változott, kivéve amit az új kép úgyis felülír (görgetésnél ez a teljes terület, így ott nincs másolás).
+// ── The two frames ──
+// We draw into g_frame, g_shown goes to the display. After a swap g_frame is one frame older: before drawing we copy into it what
+// changed in the previous picture, except what the new picture overwrites anyway (with scrolling that is the whole area, so there is no copying).
 static lv_area_t g_chg[LV_INV_BUF_SIZE]; static int g_nchg = 0;
 static void render_start_cb(lv_event_t* e) {
     lv_display_t* d = (lv_display_t*)lv_event_get_target(e);
@@ -139,16 +139,16 @@ static void flush_cb(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
     lv_display_flush_ready(d);
 }
 
-// ── érintés: a vezérlő a lekérdezés parancsát várja, majd 8 bájtot ad: [1] pontok száma, [2..3] X, [4..5] Y (12 bit) ──
+// ── touch: the controller expects the query command, then gives 8 bytes: [1] number of points, [2..3] X, [4..5] Y (12 bit) ──
 static i2c_master_dev_handle_t g_tp = nullptr;
 static bool touch_read(int16_t* x, int16_t* y) {
     static const uint8_t cmd[11] = { 0xB5, 0xAB, 0xA5, 0x5A, 0, 0, 0, 0x08, 0, 0, 0 };
     uint8_t b[8] = {};
     if (!g_tp || !i2c_write(g_tp, cmd, sizeof cmd) || i2c_master_receive(g_tp, b, sizeof b, 50) != ESP_OK) return false;
-    if (b[1] == 0 || b[1] > 5) return false;                          // nincs érintés
-    int rx = ((b[2] & 0x0F) << 8) | b[3], ry = ((b[4] & 0x0F) << 8) | b[5];   // natív álló: X 0..319, Y 0..479
-    if (rx > BLIT_NATIVE_W || ry > BLIT_NATIVE_H) return false;       // érvénytelen minta
-    int sx = ry, sy = BLIT_NATIVE_W - rx;                             // fekvő: ugyanaz a leképezés, mint a blit.h-ban
+    if (b[1] == 0 || b[1] > 5) return false;                          // no touch
+    int rx = ((b[2] & 0x0F) << 8) | b[3], ry = ((b[4] & 0x0F) << 8) | b[5];   // native portrait: X 0..319, Y 0..479
+    if (rx > BLIT_NATIVE_W || ry > BLIT_NATIVE_H) return false;       // invalid sample
+    int sx = ry, sy = BLIT_NATIVE_W - rx;                             // landscape: the same mapping as in blit.h
     *x = (int16_t)(sx >= SCREEN_W ? SCREEN_W - 1 : sx); *y = (int16_t)(sy >= SCREEN_H ? SCREEN_H - 1 : sy);
     return true;
 }
@@ -156,14 +156,14 @@ static void touch_cb(lv_indev_t*, lv_indev_data_t* d) {
     static int16_t lx = 0, ly = 0; static uint8_t miss = 2;
     int16_t x, y;
     if (touch_read(&x, &y)) { lx = x; ly = y; miss = 0; d->state = LV_INDEV_STATE_PRESSED; }
-    else if (miss < 2) { miss++; d->state = LV_INDEV_STATE_PRESSED; }  // egy-két hibás olvasás nem szakítja meg a húzást
+    else if (miss < 2) { miss++; d->state = LV_INDEV_STATE_PRESSED; }  // one or two bad reads do not interrupt a drag
     else d->state = LV_INDEV_STATE_RELEASED;
     d->point.x = lx; d->point.y = ly;
 }
 
 void backlight_set(uint8_t percent) { ledcWrite(PIN_LCD_BL, backlight_duty(percent)); }
 
-// A menüváltási effekthez: a képkocka y1..y2 sorai vissza fekvőbe forgatva. Logikai (x, y) = natív (319 - y, x).
+// For the menu transition effect: rows y1..y2 of the frame rotated back to landscape. Logical (x, y) = native (319 - y, x).
 bool display_grab(uint16_t* dst, int y1, int y2) {
     if (!g_shown || !dst || y1 < 0 || y2 >= SCREEN_H || y2 < y1) return false;
     for (int x = 0; x < SCREEN_W; x++) {
@@ -188,14 +188,14 @@ void display_release_ram() {
 bool display_reclaim_ram() {
     if (!g_disp || !g_band || !esp_ptr_external_ram(g_band)) return true;
     const size_t need = (size_t)SCREEN_W * BAND_H_FAST * 2;
-    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < need + 48 * 1024) return false;      // a tartalék a többieknek marad
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < need + 48 * 1024) return false;      // the reserve stays for the others
     if (!set_band(BAND_H_FAST, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) return false;
     Log.println("display: band buffer back in internal RAM");
     return true;
 }
 
 void display_begin() {
-    Arduino_DataBus* bus = new Arduino_ESP32QSPI(PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2, PIN_LCD_D3, true);   // true: a busz csak a parancs idejére foglalt
+    Arduino_DataBus* bus = new Arduino_ESP32QSPI(PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2, PIN_LCD_D3, true);   // true: the bus is taken only for the duration of the command
     g_panel = new Arduino_AXS15231B(bus, GFX_NOT_DEFINED, 0, false, BLIT_NATIVE_W, BLIT_NATIVE_H);
     if (!g_panel->begin(LCD_QSPI_HZ)) Log.println("display: panel begin failed");
     for (uint16_t** f : { &g_frame, &g_shown }) *f = (uint16_t*)heap_caps_aligned_calloc(64, (size_t)BLIT_NATIVE_W * BLIT_NATIVE_H, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
@@ -203,7 +203,7 @@ void display_begin() {
     if (!push_begin()) { Log.println("display: QSPI push setup failed"); abort(); }
     push_frame(g_shown);
     ledcAttach(PIN_LCD_BL, 5000, 8);
-    backlight_set(0);                               // az első képkocka után kapcsol be (main.cpp)
+    backlight_set(0);                               // switched on after the first frame (main.cpp)
 
     lv_display_t* d = g_disp = lv_display_create(SCREEN_W, SCREEN_H);
     lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);

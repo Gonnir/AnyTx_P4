@@ -1,4 +1,4 @@
-# A szimulátor által mentett shots/*.raw (RGB565, 480x800 vagy 480x320; a méretből ismeri fel) képeket PNG-vé alakítja.
+# Converts the shots/*.raw pictures saved by the simulator (RGB565, 480x800 or 480x320; recognised by size) to PNG.
 import glob, sys
 import numpy as np
 from PIL import Image

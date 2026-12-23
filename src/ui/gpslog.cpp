@@ -12,7 +12,7 @@ char             g_root[128] = "";
 const PanelPrefs* g_prefs = nullptr;
 LastPos          g_last;
 uint32_t         g_lastSave = 0; bool g_dirty = false; bool g_wasLive = false;
-// napló
+// log
 FILE*            g_log = nullptr; char g_logName[96] = ""; uint32_t g_logStart = 0, g_logNext = 0, g_logFlush = 0, g_logOffSince = 0, g_lines = 0;
 
 void save_last() {
@@ -27,7 +27,7 @@ void load_last() {
     FILE* f = fopen(p, "r"); if (!f) return;
     long la = 0, lo = 0; int alt = 0; unsigned sats = 0, sp = 0; char nm[24] = "", line[128] = ""; int used = 0;
     if (!fgets(line, sizeof line, f)) line[0] = 0;
-    if (sscanf(line, "%ld %ld %d %u %u %n", &la, &lo, &alt, &sats, &sp, &used) >= 5 && used > 0) {      // a név a sor maradéka (szóköz is lehet benne)
+    if (sscanf(line, "%ld %ld %d %u %u %n", &la, &lo, &alt, &sats, &sp, &used) >= 5 && used > 0) {      // the name is the rest of the line (may contain spaces)
         snprintf(nm, sizeof nm, "%s", line + used); for (char* c = nm; *c; c++) if (*c == '\n' || *c == '\r') *c = 0;
     } else used = -1;
     if (used >= 0 && la >= -900000000L && la <= 900000000L && lo >= -1800000000L && lo <= 1800000000L && (la || lo)) {
@@ -50,7 +50,7 @@ void safe_name(const char* in, char* out, size_t n) {
 void log_open(const Model& m, uint32_t now) {
     char dir[160]; snprintf(dir, sizeof dir, "%s/logs", g_root); mkdir(dir, 0775);
     char base[32]; safe_name(m.slow.prof_name, base, sizeof base);
-    int maxn = 0; size_t bl = strlen(base);                       // a következő sorszám: <modell>-NNN.csv
+    int maxn = 0; size_t bl = strlen(base);                       // the next number: <model>-NNN.csv
     if (DIR* d = opendir(dir)) {
         while (struct dirent* e = readdir(d)) if (!strncmp(e->d_name, base, bl) && e->d_name[bl] == '-') { int x = atoi(e->d_name + bl + 1); if (x > maxn) maxn = x; }
         closedir(d);
@@ -66,7 +66,7 @@ void log_open(const Model& m, uint32_t now) {
     g_logStart = now; g_logNext = now; g_logFlush = now; g_lines = 0;
 }
 void log_close() { if (g_log) { fclose(g_log); g_log = nullptr; } g_logName[0] = 0; g_lines = 0; }
-void fx(FILE* f, bool ok, int32_t v, int dec) {                   // fix tizedes, üres mező, ha nincs friss adat
+void fx(FILE* f, bool ok, int32_t v, int dec) {                   // fixed decimals, empty field if there is no fresh data
     if (!ok) { fputc(',', f); return; }
     if (!dec) { fprintf(f, ",%ld", (long)v); return; }
     long d = dec == 1 ? 10 : dec == 2 ? 100 : 10000000L, a = v < 0 ? -(long)v : v;
@@ -95,7 +95,7 @@ void gpslog_begin(const char* root, const PanelPrefs* prefs) {
 }
 
 void gpslog_tick(const Model& m, uint32_t now) {
-    // ── az utolsó pozíció ──
+    // ── the last position ──
     const WireTelem& t = m.telem;
     bool live = m.have_telem && (t.fresh & TG_GPS) && t.sats > 0 && (t.lat || t.lon);
     if (live) {
@@ -105,20 +105,20 @@ void gpslog_tick(const Model& m, uint32_t now) {
         if (m.slow.prof_name[0]) snprintf(g_last.model, sizeof g_last.model, "%s", m.slow.prof_name);
         if (moved) g_dirty = true;
         if (g_dirty && now - g_lastSave >= 10000) { g_lastSave = now; save_last(); }
-    } else if (g_wasLive && g_dirty) { g_lastSave = now; save_last(); }        // most veszett el a jel: azonnal mentés
+    } else if (g_wasLive && g_dirty) { g_lastSave = now; save_last(); }        // the signal has just been lost: save immediately
     g_last.live = live; g_wasLive = live;
 
-    // ── napló ──
+    // ── log ──
     if (!g_prefs || !g_root[0]) return;
     bool want = false;
-    if (g_prefs->log_mode == 1) want = m.have_telem && (t.fresh & ~TG_LINK) != 0;          // a vevő / FC küld adatot
+    if (g_prefs->log_mode == 1) want = m.have_telem && (t.fresh & ~TG_LINK) != 0;          // the receiver / FC is sending data
     else if (g_prefs->log_mode == 2) want = m.have_fast && ((m.fast.ls_state >> g_prefs->log_ls) & 1u);
     if (want) {
         g_logOffSince = 0;
         if (!g_log) log_open(m, now);
         if (g_log && (int32_t)(now - g_logNext) >= 0) { log_row(m, now); g_logNext += (uint32_t)g_prefs->log_period * 100; if ((int32_t)(now - g_logNext) > 1000) g_logNext = now; }
         if (g_log && now - g_logFlush >= 5000) { fflush(g_log); g_logFlush = now; }
-    } else if (g_log) {                                            // 5 s türelem: egy rövid kimaradás ne bontsa két fájlra
+    } else if (g_log) {                                            // 5 s of patience: a short dropout should not split it into two files
         if (!g_logOffSince) g_logOffSince = now ? now : 1;
         else if (now - g_logOffSince >= 5000) log_close();
     }

@@ -14,9 +14,9 @@ namespace {
 enum Fn { F_ROLL, F_PITCH, F_YAW, F_THR, F_N };
 const char* const FN_NAME[F_N] = { "Roll", "Pitch", "Yaw", "Throttle" };
 
-// ── jármű ──
-// Repülő: a régi elrendezések (L_*). Autó / hajó ("felszíni" járművek): G_* elrendezések, kormány + motor.
-// A felszíni járműveknél a függvények: F_ROLL = kormány, F_THR = gáz, F_PITCH = vitorla (csak vitorlás).
+// ── vehicle ──
+// Aircraft: the old layouts (L_*). Car / boat ("surface" vehicles): G_* layouts, steering + motor.
+// For surface vehicles the functions are: F_ROLL = steering, F_THR = throttle, F_PITCH = sail (sailboat only).
 enum Vehicle { V_AIR, V_CAR, V_BOAT, V_N };
 const char* const VEHICLE_OPTS[V_N] = { "Aircraft", "Car / truck", "Boat" };
 enum Ground { G_CAR, G_TANK, G_BOAT, G_BOAT_TWIN, G_SAIL, G_N };
@@ -30,7 +30,7 @@ const char* const G_INFO[G_N] = {
 };
 const uint8_t CAR_TYPES[]  = { G_CAR, G_TANK };
 const uint8_t BOAT_TYPES[] = { G_BOAT, G_BOAT_TWIN, G_SAIL };
-// Vezetési stílus: alapértékek a kormányhoz és a gázhoz (a következő lépésekben mind átírható).
+// Driving style: defaults for the steering and the throttle (all can be changed in the following steps).
 struct Style { const char* name; const char* info; int8_t steerExpo, steerRate, thrExpo, fwd, rev; };
 const Style CAR_STYLES[] = {
     { "All-round / basher", "Off-road all-rounder: full power both ways, a little expo on steering and throttle.", 20, 100, 15, 100, 100 },
@@ -101,7 +101,7 @@ void reset_state() { S = State{}; set_layout(L_PLANE); }
 bool ground() { return S.vehicle != V_AIR; }
 bool has_motor() { return !ground() || S.ground != G_SAIL; }
 bool has_style() { return ground() && S.ground != G_SAIL; }
-// Melyik függvény (bot) kell ehhez a modellhez, és mi a neve.
+// Which function (stick) this model needs, and what it is called.
 bool fn_used(int f) {
     if (!ground()) return true;
     if (f == F_ROLL) return true;
@@ -114,15 +114,15 @@ const char* fn_name(int f) {
     switch (f) { case F_ROLL: return S.vehicle == V_BOAT ? "Rudder" : "Steering"; case F_PITCH: return "Sail"; case F_THR: return "Throttle"; default: return "-"; }
 }
 
-// ── a tervezett csatornák ───────────────────────────────────────────────────
+// ── the planned channels ───────────────────────────────────────────────────
 struct Item { int8_t fn, pct; };
-// A tervezett csatorna (a régi egycsatornás leírás): a varázsló ebből készíti az EdgeTX-modellt (bemenetek, keverők, kimenetek)
+// The planned channel (the old single-channel description): the wizard makes the EdgeTX model from it (inputs, mixers, outputs)
 struct Plan { int8_t weight = 100, expo = 0; uint8_t curve_on = 0; int8_t curve[5] = { -100, -50, 0, 50, 100 }; uint8_t fs_mode = 0; int8_t fs_value = 0;
               uint8_t trim_up = LINK_TRIM_BTN_NONE, trim_dn = LINK_TRIM_BTN_NONE, trim_step = 1; };
 struct Out { Plan cfg; Item it[3]; int nit = 0; };
 struct Grp { char name[28]; int fn; int slots[2]; int n; };
 
-// A tervezett csatornák (rések) száma, neve és helye (csatornaszám, 0-tól).
+// Number, name and place (channel number, from 0) of the planned channels (slots).
 int nslots() {
     if (!ground()) return 4;
     return S.ground == G_BOAT_TWIN ? 3 : 2;
@@ -138,17 +138,17 @@ const char* slot_name(int s) {
     }
 }
 bool has_order() { return !ground() || S.ground == G_CAR || S.ground == G_BOAT; }
-int pos_of(int slot) {                       // slot → csatornaszám (0-tól)
+int pos_of(int slot) {                       // slot → channel number (from 0)
     static const int AETR[4] = { 0, 1, 2, 3 }, TAER[4] = { 1, 2, 0, 3 };
-    if (ground()) return (has_order() && S.order == 1 && slot < 2) ? 1 - slot : slot;   // CH1 kormány, CH2 gáz (vagy fordítva)
+    if (ground()) return (has_order() && S.order == 1 && slot < 2) ? 1 - slot : slot;   // CH1 steering, CH2 throttle (or the other way round)
     return S.order == 0 ? AETR[slot] : TAER[slot];
 }
 bool slot_is_motor(int s) {
     if (!ground()) return s == SL_T || (S.layout == L_TWIN && s == SL_R);
     switch (S.ground) { case G_TANK: return true; case G_BOAT_TWIN: return s >= 1; case G_SAIL: return false; default: return s == 1; }
 }
-int aux_base() { return ground() ? nslots() : 4; }   // az első kapcsoló-csatorna (0-tól)
-// A gázcsatorna (a motor alapjárata / semlegese), az induláskori gázellenőrzéshez; -1: nincs motor.
+int aux_base() { return ground() ? nslots() : 4; }   // the first switch channel (from 0)
+// The throttle channel (idle / neutral of the motor), for the start-up throttle check; -1: no motor.
 int thr_channel() { for (int s = 0; s < nslots(); s++) if (slot_is_motor(s)) return pos_of(s); return -1; }
 Plan default_ch() { return Plan{}; }
 void add_src(Out& o, int fn, int pct) {
@@ -177,17 +177,17 @@ int make_groups(Grp g[3]) {
     }
     return n;
 }
-// A motor-csatorna görbéje (5 pont, a bot -100, -50, 0, 50, 100%-ánál): ESC-fajta, bot (rugós / megálló),
-// előre- és hátra/fék-korlát, gáz-expo. Az expo ugyanaz a képlet, mint a motorban (lineáris + köbös keverék).
+// Curve of the motor channel (5 points, at -100, -50, 0, 50, 100% of the stick): kind of ESC, stick (sprung / staying),
+// forward and reverse/brake limit, throttle expo. The expo is the same formula as in the engine (mix of linear + cubic).
 float expo_f(float x, int e) { float k = e / 100.0f; return x * (1.0f - k) + x * x * x * k; }
 int8_t clamp_pct(float v) { int i = (int)(v < 0 ? v - 0.5f : v + 0.5f); return (int8_t)(i < -100 ? -100 : (i > 100 ? 100 : i)); }
 void motor_curve(int8_t pts[5]) {
     static const float X[5] = { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f };
     for (int i = 0; i < 5; i++) {
         float x = X[i], y;
-        if (S.esc == ESC_CENTRE) y = x >= 0 ? S.fwd * expo_f(x, S.thrExpo) : S.rev * expo_f(x, S.thrExpo);   // középen a semleges
-        else if (S.spring)       y = -100.0f + 2.0f * S.fwd * (x > 0 ? expo_f(x, S.thrExpo) : 0.0f);       // rugós bot: csak a felső fele
-        else                     y = -100.0f + 2.0f * S.fwd * expo_f((x + 1.0f) / 2.0f, S.thrExpo);        // megálló bot: alul a semleges
+        if (S.esc == ESC_CENTRE) y = x >= 0 ? S.fwd * expo_f(x, S.thrExpo) : S.rev * expo_f(x, S.thrExpo);   // neutral in the middle
+        else if (S.spring)       y = -100.0f + 2.0f * S.fwd * (x > 0 ? expo_f(x, S.thrExpo) : 0.0f);       // sprung stick: only its upper half
+        else                     y = -100.0f + 2.0f * S.fwd * expo_f((x + 1.0f) / 2.0f, S.thrExpo);        // staying stick: neutral at the bottom
         pts[i] = clamp_pct(y);
     }
 }
@@ -213,8 +213,8 @@ void make_ground_plan(Out out[4]) {
             c.curve_on = 1; motor_curve(c.curve); c.expo = 0;
             if (S.thrFs) { c.fs_mode = 1; c.fs_value = motor_neutral(); }
         } else if (S.ground == G_SAIL && s == 1) {
-            // vitorlacsörlő: lineáris, failsafe-ben marad, ahol volt
-        } else {                                                    // kormány / kormánylapát
+            // sail winch: linear, stays where it was in failsafe
+        } else {                                                    // steering / rudder
             c.expo = (int8_t)S.steerExpo; c.weight = (int8_t)S.steerRate;
             if (S.thrFs) { c.fs_mode = 1; c.fs_value = 0; }
         }
@@ -251,7 +251,7 @@ void make_plan(Out out[4]) {
     add_trims(out);
 }
 void add_trims(Out out[4]) {
-    if (S.trimOn) {                                   // trim-gombok: a gomb iránya követi a függvény előjelét az adott csatornán
+    if (S.trimOn) {                                   // trim buttons: the direction of the button follows the sign of the function on the given channel
         Grp g[3]; int n = make_groups(g);
         for (int gi = 0; gi < n; gi++) {
             if (S.tUp[gi] == LINK_TRIM_BTN_NONE && S.tDn[gi] == LINK_TRIM_BTN_NONE) continue;
@@ -265,7 +265,7 @@ void add_trims(Out out[4]) {
     }
 }
 
-// ── felület ─────────────────────────────────────────────────────────────────
+// ── user interface ─────────────────────────────────────────────────────────────────
 struct Ctx {
     Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
     lv_obj_t *page = nullptr, *title = nullptr, *count = nullptr, *list = nullptr, *bar = nullptr, *back = nullptr, *next = nullptr, *skip = nullptr;
@@ -294,7 +294,7 @@ lv_obj_t* info_card(const char* text, uint32_t color) {
     lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
     c.desc = l; return card;
 }
-// Learn + mellette "None": az adott elem kihagyása (nincs ilyen szervó / trim / kapcsoló)
+// Learn + "None" next to it: skipping the given item (no such servo / trim / switch)
 lv_obj_t* learn_btn(lv_obj_t* row, lv_event_cb_t cb, void* user, lv_event_cb_t noneCb = nullptr) {
     lv_obj_t* b = pill_button(row, LV_SYMBOL_PLAY "  Learn", 124, ACC); row_right(b);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
@@ -310,10 +310,10 @@ void aux_text(const Aux& a, char* b, size_t n) {
     if (a.type == SRC_AXIS) snprintf(b, n, "Axis %d", a.index + 1); else if (a.type == SRC_BUTTON) snprintf(b, n, "Button %d", a.index + 1); else snprintf(b, n, "Not assigned");
 }
 
-// ── 0. modell ──
+// ── 0. model ──
 void cb_layout(int i, void*) { set_layout(i); if (c.desc) set_text_if_changed(c.desc, LAYOUT_INFO[i]); }
 void cb_order(int i, void*) { S.order = i; }
-void cb_vehicle(int i, void*) { if (i == S.vehicle) return; set_vehicle(i); c.rebuild = true; }   // más mezők kellenek: újraépítés
+void cb_vehicle(int i, void*) { if (i == S.vehicle) return; set_vehicle(i); c.rebuild = true; }   // other fields are needed: rebuild
 void cb_gtype(int i, void*) {
     const uint8_t* t = S.vehicle == V_CAR ? CAR_TYPES : BOAT_TYPES; int g = t[i];
     if (g == S.ground) return; set_ground(g); c.rebuild = true;
@@ -353,7 +353,7 @@ void build_model() {
     }
 }
 
-// ── 1. botok ──
+// ── 1. sticks ──
 void learned_axis(bool ok, const TeachResult& r, void* u) {
     if (!ok || !c.open) return;
     int f = (int)(intptr_t)u;
@@ -381,7 +381,7 @@ void build_sticks() {
     }
 }
 
-// ── 2. irány ──
+// ── 2. direction ──
 void cb_rev(bool on, void* u) { S.fn[(int)(intptr_t)u].rev = on; }
 void build_dir() {
     info_card(ground() ? "Move each control and watch the value: steering right and throttle forward should read positive. "
@@ -431,7 +431,7 @@ void build_mix() {
     add_sw(switch_create(r, S.swap, cb_swap, nullptr)); row_right(c.sw[c.nsw - 1]);
 }
 
-// ── motor és ESC (autó, hajó) ──
+// ── motor and ESC (car, boat) ──
 void cb_esc(int i, void*) { S.esc = i; c.rebuild = true; }
 void cb_spring(int i, void*) { S.spring = i == 0; c.rebuild = true; }
 void cb_fwd(int32_t v, void*) { S.fwd = v; }
@@ -462,7 +462,7 @@ void build_motor() {
     row_right(num_field_create(r, sExp, S.thrExpo, cb_thrExpo, nullptr));
 }
 
-// ── 4. érzet, biztonság ──
+// ── 4. feel, safety ──
 void cb_feel(int i, void*) { S.feel = i; }
 void cb_thrfs(bool on, void*) { S.thrFs = on; }
 void cb_steerExpo(int32_t v, void*) { S.steerExpo = v; }
@@ -493,7 +493,7 @@ void build_feel() {
     add_sw(switch_create(r, S.thrFs, cb_thrfs, nullptr)); row_right(c.sw[c.nsw - 1]);
 }
 
-// ── 5. kapcsolók ──
+// ── 5. switches ──
 void learned_aux(bool ok, const TeachResult& r, void* u) {
     if (!ok || !c.open) return;
     int i = (int)(intptr_t)u; S.aux[i].type = r.type; S.aux[i].index = r.index;
@@ -578,7 +578,7 @@ void build_trim() {
     show_trim_rows();
 }
 
-// ── 7. összegzés ──
+// ── 7. summary ──
 void sum_text(const Out& o, char* b, size_t n) {
     int k = 0; b[0] = 0;
     if (o.nit == 0) { snprintf(b, n, "Skipped - channel left unchanged"); return; }
@@ -626,7 +626,7 @@ void build_review() {
     }
 }
 
-// ── lépés-váltás ──
+// ── changing step ──
 void show_step() {
     c.rebuild = false;
     lv_obj_clean(c.list); c.nbtn = c.nsw = 0; c.desc = nullptr; for (int i = 0; i < 8; i++) c.none[i] = nullptr;
@@ -646,18 +646,18 @@ void show_step() {
     set_btn_text(c.back, c.step == S_MODEL ? "Exit" : LV_SYMBOL_LEFT "  Back");
     set_btn_text(c.next, c.step == S_REVIEW ? LV_SYMBOL_OK "  Apply" : "Next  " LV_SYMBOL_RIGHT);
 }
-// A függvényekhez tartozó bemenet és trim (EdgeTX-alap: I1 Ail / T1, I2 Ele / T2, I3 Thr / T3, I4 Rud / T4)
+// The input and trim belonging to the functions (EdgeTX default: I1 Ail / T1, I2 Ele / T2, I3 Thr / T3, I4 Rud / T4)
 int fn_input(int f) { return f == F_ROLL ? 0 : f == F_PITCH ? 1 : f == F_THR ? 2 : 3; }
 void apply_done(bool ok, void*) {
     if (!ok || !c.open) return;
     Out out[4]; make_plan(out);
     Model& m = *c.m; LinkClient& L = *c.link;
-    // a modell bemenetei és keverői újak (mint egy új EdgeTX-modellnél); a kimenetek végkitérése, subtrimje megmarad
+    // the model's inputs and mixers are new (as with a new EdgeTX model); the end points and subtrim of the outputs are kept
     for (int k = 0; k < EXPO_MAX; k++) if (m.expo[k].src_type) L.setExpo((uint8_t)k, WireExpo{});
     for (int k = 0; k < MIXL_MAX; k++) if (m.mixl[k].src_type) L.setMixLine((uint8_t)k, WireMixLine{});
     static const char* const IN_AIR[4] = { "Ail", "Ele", "Thr", "Rud" };
     int ne = 0, nm = 0;
-    // 1. bemenetek: a hozzárendelt botok, a saját trimjükkel; a kormány / a botok érzete (expo, út) itt
+    // 1. inputs: the assigned sticks with their own trims; the feel of the steering / sticks (expo, travel) is here
     for (int f = 0; f < F_N; f++) {
         if (!fn_used(f) || !S.fn[f].set) continue;
         int in = fn_input(f);
@@ -668,7 +668,7 @@ void apply_done(bool ok, void*) {
         else if (!ground() && f != F_THR) e.curve.value = FEEL_EXPO[S.feel];
         L.setExpo((uint8_t)ne++, e);
     }
-    // 2. keverők: a tervezett csatornák elemei (a megfordítás a súly előjelében)
+    // 2. mixers: the items of the planned channels (the reversal is in the sign of the weight)
     bool usedCurve = false;
     for (int s = 0; s < nslots(); s++) {
         int pos = pos_of(s);
@@ -678,7 +678,7 @@ void apply_done(bool ok, void*) {
             if (nm < MIXL_MAX) L.setMixLine((uint8_t)nm++, l);
         }
         if (!out[s].nit) continue;
-        // 3. kimenet: név, failsafe, és a motor görbéje (az EdgeTX kimenet-görbéje, CV1)
+        // 3. output: name, failsafe, and the motor's curve (the EdgeTX output curve, CV1)
         WireOutput o = m.out[pos];
         char sn[IO_NAME + 1]; snprintf(sn, sizeof sn, "%.8s", slot_name(s)); io_set_name(o.name, IO_NAME, sn);
         o.fs_mode = out[s].cfg.fs_mode; o.fs_value = out[s].cfg.fs_value;
@@ -690,14 +690,14 @@ void apply_done(bool ok, void*) {
         L.setOutput((uint8_t)pos, o);
     }
     (void)usedCurve;
-    // kapcsoló-csatornák
+    // switch channels
     for (int i = 0; i < S.auxN; i++) {
         const Aux& a = S.aux[i]; if (a.type == SRC_NONE) continue;
         WireMixLine l{}; l.dest = (uint8_t)(aux_base() + i); l.src_type = a.type; l.src_idx = a.index; l.weight = 100; l.curve = { CURVE_DIFF, 0 };
         if (a.type == SRC_BUTTON && S.auxToggle) l.flags |= MIXL_STICKY;
         if (nm < MIXL_MAX) L.setMixLine((uint8_t)nm++, l);
     }
-    // trimgombok: a rádió T1..T4 gombjai a függvények szerint, a lépés a modellé
+    // trim buttons: the radio's buttons T1..T4 according to the functions, the step belongs to the model
     if (S.trimOn) {
         Grp g[3]; int n = make_groups(g);
         WireTrimBtns tb = m.tbtn;
@@ -708,7 +708,7 @@ void apply_done(bool ok, void*) {
         L.setTrimBtns(tb);
         WireTrims tr = m.trims; tr.step = (uint8_t)S.trimStep; L.setTrims(tr);
     }
-    // az induláskori gázellenőrzés a valódi gázcsatornát figyelje (a nyugalmi állás a failsafe-értéke)
+    // the start-up throttle check should watch the real throttle channel (the rest position is its failsafe value)
     int tc = thr_channel();
     if (tc >= 0 && c.m->global.thr_ch != tc) { WireGlobal gl = c.m->global; gl.thr_ch = (uint8_t)tc; c.link->setGlobal(gl); }
     toast(LV_SYMBOL_OK "  Setup applied - press Save to keep it", OK);
@@ -722,7 +722,7 @@ void next_click(lv_event_t*) {
     c.step = step_move(c.step, 1); show_step();
 }
 void skip_click(lv_event_t*) {
-    if (c.step == S_AUX) S.auxN = 0;           // kihagyott lépés = ez a funkció kikapcsolva
+    if (c.step == S_AUX) S.auxN = 0;           // skipped step = this function is switched off
     if (c.step == S_TRIM) S.trimOn = false;
     c.step = step_move(c.step, 1); show_step();
 }
@@ -734,7 +734,7 @@ void back_click(lv_event_t*) {
 
 void wizard_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = pill_button(c.page, "Exit", 92, 0, SY(38)); lv_obj_set_pos(c.back, 6, 3); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr); lv_obj_add_flag(c.back, LV_OBJ_FLAG_USER_2);
     c.title = make_title(c.page, "Model type", F16, TEXT); lv_obj_set_pos(c.title, 106, HEAD_H < 45 ? 0 : 4);

@@ -1,5 +1,5 @@
 #pragma once
-// Opcionális fizikai vezérlők (UP/DOWN/OK/BACK gombok, forgó enkóder): a lábak a hw/board_pins.h-ban (-1 = nincs bekötve).
-void hwinput_begin();      // a ui::init() UTÁN hívandó
-void hwinput_poll();       // a loop() minden körében
-bool hwinput_present();    // van-e legalább egy vezérlő beállítva
+// Optional physical controls (UP/DOWN/OK/BACK buttons, rotary encoder): the pins are in hw/board_pins.h (-1 = not wired).
+void hwinput_begin();      // to be called AFTER ui::init()
+void hwinput_poll();       // in every round of loop()
+bool hwinput_present();    // whether at least one control is configured

@@ -14,6 +14,6 @@ void battery_begin() {
 
 uint32_t battery_read_adc_mv() {
     if (PIN_VBAT_ADC < 0) return 0;
-    uint32_t sum = 0; for (int i = 0; i < 16; i++) sum += analogReadMilliVolts(PIN_VBAT_ADC);   // a gyári kalibrációt használja
+    uint32_t sum = 0; for (int i = 0; i < 16; i++) sum += analogReadMilliVolts(PIN_VBAT_ADC);   // uses the factory calibration
     return sum / 16;
 }

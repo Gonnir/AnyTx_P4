@@ -1,4 +1,4 @@
-// Fizikai vezérlők: fókuszkeret + billentyű/enkóder -> ugyanazok az LVGL-események, mint az érintésnél. Lásd nav.h.
+// Physical controls: focus frame + key/encoder -> the same LVGL events as with touch. See nav.h.
 #include "nav.h"
 #include "theme.h"
 #include "widgets.h"
@@ -20,7 +20,7 @@ struct St {
     int lastX = 0, lastY = 0;
     bool okDown = false, okLong = false; uint32_t okT = 0; lv_obj_t* pressed = nullptr;
     bool backDown = false, backLong = false; uint32_t backT = 0;
-    int heldDir = 0; uint32_t heldNext = 0; int heldReps = 0;     // UP (-1) / DOWN (+1) tartva
+    int heldDir = 0; uint32_t heldNext = 0; int heldReps = 0;     // UP (-1) / DOWN (+1) held
     uint32_t lastRot = 0;
 } S;
 
@@ -37,7 +37,7 @@ void init_styles() {
 
 bool is_hidden_chain(lv_obj_t* o) { for (; o; o = lv_obj_get_parent(o)) if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return true; return false; }
 
-// van-e olyan eseménykezelője, ami megnyomásra reagál? (a lapozók LV_EVENT_ALL-ja ellen: azok NAV_NOFOCUS-t kapnak)
+// does it have an event handler that reacts to a press? (against the pagers' LV_EVENT_ALL: they get NAV_NOFOCUS)
 bool actionable(lv_obj_t* o) {
     if (lv_obj_check_type(o, &lv_switch_class)) return true;
     uint32_t n = lv_obj_get_event_count(o);
@@ -53,7 +53,7 @@ bool is_cand(lv_obj_t* o) {
     return lv_obj_has_flag(o, NAV_IS_NUM) || actionable(o);
 }
 
-lv_obj_t* modal_root() {                               // a legfelső, teljes képernyős ablak-háttér a felső rétegen (a toast nem az)
+lv_obj_t* modal_root() {                               // the topmost full-screen window background on the top layer (the toast is not one)
     lv_obj_t* top = lv_layer_top(); lv_obj_t* r = nullptr;
     for (uint32_t i = 0; i < lv_obj_get_child_count(top); i++) {
         lv_obj_t* c = lv_obj_get_child(top, (int32_t)i);
@@ -76,8 +76,8 @@ void collect(lv_obj_t* o, lv_obj_t* scope, int sx, int sy) {
 
 bool is_desc(lv_obj_t* d, lv_obj_t* a) { for (lv_obj_t* p = lv_obj_get_parent(d); p; p = lv_obj_get_parent(p)) if (p == a) return true; return false; }
 
-// A fókuszolható elemek olvasási sorrendben: soronként balról jobbra (a ±14 px-en belüli tetejű elemek egy sorba kerülnek).
-// A tartalmazott elem előnyt élvez: ha egy megnyomható elemben van másik, azt a külső helyett használjuk.
+// The focusable elements in reading order: from left to right by rows (elements whose tops are within ±14 px go into one row).
+// A contained element has priority: if there is another one inside a pressable element, that is used instead of the outer one.
 void rescan() {
     nc = 0;
     lv_obj_t* scope = modal_root();
@@ -96,7 +96,7 @@ void rescan() {
 
 int index_of(lv_obj_t* o) { for (int i = 0; i < nc; i++) if (cs[i].o == o) return i; return -1; }
 
-void focus_deleted(lv_event_t* e) { if (lv_event_get_target_obj(e) == S.focus) { S.focus = nullptr; S.editing = false; } }   // a keret állapota marad: a következő billentyű a régi hely közelében jelöl ki újat
+void focus_deleted(lv_event_t* e) { if (lv_event_get_target_obj(e) == S.focus) { S.focus = nullptr; S.editing = false; } }   // the state of the frame stays: the next key selects a new one near the old place
 
 void ring_off() {
     if (S.focus && lv_obj_is_valid(S.focus)) {
@@ -121,13 +121,13 @@ void set_focus(lv_obj_t* o) {
     if (S.focus) { ring_on(S.focus, S.editing); S.shown = true; }
 }
 
-// Új képernyő/lap: az első elem a tartalom területén (nem a Back/állapotsor/fülsáv)
+// New screen/tab: the first element in the content area (not Back/status bar/tab bar)
 lv_obj_t* default_focus() {
     for (int i = 0; i < nc; i++) { lv_area_t a; lv_obj_get_coords(cs[i].o, &a); if (!lv_obj_has_flag(cs[i].o, NAV_IS_BACK) && a.y1 >= 40 && a.y2 <= 270) return cs[i].o; }
     for (int i = 0; i < nc; i++) if (!lv_obj_has_flag(cs[i].o, NAV_IS_BACK)) return cs[i].o;
     return nc ? cs[0].o : nullptr;
 }
-// A régi fókusz helyéhez legközelebbi elem (ha a régi eltűnt, de a képernyő hasonló maradt)
+// The element nearest to the place of the old focus (if the old one disappeared but the screen stayed similar)
 lv_obj_t* nearest(int x, int y) {
     int best = -1; long bd = 0;
     for (int i = 0; i < nc; i++) { lv_area_t a; lv_obj_get_coords(cs[i].o, &a); long dx = a.x1 - x, dy = a.y1 - y, d = dx * dx + dy * dy; if (best < 0 || d < bd) { best = i; bd = d; } }
@@ -143,16 +143,16 @@ void release(lv_obj_t* o, bool click) {
 }
 void tap(lv_obj_t* o) { press(o); S.pressed = nullptr; release(o, true); }
 
-bool begin() {            // a fókusz érvényes-e; ha nem, kijelöli az újat. true: a fókusz már látszott (és érvényes volt)
+bool begin() {            // is the focus valid; if not, selects the new one. true: the focus was visible (and valid) already
     rescan();
     int i = S.focus && lv_obj_is_valid(S.focus) ? index_of(S.focus) : -1;
     bool had = S.shown && i >= 0;
     if (i < 0) {
         lv_obj_t* f = nullptr;
-        if (modal_root()) {                                // ablakban a Cancel/Back az alapértelmezett (a megerősítés ne legyen véletlen)
+        if (modal_root()) {                                // in a window Cancel/Back is the default (a confirmation should not be accidental)
             for (int k = 0; k < nc && !f; k++) if (lv_obj_has_flag(cs[k].o, NAV_IS_BACK)) f = cs[k].o;
             if (!f && nc) f = cs[0].o;
-        } else f = (S.shown && !S.focus) ? nearest(S.lastX, S.lastY) : default_focus();   // törölt elem helyére a legközelebbi; képernyőváltásnál az első tartalmi elem
+        } else f = (S.shown && !S.focus) ? nearest(S.lastX, S.lastY) : default_focus();   // the nearest one in place of a deleted element; the first content element on a screen change
         S.focus = nullptr; if (f) set_focus(f);
     } else if (!S.shown) set_focus(S.focus);
     return had;
@@ -176,8 +176,8 @@ void back_action() {
     rescan();
     for (int i = 0; i < nc; i++) if (lv_obj_has_flag(cs[i].o, NAV_IS_BACK)) { tap(cs[i].o); return; }
     lv_obj_t* m = modal_root();
-    if (m) { lv_obj_send_event(m, LV_EVENT_CLICKED, nullptr); return; }     // pl. a választólap háttere
-    go_home_all();                                                         // fő lapon, Back gomb nélkül: vissza a Home-ra
+    if (m) { lv_obj_send_event(m, LV_EVENT_CLICKED, nullptr); return; }     // e.g. the background of the picker sheet
+    go_home_all();                                                         // on a main tab, without a Back button: back to Home
 }
 
 void do_up_down(int dir, int mult) {       // dir: -1 = UP, +1 = DOWN
@@ -192,14 +192,14 @@ void nav_hide() { if (!S.shown) return; ring_off(); S.shown = false; S.editing =
 
 void nav_key(NavKey k, bool down) {
     if (S.blocked && S.blocked()) return;
-    lv_display_trigger_activity(nullptr);                // a kijelző felébred / a halványítás nullázódik
+    lv_display_trigger_activity(nullptr);                // the display wakes up / the dimming is reset
     uint32_t now = lv_tick_get();
     switch (k) {
     case NAV_UP: case NAV_DOWN: {
         int dir = k == NAV_UP ? -1 : 1;
         if (!down) { if (S.heldDir == dir) S.heldDir = 0; return; }
         bool had = begin();
-        if (!had) return;                                 // az első érintés csak megjeleníti a keretet
+        if (!had) return;                                 // the first touch only shows the frame
         do_up_down(dir, 1);
         S.heldDir = dir; S.heldNext = now + REPEAT_DELAY_MS; S.heldReps = 0;
         break; }
@@ -237,7 +237,7 @@ void nav_rotate(int delta, uint32_t now_ms) {
 
 void nav_update() {
     uint32_t now = lv_tick_get();
-    if (S.shown) {                                        // érintésre a keret eltűnik
+    if (S.shown) {                                        // the frame disappears on touch
         for (lv_indev_t* in = lv_indev_get_next(nullptr); in; in = lv_indev_get_next(in))
             if (lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER && lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED) { nav_hide(); break; }
     }

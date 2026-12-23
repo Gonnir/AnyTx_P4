@@ -1,13 +1,13 @@
-// Telemetria-érték felolvasása az EdgeTX-hangcsomag fájljaiból (src/audio/edgetx_ids.h, edgetx_en.h):
-// szám (0-99 = 1-100. sáv, 100-900 = 1101-1109, "thousand" 1110, "minus" 1112), tizedes ("point N" 1174+N),
-// mértékegység (egyes / többes szám). Pl. 11,8 V -> "11" "point eight" "volts"; 1234 mAh -> "1" "thousand" "200" "34" "milliamp-hours".
+// Reading out a telemetry value from the files of the EdgeTX sound pack (src/audio/edgetx_ids.h, edgetx_en.h):
+// number (0-99 = tracks 1-100, 100-900 = 1101-1109, "thousand" 1110, "minus" 1112), decimal ("point N" 1174+N),
+// unit (singular / plural). E.g. 11.8 V -> "11" "point eight" "volts"; 1234 mAh -> "1" "thousand" "200" "34" "milliamp-hours".
 #pragma once
 #include <stdint.h>
 #include "telem.h"
 
 #define SAY_MAX 10
 
-// A szenzor mértékegységének sávja: egyes szám (plural = false) vagy többes; 0 = nincs kimondható egység
+// Track of the sensor's unit: singular (plural = false) or plural; 0 = no unit that can be spoken
 static inline uint16_t say_unit(uint8_t s, bool plural) {
     switch (s) {
         case TS_VOLT:   return plural ? 1115 : 1114;
@@ -20,11 +20,11 @@ static inline uint16_t say_unit(uint8_t s, bool plural) {
         case TS_HDG: case TS_PITCH: case TS_ROLL: case TS_YAW: return plural ? 1153 : 1152;
         case TS_RSSI:   return plural ? 1453 : 1452;
         case TS_SNR:    return plural ? 1147 : 1146;
-        default:        return 0;   // műholdak: puszta szám
+        default:        return 0;   // satellites: a bare number
     }
 }
 
-// Egész szám (0..99999) sávjai; visszaadja, hány elemet írt
+// Tracks of an integer (0..99999); returns how many items it wrote
 static inline int say_int(int32_t n, uint16_t* out, int max) {
     int k = 0;
     auto put = [&](uint16_t t) { if (k < max) out[k++] = t; };
@@ -38,7 +38,7 @@ static inline int say_int(int32_t n, uint16_t* out, int max) {
     return k;
 }
 
-// A szenzor értékének kimondása (az érték a szenzor egész egységében, pl. 118 = 11,8 V). 0: nem kimondható (GPS, FC-mód).
+// Speaking the sensor's value (the value is in the sensor's integer unit, e.g. 118 = 11.8 V). 0: cannot be spoken (GPS, FC mode).
 static inline int say_value(uint8_t s, int32_t v, uint16_t* out, int max) {
     if (s == TS_NONE || s >= TS_COUNT || !TELEM_SENSORS[s].numeric) return 0;
     int k = 0;

@@ -12,7 +12,7 @@ volatile uint16_t g_ppm_raw[PPM_MAX_CH] = {};
 volatile uint8_t  g_ppm_count   = 0;
 volatile bool     g_ppm_updated = false;
 static volatile uint8_t  _ppm_idx  = 0;
-static volatile bool     _ppm_bad  = true;      // zavart vagy félbe kapott keret: a következő szinkronig eldobjuk (elcsúsznának a csatornák)
+static volatile bool     _ppm_bad  = true;      // corrupted or partially received frame: dropped until the next sync (the channels would slip)
 
 void IRAM_ATTR ppm_isr(uint32_t dt) {
     hal_crit_enter_isr();
@@ -60,7 +60,7 @@ void InputManager::begin(DeviceMode mode) {
             _aux = nullptr;
             break;
     }
-    AuxPort& xp = hal_iox_port();                    // az RP2040 I/O-bővítő, ha a portját nem a bemeneti mód használja
+    AuxPort& xp = hal_iox_port();                    // the RP2040 I/O expander, if its port is not used by the input mode
     _iox.begin(_aux == &xp ? nullptr : &xp);
 }
 
@@ -482,7 +482,7 @@ void InputManager::parseCDCByte(uint8_t b) {
 }
 
 // ─── SBUS ────────────────────────────────────────────────────────────────────
-// Az SBUS és a CRSF ugyanazt a skálát használja (172 / 992 / 1811 = -100 / 0 / +100 %), így kalibrálás nélkül 1:1 megy át.
+// SBUS and CRSF use the same scale (172 / 992 / 1811 = -100 / 0 / +100 %), so it passes 1:1 without calibration.
 void InputManager::parseSBUSByte(uint8_t b) {
     uint16_t ch[16]; uint8_t flags;
     if (!_sbus.push(b, ch, flags)) return;
@@ -686,7 +686,7 @@ void ChannelMixer::mix(const ModelData& md, const InputState& in, uint16_t out[C
     }
 
     auto gvPct = [&](uint8_t g) -> int32_t { const WireGVar& v = md.gv[g]; return v.prec ? v.value / 10 : v.value; };
-    // Egy forrás értéke -1024..1024-ben (a bemenet a trimmel vagy nélküle)
+    // Value of a source in -1024..1024 (an input with or without the trim)
     auto source = [&](uint8_t t, uint8_t i, bool trim) -> int32_t {
         switch (t) {
             case LSO_AXIS:    return i < in.num_axes ? toResx(in.axes[i]) : 0;
@@ -702,7 +702,7 @@ void ChannelMixer::mix(const ModelData& md, const InputState& in, uint16_t out[C
     };
     auto pctR = [](int32_t p) { return p * CRV_RESX / 100; };
 
-    // ── 1. Bemenetek: bemenetenként az első sor, amelynek a kapcsolója áll (EdgeTX Inputs) ──
+    // ── 1. Inputs: per input the first line whose switch is on (EdgeTX Inputs) ──
     uint16_t done = 0;
     for (uint8_t i = 0; i < NUM_INPUTS; i++) { _inv[i] = _inv_nt[i] = 0; _iline[i] = 0xFF; }
     for (uint8_t k = 0; k < EXPO_MAX; k++) {
@@ -721,12 +721,12 @@ void ChannelMixer::mix(const ModelData& md, const InputState& in, uint16_t out[C
         _iline[e.chn] = k;
     }
 
-    // ── 2. Keverősorok sorrendben (EdgeTX Mixes); a CHANNEL forrás az előző ciklus csatornája ──
+    // ── 2. Mix lines in order (EdgeTX Mixes); a CHANNEL source is the channel of the previous cycle ──
     int32_t ch[CRSF_NUM_CHANNELS] = {};
     for (uint8_t k = 0; k < MIXL_MAX; k++) {
         const WireMixLine& m = md.mixl[k]; MixRT& r = _mrt[k];
         if (m.src_type == LSO_NONE || m.dest >= CRSF_NUM_CHANNELS) { r = MixRT{}; continue; }
-        // kapcsoló, késleltetéssel (be: delay_up, ki: delay_dn)
+        // switch, with delay (on: delay_up, off: delay_dn)
         bool raw = m.sw_type == LSO_NONE || (mixSwitch(m.sw_type, m.sw_idx, in) != ((m.flags & MIXL_SW_INV) != 0));
         if (!r.have) { r.act = r.raw = raw; r.have = true; }
         if (raw != r.raw) { r.raw = raw; r.t0 = now; }
@@ -735,7 +735,7 @@ void ChannelMixer::mix(const ModelData& md, const InputState& in, uint16_t out[C
             if (now - r.t0 >= d) r.act = r.raw;
         }
         int32_t v = source(m.src_type, m.src_idx, !(m.flags & MIXL_NO_TRIM));
-        if (ls_op_bool(m.src_type) && (m.flags & MIXL_STICKY)) {        // váltó: minden lenyomásra be / ki
+        if (ls_op_bool(m.src_type) && (m.flags & MIXL_STICKY)) {        // toggle: on / off on every press
             bool on = v > 0;
             if (on && !r.prev) r.tgl = !r.tgl;
             r.prev = on; v = r.tgl ? CRV_RESX : -CRV_RESX;
@@ -743,7 +743,7 @@ void ChannelMixer::mix(const ModelData& md, const InputState& in, uint16_t out[C
         v = crv_apply(v, m.curve, md.curve);
         v = v * gv_resolve(m.weight, md.gv) / 100 + pctR(gv_resolve(m.offset, md.gv));
         int32_t target = r.act ? v : 0;
-        // lassítás: a teljes út (2048) slow_up / slow_dn tized mp alatt
+        // slow: the full travel (2048) in slow_up / slow_dn tenths of a second
         int32_t tq = target * 256;
         if (dt == 0 || (!m.slow_up && !m.slow_dn)) r.q8 = tq;
         else if (tq != r.q8) {
@@ -757,7 +757,7 @@ void ChannelMixer::mix(const ModelData& md, const InputState& in, uint16_t out[C
             }
         }
         int32_t q = r.q8 / 256;
-        if (!r.act && q == 0) continue;                  // a kikapcsolt sor (a lassítás végén) nem hat
+        if (!r.act && q == 0) continue;                  // a line switched off (at the end of the slow) has no effect
         int32_t& d = ch[m.dest];
         switch (m.mltpx) {
             case MLTPX_MUL:  d = (int32_t)((int64_t)d * q / CRV_RESX); break;
@@ -768,7 +768,7 @@ void ChannelMixer::mix(const ModelData& md, const InputState& in, uint16_t out[C
     }
     memcpy(_chv, ch, sizeof _chv);
 
-    // ── 3. Kimenetek (EdgeTX applyLimits): görbe, subtrim, min / max skálázás, irány ──
+    // ── 3. Outputs (EdgeTX applyLimits): curve, subtrim, min / max scaling, direction ──
     for (int i = 0; i < CRSF_NUM_CHANNELS; i++) {
         const WireOutput& o = md.out[i];
         int32_t v = ch[i];

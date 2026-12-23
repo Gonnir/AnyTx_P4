@@ -1,20 +1,20 @@
 #pragma once
 #include <string.h>
 #include <Arduino.h>
-#include "logic.h"     // LS_MAX, WireLogic (shared/logic.h; a telem.h-t is behúzza)
-#include "mixes.h"     // MIXL_MAX, WireMixLine (keverősorok)
-#include "model_def.h" // az EdgeTX-ét követő modell: bemenet-sorok, keverők, kimenetek, görbék, trimek, GV-k
+#include "logic.h"     // LS_MAX, WireLogic (shared/logic.h; pulls in telem.h too)
+#include "mixes.h"     // MIXL_MAX, WireMixLine (mix lines)
+#include "model_def.h" // the model that follows EdgeTX: input lines, mixers, outputs, curves, trims, GVs
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  AnyTx – global configuration
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// A lábak (PIN_CRSF_*, PIN_AUX_RX, PIN_PPM_IN, PIN_LED, a panel I/O lábai) laponként: src/hw/<lap>/board_pins.h
+// The pins (PIN_CRSF_*, PIN_AUX_RX, PIN_PPM_IN, PIN_LED, the panel I/O pins) are per board: src/hw/<board>/board_pins.h
 #include "board_pins.h"
 #define LED_BRIGHT      30
 
-// A panelen szóló hangok sávszáma: a kimondott szám N sávja SPOKEN_NUMBER_BASE + N
-// (perc-bemondás). Ugyanaz a szabály, mint a régi DFPlayer SD-kártyán.
+// Track numbers of the sounds played on the panel: the track of the spoken number N is SPOKEN_NUMBER_BASE + N
+// (minute announcement). The same rule as on the old DFPlayer SD card.
 #define SPOKEN_NUMBER_BASE 1
 
 
@@ -64,7 +64,7 @@ enum class OutputMode : uint8_t {
     PPM,        // PPM sum signal for another radio's trainer port
     USB_JOY,    // USB HID joystick on the high-speed USB-C port: a PC sees a game controller
                 // (the port is then a USB device, so USB controllers cannot be used as input)
-    // 3 volt a saját Bluetooth-kimenet (kivéve: az ELRS-modul "BLE Joystick" módja ugyanezt tudja); régi mentésben CRSF lesz
+    // 3 was the own Bluetooth output (removed: the ELRS module's "BLE Joystick" mode can do the same); becomes CRSF in an old save
 };
 
 static inline const char* outputModeName(OutputMode m) {
@@ -93,7 +93,7 @@ struct PPMConfig {
     bool     invert   = false;    // false = positive pulses, true = negative
 };
 
-// A vezérlő-USB-port: HOST = USB-vezérlő (gamepad, EdgeTX-rádió, CRSF-CDC) a bemenet; PC = a port a számítógépé.
+// The controller USB port: HOST = a USB controller (gamepad, EdgeTX radio, CRSF-CDC) is the input; PC = the port belongs to the computer.
 enum class UsbPort : uint8_t { HOST = 0, PC = 1 };
 
 // ─── DEVICE MODES ────────────────────────────────────────────────────────────
@@ -149,33 +149,33 @@ static inline const char* inputSourceName(InputSource s) {
     }
 }
 
-// ─── FORRÁSOK ─────────────────────────────────────────────────────────────────
-// A bemenetek, keverősorok, speciális funkciók és hang-triggerek forrásai (a model_def.h LsOp számozásával egyezik).
+// ─── SOURCES ─────────────────────────────────────────────────────────────────
+// Sources of inputs, mix lines, special functions and sound triggers (match the LsOp numbering of model_def.h).
 // CHANNEL is only ever used as a Special Function trigger (a channel's output
 // value, trig_index = 0-based channel, trig_threshold = percent -100..100).
-// VIRT: a kijelző virtuális gombjai (Virt1..Virt8), keverő-forrásként, trim-gombként és triggerként. Hozzáfűzve.
-// VAXIS: a kijelző virtuális tengelyei (csúszka vagy 6 állású kapcsoló), csak keverő-forrásként. Hozzáfűzve.
-// PAXIS / PBTN: a panel JP1 tüskesorára közvetlenül kötött potméter / gomb (index = a láb sorszáma,
-// PANEL_IO_GPIO[]); csak akkor élnek, ha a betöltött profilban be van kapcsolva (panel_io_on). Hozzáfűzve.
-enum class SourceType : uint8_t { NONE = 0, AXIS, BUTTON, CHANNEL, VIRT, VAXIS, PAXIS, PBTN, LOGIC };   // LOGIC: logikai kapcsoló (shared/logic.h)
+// VIRT: the display's virtual buttons (Virt1..Virt8), as a mixer source, trim button and trigger. Appended.
+// VAXIS: the display's virtual axes (slider or 6-position switch), only as a mixer source. Appended.
+// PAXIS / PBTN: potentiometer / button wired directly to the panel's JP1 header (index = the pin's number,
+// PANEL_IO_GPIO[]); alive only if enabled in the loaded profile (panel_io_on). Appended.
+enum class SourceType : uint8_t { NONE = 0, AXIS, BUTTON, CHANNEL, VIRT, VAXIS, PAXIS, PBTN, LOGIC };   // LOGIC: logic switch (shared/logic.h)
 #define MAX_VIRT_BUTTONS 16
 #define MAX_VIRT_AXES    8
 
-// ─── PANEL I/O: a JP1 szabad lábai, egy láb = egy gomb vagy egy tengely ──────────
-// Sorrend = a forrás indexe (ne rendezd át: a mentett profilok erre hivatkoznak). Az első három csak
-// digitális, az IO49-52 analóg is (ADC2, 12 bit). Gomb: GND-re húz (belső felhúzó); "invert" = 3V3-ra húz.
+// ─── PANEL I/O: the free pins of JP1, one pin = one button or one axis ──────────
+// Order = index of the source (do not reorder: the saved profiles refer to it). The first three are digital
+// only, IO49-52 are analog too (ADC2, 12 bit). Button: pulls to GND (internal pull-up); "invert" = pulls to 3V3.
 #define PANEL_IO_PINS 7
 static const int8_t PANEL_IO_GPIO[PANEL_IO_PINS] = BOARD_PANEL_GPIO;
-// A 7 láb után az I2C-re (JP1 SDA/SCL) kötött ADS1115 négy bemenete jön (A0..A3), csak potméterként:
-// a "hely" (slot) 0..6 = JP1-láb, 7..10 = ADS A0..A3. A PAXIS forrás indexe a hely, a PBTN-é csak 0..6.
+// After the 7 pins come the four inputs (A0..A3) of the ADS1115 on I2C (JP1 SDA/SCL), as potentiometers only:
+// the slot is 0..6 = JP1 pin, 7..10 = ADS A0..A3. The index of a PAXIS source is the slot, that of a PBTN only 0..6.
 #define PANEL_ADS_CH  4
-// Végül az RP2040 I/O-bővítő (shared/iox.h): négy potmétere a 11..14. hely, 14 gombja a PBTN 7..20. indexe (GP2..GP15).
+// Finally the RP2040 I/O expander (shared/iox.h): its four potentiometers are slots 11..14, its 14 buttons PBTN indices 7..20 (GP2..GP15).
 #define PANEL_IOX_CH  4
 #define PANEL_IOX_BTN 14
-#define PANEL_IOX0    (PANEL_IO_PINS + PANEL_ADS_CH)          // a bővítő első potméterének helye
+#define PANEL_IOX0    (PANEL_IO_PINS + PANEL_ADS_CH)          // slot of the expander's first potentiometer
 #define PANEL_SLOTS   (PANEL_IOX0 + PANEL_IOX_CH)
-#define PANEL_BTNS    (PANEL_IO_PINS + PANEL_IOX_BTN)          // PBTN: 0..6 a lap lábai, 7..20 a bővítő gombjai
-#define ADS_RAW_MAX   32767     // ADS1115 egyvégű mérés, ±4,096 V tartomány: 3,3 V ~ 26400
+#define PANEL_BTNS    (PANEL_IO_PINS + PANEL_IOX_BTN)          // PBTN: 0..6 the board's pins, 7..20 the expander's buttons
+#define ADS_RAW_MAX   32767     // ADS1115 single-ended measurement, ±4.096 V range: 3.3 V ~ 26400
 static inline bool panelSlotIsAds(uint8_t slot) { return slot >= PANEL_IO_PINS && slot < PANEL_IOX0; }
 static inline bool panelSlotIsIox(uint8_t slot) { return slot >= PANEL_IOX0 && slot < PANEL_SLOTS; }
 static inline bool panelPinAnalog(uint8_t slot) { return slot >= 3 && slot < PANEL_SLOTS; }
@@ -184,15 +184,15 @@ static inline int32_t panelRawMax(uint8_t slot) { return slot >= PANEL_IO_PINS ?
 enum class PanelFunc : uint8_t { OFF = 0, BUTTON, AXIS };
 struct PanelPinCfg {
     PanelFunc func     = PanelFunc::OFF;
-    bool      invert   = false;     // gomb: aktív magas; tengely: fordított irány
-    int16_t   min      = 100;       // tengely: nyers ADC (0..4095) a két végállásban és középen
+    bool      invert   = false;     // button: active high; axis: reversed direction
+    int16_t   min      = 100;       // axis: raw ADC (0..4095) at the two ends and the centre
     int16_t   center   = 2048;
     int16_t   max      = 3995;
-    uint8_t   deadband = 0;         // % a közép körül, 0..25
+    uint8_t   deadband = 0;         // % around the centre, 0..25
 };
-// Az ADS1115 csatornái: ugyanaz a szerkezet, 16 bites nyers tartománnyal (0..32767)
+// Channels of the ADS1115: the same structure, with a 16-bit raw range (0..32767)
 struct AdsPinCfg : PanelPinCfg { AdsPinCfg() { min = 200; center = 13200; max = 26200; } };
-struct IoxPinCfg : PanelPinCfg { IoxPinCfg() { min = 800; center = 16380; max = 31960; } };      // a bővítő potméterei: 0..32760
+struct IoxPinCfg : PanelPinCfg { IoxPinCfg() { min = 800; center = 16380; max = 31960; } };      // the expander's potentiometers: 0..32760
 static inline void panelDefaultCal(PanelPinCfg& p, uint8_t slot) {
     if (panelSlotIsIox(slot)) { p.min = 800; p.center = 16380; p.max = 31960; return; }
     if (panelSlotIsAds(slot)) { p.min = 200; p.center = 13200; p.max = 26200; } else { p.min = 100; p.center = 2048; p.max = 3995; }
@@ -202,7 +202,7 @@ static inline bool trimCodeValid(uint8_t b) {
     return b == TRIM_BTN_NONE || b < 32 || (b >= TRIM_BTN_VIRT0 && b < TRIM_BTN_VIRT0 + MAX_VIRT_BUTTONS) ||
            (b >= TRIM_BTN_PANEL0 && b < TRIM_BTN_PANEL0 + PANEL_BTNS);
 }
-// PAXIS: bármelyik hely (láb, ADS-csatorna, bővítő); PBTN: a 7 láb és a bővítő 14 gombja
+// PAXIS: any slot (pin, ADS channel, expander); PBTN: the 7 pins and the expander's 14 buttons
 static inline bool panelSrcIndexOk(SourceType t, uint8_t index) {
     if (t == SourceType::PAXIS) return index < PANEL_SLOTS;
     if (t == SourceType::PBTN)  return index < PANEL_BTNS;
@@ -375,10 +375,10 @@ enum class SFType : uint8_t {
     VOLUME,             // continuously ties voice volume to an axis position
     TIMER_RUN,          // level-based: the timer runs while the condition holds,
                          // stops when it doesn't (appended - values are persisted)
-    SAY_VALUE,          // a telemetria-szenzor értékét felolvassa (EdgeTX-hangcsomag): override_ch = szenzor (TS_*),
-                         // timer_set_s = ismétlés másodpercben, amíg a feltétel áll (0 = egyszer, az élre)
-    ADJUST_GV,          // EdgeTX "Adjust GV": override_ch = GV (0..8), timer_idx = mód (0 érték, 1 forrásból, 2 léptetés),
-                         // sound_track = az érték / a lépés (int16), vol_min / vol_max = a forrás (LsOp típus, index)
+    SAY_VALUE,          // reads out the value of the telemetry sensor (EdgeTX sound pack): override_ch = sensor (TS_*),
+                         // timer_set_s = repeat in seconds while the condition holds (0 = once, on the edge)
+    ADJUST_GV,          // EdgeTX "Adjust GV": override_ch = GV (0..8), timer_idx = mode (0 value, 1 from a source, 2 step),
+                         // sound_track = the value / the step (int16), vol_min / vol_max = the source (LsOp type, index)
     _COUNT
 };
 
@@ -418,33 +418,33 @@ struct SpecialFunction {
     uint8_t    vol_max       = 30;    // VOLUME: volume at the trigger axis's maximum, 0..30
 };
 
-// ─── A MODELL ─────────────────────────────────────────────────────────────────
-// Minden, ami a modellel (profillal) együtt mentődik és töltődik: a három réteg (model_def.h), a betanított
-// vezérlők, a kalibráció, a speciális funkciók, időzítők, telemetria-riasztások és logikai kapcsolók.
-// Az aktív modell az AppConfig.md; a profilfájl (DeviceProfile) ugyanezt tárolja a VID/PID kulcs mellett.
-// A rádió (input-profil): a hardver. Egy USB-eszközhöz köthető (VID/PID); alatta tetszőleges számú modell.
+// ─── THE MODEL ─────────────────────────────────────────────────────────────────
+// Everything that is saved and loaded with the model (profile): the three layers (model_def.h), the taught
+// controls, the calibration, the special functions, timers, telemetry alarms and logic switches.
+// The active model is AppConfig.md; the profile file (DeviceProfile) stores the same next to the VID/PID key.
+// The radio (input profile): the hardware. Can be bound to a USB device (VID/PID); any number of models under it.
 struct RadioData {
-    WireControl     ctl[CTL_MAX];                 // a betanított vezérlők neve
-    WireTrimBtns    tbtn;                         // a T1..T8 trimek gombjai
-    AxisCal         cal[MAX_INPUT_AXES];          // a tengelyek kalibrációja
-    bool            panel_io_on = false;          // a panelre kötött gombok / tengelyek használata
+    WireControl     ctl[CTL_MAX];                 // names of the taught controls
+    WireTrimBtns    tbtn;                         // the buttons of trims T1..T8
+    AxisCal         cal[MAX_INPUT_AXES];          // calibration of the axes
+    bool            panel_io_on = false;          // use of the buttons / axes wired to the panel
     RadioData() { for (auto& c : ctl) c = WireControl{}; tbtn = trimbtns_default(); }
 };
 struct ModelData {
-    char            image[MODEL_IMG_NAME] = {};    // a modell képe az SD images mappájában ("" = nincs); elöl: a könyvtár-lista olvassa
-    WireName        in_name[NUM_INPUTS];          // a bemenetek neve
-    WireExpo        expo[EXPO_MAX];               // a bemenetek sorai (EdgeTX Inputs)
-    WireMixLine     mixl[MIXL_MAX];               // a keverősorok (EdgeTX Mixes)
-    WireOutput      out[NUM_OUTPUTS];             // a kimenetek (EdgeTX Outputs)
+    char            image[MODEL_IMG_NAME] = {};    // the model's picture in the SD images folder ("" = none); at the front: the library list reads it
+    WireName        in_name[NUM_INPUTS];          // the names of the inputs
+    WireExpo        expo[EXPO_MAX];               // the lines of the inputs (EdgeTX Inputs)
+    WireMixLine     mixl[MIXL_MAX];               // the mix lines (EdgeTX Mixes)
+    WireOutput      out[NUM_OUTPUTS];             // the outputs (EdgeTX Outputs)
     WireCurve       curve[CURVE_MAX];             // CV1..CV16
     WireTrims       trims;                        // T1..T8
     WireGVar        gv[GVAR_MAX];                 // GV1..GV9
-    uint8_t         model_id = 0;                 // ELRS Model Match (0 = ki)
+    uint8_t         model_id = 0;                 // ELRS Model Match (0 = off)
     SpecialFunction sf[MAX_SPECIAL_FUNCS];
     TimerDef        timers[MAX_TIMERS];
     bool            timer_minute_call[MAX_TIMERS] = { true, true, true, true };
-    uint16_t        trim_sound_off = 0;           // bit i = a T(i+1) trim nem szól a végeken / középen
-    uint8_t         profile_out = 0;              // 0 = a készülék alapja (out_mode), 1 CRSF, 2 PPM, 3 USB joystick
+    uint16_t        trim_sound_off = 0;           // bit i = trim T(i+1) is silent at the ends / centre
+    uint8_t         profile_out = 0;              // 0 = the device default (out_mode), 1 CRSF, 2 PPM, 3 USB joystick
     WireTAlarm      talarm[TELEM_MAX_ALARMS] = {};
     WireLogic       ls[LS_MAX] = {};
     ModelData() {
@@ -485,8 +485,8 @@ struct AppConfig {
     uint32_t      magic;
     uint8_t       version;
     DeviceMode    mode;
-    RadioData     rd;                // az aktív rádió (input-profil): vezérlők, kalibráció
-    ModelData     md;                // az aktív modell
+    RadioData     rd;                // the active radio (input profile): controls, calibration
+    ModelData     md;                // the active model
     ELRSConfig    elrs;
 
     // ── CRSF line settings ──────────────────────────────────────────────────
@@ -562,7 +562,7 @@ struct AppConfig {
 
     // The profile that was active when settings were last written, so it can
     // be loaded again after a power cycle (see AnyTx.ino setup()). Appended.
-    uint16_t last_radio = 0;           // a legutóbb használt rádió és modell a könyvtárban (0 = nincs)
+    uint16_t last_radio = 0;           // the most recently used radio and model in the library (0 = none)
     uint16_t last_model = 0;
 
     // Bit i set = channel i's trim does NOT play its max/min/centre sound
@@ -570,26 +570,26 @@ struct AppConfig {
     // A bitmask rather than a field in ChannelConfig so the saved layout of
     // the 16-channel array doesn't move.
 
-    // A panel JP1 lábainak funkciója (a bekötés a lapé, ezért globális) és az, hogy az aktív profil
-    // használja-e őket (ez a rádióé, lásd RadioData.panel_io_on).
+    // Function of the panel's JP1 pins (the wiring belongs to the board, so it is global) and whether the active profile
+    // uses them (this belongs to the radio, see RadioData.panel_io_on).
     PanelPinCfg pio[PANEL_IO_PINS];
 
-    // Az I2C-re kötött ADS1115 négy bemenete (a cím automatikusan: 0x48..0x4B közül az első). Hozzáfűzve.
+    // The four inputs of the ADS1115 on I2C (the address is automatic: the first of 0x48..0x4B). Appended.
     AdsPinCfg   ads[PANEL_ADS_CH];
 
-    // Kié a USB-port (UsbPort). Csak induláskor vált; a USB joystick kimenet, a safe mode és a BOOT gomb felülírja. Hozzáfűzve.
+    // Who owns the USB port (UsbPort). Changes only at start-up; the USB joystick output, safe mode and the BOOT button override it. Appended.
     uint8_t     usb_port = (uint8_t)UsbPort::HOST;
 
-    // Az RP2040 I/O-bővítő négy potmétere (GP26..GP29). A gombjait nem kell beállítani. Hozzáfűzve; az igazítás miatt a régi,
-    // rövidebb fájl végi kitöltő bájtok nem lóghatnak bele.
+    // The four potentiometers of the RP2040 I/O expander (GP26..GP29). Its buttons need no setup. Appended; aligned so that the
+    // padding bytes at the end of the old, shorter file cannot reach into it.
     alignas(4) IoxPinCfg iox[PANEL_IOX_CH];
 
 };
-// ── bool-mezők a fájlból ─────────────────────────────────────────────────────
-// A beállítás- és profilfájlok nyers bájtként (memcpy) töltődnek be. Ha egy bool helyén 0/1-től eltérő bájt áll
-// (régi fájl, sérülés), az definiálatlan viselkedés: a fordító feltételezi, hogy bool csak 0 vagy 1, ezért pl. a
-// "(uint8_t)b > 1" ellenőrzést kidobja, a "b ? 1 : 0" pedig a nyers bájtot adja (így került "pio=245" egy mentésbe).
-// Ezért a nyers bájtot memcpy-vel vizsgáljuk: ami nem 0 vagy 1, az 0 (kikapcsolt) lesz.
+// ── bool fields from the file ─────────────────────────────────────────────────────
+// The settings and profile files are loaded as raw bytes (memcpy). If there is a byte other than 0/1 in the place of a bool
+// (old file, damage), that is undefined behaviour: the compiler assumes a bool is only 0 or 1, so for example it drops the
+// "(uint8_t)b > 1" check, and "b ? 1 : 0" gives the raw byte (this is how "pio=245" got into a backup).
+// So the raw byte is examined with memcpy: whatever is not 0 or 1 becomes 0 (off).
 static inline bool normBool(bool& b) {
     unsigned char r; memcpy(&r, &b, 1);
     if (r <= 1) return false;
@@ -598,7 +598,7 @@ static inline bool normBool(bool& b) {
 static inline int normSfBools(SpecialFunction* sf, size_t n) { int k = 0; for (size_t i = 0; i < n; i++) { k += normBool(sf[i].trig_rising); k += normBool(sf[i].fire_active); } return k; }
 static inline int normTimerBools(TimerDef* t, size_t n) { int k = 0; for (size_t i = 0; i < n; i++) k += normBool(t[i].enabled); return k; }
 static inline int normBoolArr(bool* b, size_t n) { int k = 0; for (size_t i = 0; i < n; i++) k += normBool(b[i]); return k; }
-// A modell bool-jai és rétegei: ami érvénytelen, alapértékre áll. Visszaadja, hány bool-t kellett javítani.
+// The model's bools and layers: whatever is invalid goes to its default. Returns how many bools had to be repaired.
 static inline int normModelData(ModelData& m) {
     int k = normSfBools(m.sf, MAX_SPECIAL_FUNCS) + normTimerBools(m.timers, MAX_TIMERS) + normBoolArr(m.timer_minute_call, MAX_TIMERS);
     if (!img_name_ok(m.image, sizeof m.image)) memset(m.image, 0, sizeof m.image);
@@ -621,7 +621,7 @@ static inline int normRadioData(RadioData& r) {
     for (auto& a : r.cal) if (a.deadband > 25) a.deadband = 0;
     return normBool(r.panel_io_on);
 }
-// Az AppConfig minden bool-ja (a beágyazottak is). Visszaadja, hányat kellett javítani.
+// Every bool of AppConfig (the nested ones too). Returns how many had to be repaired.
 static inline int normConfigBools(AppConfig& c) {
     int k = 0;
     k += normBool(c.ppm.invert); k += normBool(c.inactivity.enabled); k += normBool(c.sound.enabled);
@@ -637,39 +637,39 @@ static inline int normConfigBools(AppConfig& c) {
 static inline OutputMode effectiveOut(const AppConfig& c) {
     return (c.md.profile_out >= 1 && c.md.profile_out <= 3) ? (OutputMode)(c.md.profile_out - 1) : c.out_mode;
 }
-// A panel egy "helyének" beállítása (0..6 JP1-láb, 7..10 ADS A0..A3)
+// Setting of a panel "slot" (0..6 JP1 pin, 7..10 ADS A0..A3)
 static inline PanelPinCfg&       panelSlotCfg(AppConfig& c, uint8_t s)       { if (s < PANEL_IO_PINS) return c.pio[s]; if (s < PANEL_IOX0) return c.ads[s - PANEL_IO_PINS]; return c.iox[s - PANEL_IOX0]; }
 static inline const PanelPinCfg& panelSlotCfg(const AppConfig& c, uint8_t s) { return panelSlotCfg(const_cast<AppConfig&>(c), s); }
 
-// A kezdő modell. Beépített rádiónál a panel potjai (ha be vannak állítva), különben a virtuális tengelyek adják
-// a négy botot. USB-kontrollernél négy bot (Ail, Ele fordítva, Thr, Rud) a CH1-4-re és az első gomb élesítő
-// kapcsolónak a CH5-re; a többi bemeneti módban 1:1 átvezetés (tengely i -> bemenet i -> CH i).
+// The initial model. With the built-in radio the panel's pots (if set up), otherwise the virtual axes give
+// the four sticks. With a USB controller four sticks (Ail, Ele reversed, Thr, Rud) go to CH1-4 and the first button to CH5
+// as an arming switch; in the other input modes 1:1 pass-through (axis i -> input i -> CH i).
 static inline void modelDefaults(ModelData& md, const AppConfig& cfg, bool builtin) {
     md = ModelData();
     static const char* const NM[4] = { "Ail", "Ele", "Thr", "Rud" };
-    // EdgeTX-alap: I1..I4 a négy bot a saját trimjével (T1..T4), CH1..CH4 = I1..I4 (AETR)
+    // EdgeTX default: I1..I4 the four sticks with their own trims (T1..T4), CH1..CH4 = I1..I4 (AETR)
     auto stick = [&](uint8_t i, uint8_t t, uint8_t idx, bool inv) {
         io_set_name(md.in_name[i].name, IO_NAME, NM[i]);
         md.expo[i] = WireExpo{ i, t, idx, (int8_t)(inv ? -100 : 100), 0, { CURVE_EXPO, 0 }, 0, 0, 0, (uint8_t)(i + 1) };
         md.mixl[i] = WireMixLine{ i, LSO_INPUT, i, 100, 0, { CURVE_DIFF, 0 }, 0, 0, 0, MLTPX_ADD, 0, 0, 0, 0 };
         io_set_name(md.out[i].name, IO_NAME, NM[i]);
     };
-    auto arm = [&](uint8_t t, uint8_t idx) {           // CH5: élesítés, váltó-gombbal
+    auto arm = [&](uint8_t t, uint8_t idx) {           // CH5: arming, with a toggle button
         md.mixl[4] = WireMixLine{ 4, t, idx, 100, 0, { CURVE_DIFF, 0 }, 0, 0, MIXL_STICKY, MLTPX_ADD, 0, 0, 0, 0 };
         io_set_name(md.out[4].name, IO_NAME, "Arm");
     };
-    if (builtin) {                                       // a rádió saját potjai, különben a virtuális tengelyek
+    if (builtin) {                                       // the radio's own pots, otherwise the virtual axes
         uint8_t k = 0;
         for (uint8_t s = 0; s < PANEL_SLOTS && k < 4; s++) if (panelSlotCfg(cfg, s).func == PanelFunc::AXIS) { stick(k, LSO_PAXIS, s, false); k++; }
         for (uint8_t v = 0; k < 4; v++, k++) stick(k, LSO_VAXIS, v, false);
         uint8_t b = 0;
         for (uint8_t s = 0; s < PANEL_IO_PINS; s++) if (cfg.pio[s].func == PanelFunc::BUTTON) { b = s + 1; break; }
         if (b) arm(LSO_PBTN, (uint8_t)(b - 1)); else arm(LSO_VIRT, 0);
-    } else if (cfg.mode == DeviceMode::USB_INPUT) {      // gamepad: Ail = 0, Ele = 1 (fordítva), Thr = 3, Rud = 2; az első gomb élesít
+    } else if (cfg.mode == DeviceMode::USB_INPUT) {      // gamepad: Ail = 0, Ele = 1 (reversed), Thr = 3, Rud = 2; the first button arms
         const uint8_t ax[4] = { 0, 1, 3, 2 };
         for (uint8_t i = 0; i < 4; i++) stick(i, LSO_AXIS, ax[i], i == 1);
         arm(LSO_BUTTON, 0);
-    } else {                                             // SBUS / PPM / ELRS-vevő / UART: 1:1 átvezetés
+    } else {                                             // SBUS / PPM / ELRS receiver / UART: 1:1 pass-through
         for (uint8_t i = 0; i < NUM_INPUTS; i++) {
             char n[IO_NAME + 1]; snprintf(n, sizeof n, "In%d", i + 1); io_set_name(md.in_name[i].name, IO_NAME, n);
             md.expo[i] = WireExpo{ i, LSO_AXIS, i, 100, 0, { CURVE_EXPO, 0 }, 0, 0, 0, 0 };
@@ -701,18 +701,18 @@ static inline void modelDefaults(ModelData& md, const AppConfig& cfg, bool built
 // (a module that reset comes back assuming Model ID 0 until told otherwise).
 // The "Model Match" enable/disable toggle itself is an ordinary parameter in
 // the module's own live tree - see Menu > ELRS Setup, not this project.
-// ─── A KÖNYVTÁR (SD-kártya, lásd library.h) ───────────────────────────────────
-//   /r/RRRR/radio.bin   RadioFile: a rádió (input-profil), RRRR = hexa azonosító
-//   /r/RRRR/MMMM.bin    ModelFile: a rádió egy modellje
-#define LIB_NAME   16                  // név (lezáróval együtt)
+// ─── THE LIBRARY (SD card, see library.h) ───────────────────────────────────
+//   /r/RRRR/radio.bin   RadioFile: the radio (input profile), RRRR = hexadecimal id
+//   /r/RRRR/MMMM.bin    ModelFile: one model of the radio
+#define LIB_NAME   16                  // name (including the terminator)
 #define RADIO_MAGIC 0x52414431u         // "RAD1"
-#define MODEL_MAGIC 0x4D4F4432u         // "MOD2" (a képpel)
-#define MANUAL_VID  0xFFF0              // a rádió nincs USB-eszközhöz kötve
+#define MODEL_MAGIC 0x4D4F4432u         // "MOD2" (with the picture)
+#define MANUAL_VID  0xFFF0              // the radio is not bound to a USB device
 struct RadioFile {
     uint32_t  magic;
-    uint16_t  vid, pid;                 // a kötött USB-eszköz (MANUAL_VID: kézi)
+    uint16_t  vid, pid;                 // the bound USB device (MANUAL_VID: manual)
     char      name[LIB_NAME];
-    uint16_t  last_model;               // a rádió legutóbb használt modellje
+    uint16_t  last_model;               // the radio's most recently used model
     RadioData rd;
 };
 struct ModelFile {

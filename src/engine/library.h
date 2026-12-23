@@ -1,8 +1,8 @@
 #pragma once
-// A rádiók (input-profilok) és modelljeik könyvtára az SD-kártyán (ha nincs kártya: a belső flash-en).
-//   /r/RRRR/radio.bin   RadioFile   (RRRR: 0001..FFFE hexában)
+// Library of the radios (input profiles) and their models on the SD card (without a card: on the internal flash).
+//   /r/RRRR/radio.bin   RadioFile   (RRRR: 0001..FFFE in hexadecimal)
 //   /r/RRRR/MMMM.bin    ModelFile
-// A darabszámot csak a tárhely korlátozza; a listázás lapozható (offset + max).
+// The number of items is limited only by the storage; listing is paged (offset + max).
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -16,10 +16,10 @@
 
 struct LibItem {
     uint16_t id = 0;
-    uint16_t vid = 0, pid = 0;          // rádiónál: a kötött eszköz
+    uint16_t vid = 0, pid = 0;          // for a radio: the bound device
     char     name[LIB_NAME] = {};
-    uint8_t  out_sel = 0;               // modellnél: a modell kimenete (0 = készülék-alap)
-    char     image[MODEL_IMG_NAME] = {}; // modellnél: a képe
+    uint8_t  out_sel = 0;               // for a model: the model's output (0 = device default)
+    char     image[MODEL_IMG_NAME] = {}; // for a model: its picture
 };
 
 class Library {
@@ -27,8 +27,8 @@ public:
     bool begin() { _ok = fsMount(); if (_ok) mkdirRel(LIB_DIR); return _ok; }
     bool available() const { return _ok; }
 
-    // ── listázás ──
-    // A rádiók azonosító szerint rendezve; offset-től max darab. total: az összes darabszám.
+    // ── listing ──
+    // The radios ordered by id; max items from offset. total: the total count.
     int listRadios(LibItem* out, int max, int offset, int* total) {
         uint16_t ids[LIB_SCAN]; int n = scanIds(LIB_DIR, false, ids);
         if (total) *total = n;
@@ -58,7 +58,7 @@ public:
         return k;
     }
 
-    // ── rádiók ──
+    // ── radios ──
     bool loadRadio(uint16_t r, RadioData& rd, char* name, uint16_t* vid = nullptr, uint16_t* pid = nullptr, uint16_t* last_model = nullptr) {
         if (!_ok || !r) return false;
         char p[40]; radioPath(p, sizeof p, r);
@@ -85,7 +85,7 @@ public:
         uint16_t r = n ? ids[n - 1] + 1 : 1; if (!r || r == 0xFFFF) return 0;
         return saveRadio(r, vid, pid, name, 0, rd) ? r : 0;
     }
-    uint16_t findRadio(uint16_t vid, uint16_t pid) {          // az eszközhöz kötött rádió (az első)
+    uint16_t findRadio(uint16_t vid, uint16_t pid) {          // the radio bound to the device (the first)
         uint16_t ids[LIB_SCAN]; int n = scanIds(LIB_DIR, false, ids);
         for (int i = 0; i < n; i++) {
             RadioHead h; char p[40]; radioPath(p, sizeof p, ids[i]);
@@ -93,7 +93,7 @@ public:
         }
         return 0;
     }
-    // A modell képe (a fájlban helyben javítva)
+    // The model's picture (patched in place in the file)
     bool setModelImage(uint16_t r, uint16_t m, const char* name) {
         char b[MODEL_IMG_NAME] = {}; if (name) strncpy(b, name, MODEL_IMG_NAME - 1);
         if (!img_name_ok(b, sizeof b)) return false;
@@ -113,7 +113,7 @@ public:
         char p[40]; radioPath(p, sizeof p, r);
         return radioExists(r) && fsPatchFile(p, (long)offsetof(RadioFile, last_model), &m, sizeof m);
     }
-    bool deleteRadio(uint16_t r) {                             // a modelljeivel együtt
+    bool deleteRadio(uint16_t r) {                             // together with its models
         if (!radioExists(r)) return false;
         char d[24]; dirPath(d, sizeof d, r);
         uint16_t ids[LIB_SCAN]; int n = scanIds(d, true, ids);
@@ -123,7 +123,7 @@ public:
         return true;
     }
 
-    // ── modellek ──
+    // ── models ──
     bool loadModel(uint16_t r, uint16_t m, ModelData& md, char* name) {
         if (!_ok || !r || !m) return false;
         char p[40]; modelPath(p, sizeof p, r, m);
@@ -159,7 +159,7 @@ public:
     bool deleteModel(uint16_t r, uint16_t m) { char p[40]; modelPath(p, sizeof p, r, m); return modelExists(r, m) && fsRemove(p); }
     int  modelCount(uint16_t r) { char d[24]; dirPath(d, sizeof d, r); uint16_t ids[LIB_SCAN]; return scanIds(d, true, ids); }
 
-    static const int LIB_SCAN = 512;   // egy mappában ennyi elemet lát (a lista lapozható)
+    static const int LIB_SCAN = 512;   // this many items are seen in a folder (the list is paged)
 
 private:
     bool _ok = false;
@@ -183,7 +183,7 @@ private:
         });
         return v <= 3 ? v : 0;
     }
-    // A mappa 4 hexa jegyű nevű elemei (models = true: "MMMM.bin" fájlok, különben "RRRR" mappák), növekvő sorrendben
+    // Items of the folder with 4-hex-digit names (models = true: "MMMM.bin" files, otherwise "RRRR" folders), in increasing order
     int scanIds(const char* rel, bool models, uint16_t* ids) {
         if (!_ok) return 0;
         int n = 0;

@@ -1,14 +1,14 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-//  USB host az ESP32-P4 nagysebességű OTG portján (ESP-IDF USB Host Library)
+//  USB host on the high-speed OTG port of the ESP32-P4 (ESP-IDF USB Host Library)
 //
-//  A TinyUSB-s RP2040-es változat helyett. Két taszk:
-//    usb_lib   – a könyvtár eseménykezelője (portcsatlakozás, enumerálás)
-//    usb_cli   – a kliens: új eszköz megnyitása, interfészek lefoglalása, a HID report-leíró beolvasása,
-//                az IN-átvitelek folyamatos újraindítása, eltávolítás kezelése, elakadás-helyreállítás
-//  A beérkező reportokat az usbcb_* függvények csak "színpadra teszik"; a dekódolás a motor taszkjában fut.
+//  Instead of the TinyUSB-based RP2040 version. Two tasks:
+//    usb_lib   – the library's event handler (port connection, enumeration)
+//    usb_cli   – the client: opening a new device, claiming interfaces, reading the HID report descriptor,
+//                continuously restarting the IN transfers, handling removal, recovering from stalls
+//  The usbcb_* functions only "stage" the incoming reports; decoding runs in the engine's task.
 //
-//  Egyszerre egy játékeszközt kezelünk (mint az RP2040-es változat), de egy eszköz több interfészét is
-//  (a kétportos PS2-adapterek két HID-interfészt mutatnak, lásd AppConfig.hid_port).
+//  One game device is handled at a time (like the RP2040 version), but several interfaces of one device too
+//  (two-port PS2 adapters show two HID interfaces, see AppConfig.hid_port).
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "log.h"
 #include <Arduino.h>
@@ -31,8 +31,8 @@ struct Itf {
     ItfKind  kind = K_NONE;
     uint8_t  num = 0, inst = 0;
     uint8_t  ep_in = 0, ep_out = 0;
-    uint16_t mps_in = 0, mps_out = 0, rd_len = 0;   // rd_len: HID report-leíró hossza
-    uint8_t  comm_itf = 0xFF;                         // CDC: a vezérlő interfész száma
+    uint16_t mps_in = 0, mps_out = 0, rd_len = 0;   // rd_len: length of the HID report descriptor
+    uint8_t  comm_itf = 0xFF;                         // CDC: number of the control interface
     usb_transfer_t* xin = nullptr;
     usb_transfer_t* xout = nullptr;
     volatile bool in_busy = false, out_busy = false;
@@ -59,14 +59,14 @@ volatile uint32_t g_beat = 0;
 volatile bool     g_stall_recovery = false;
 volatile bool     g_xinput_on = false;
 
-// ── vezérlő-átvitel (EP0) szinkron segédje: a kliens-taszkban, a saját eseménypumpálásával ──
+// ── synchronous helper of the control transfer (EP0): in the client task, pumping its own events ──
 volatile bool g_ctrl_done = false; volatile int g_ctrl_status = 0; volatile int g_ctrl_len = 0;
 usb_transfer_t* g_ctrl = nullptr;
 constexpr int CTRL_MAX = 1024;
 
 void ctrl_cb(usb_transfer_t* x) { g_ctrl_status = x->status; g_ctrl_len = x->actual_num_bytes; g_ctrl_done = true; }
 
-// IN: a visszaadott adat a puffer elejére másolva. Visszatér: adatbájtok száma, -1 hiba.
+// IN: the returned data is copied to the start of the buffer. Returns: number of data bytes, -1 on error.
 int ctrl_sync(Dev& d, uint8_t bmRequestType, uint8_t bRequest, uint16_t wValue, uint16_t wIndex,
               uint8_t* data, uint16_t wLength, uint32_t timeout_ms = 500) {
     if (!g_ctrl || wLength > CTRL_MAX) return -1;
@@ -88,12 +88,12 @@ int ctrl_sync(Dev& d, uint8_t bmRequestType, uint8_t bRequest, uint16_t wValue, 
     return n;
 }
 
-// ── aszinkron vezérlő-kérés (DS3 engedélyező SET_REPORT): a callback felszabadítja ──
+// ── asynchronous control request (SET_REPORT enabling the DS3): freed by the callback ──
 void async_ctrl_cb(usb_transfer_t* x) { usb_host_transfer_free(x); }
 
 Dev* dev_by_addr(uint8_t addr) { for (auto& d : g_dev) if (d.used && d.addr == addr) return &d; return nullptr; }
 
-// ── IN-átvitelek ─────────────────────────────────────────────────────────────────
+// ── IN transfers ─────────────────────────────────────────────────────────────────
 void submit_in(Dev& d, Itf& it);
 
 void in_cb(usb_transfer_t* x) {
@@ -113,11 +113,11 @@ void in_cb(usb_transfer_t* x) {
             default: break;
         }
     } else if (x->status == USB_TRANSFER_STATUS_NO_DEVICE || x->status == USB_TRANSFER_STATUS_CANCELED) {
-        return;                                    // eltávolítás / leállítás: nem indítjuk újra
+        return;                                    // removal / shutdown: not restarted
     } else {
         g_diag.xfer_fail++;
     }
-    if (!d->gone) submit_in(*d, *it);              // a következő report már kérve legyen
+    if (!d->gone) submit_in(*d, *it);              // the next report should already be requested
 }
 
 void submit_in(Dev& d, Itf& it) {
@@ -142,9 +142,9 @@ void send_out(Dev& d, Itf& it, const uint8_t* p, uint16_t n) {
     if (usb_host_transfer_submit(it.xout) != ESP_OK) it.out_busy = false;
 }
 
-// ── eszköz megnyitása ────────────────────────────────────────────────────────────
-static const uint8_t GIP_HELLO[]   = { 0x05, 0x20, 0x00, 0x01, 0x00 };   // Xbox One: e nélkül nem küld adatot
-static const uint8_t X360_LED_P1[] = { 0x01, 0x03, 0x06 };               // Xbox 360: 1. játékos LED
+// ── opening a device ────────────────────────────────────────────────────────────
+static const uint8_t GIP_HELLO[]   = { 0x05, 0x20, 0x00, 0x01, 0x00 };   // Xbox One: sends no data without this
+static const uint8_t X360_LED_P1[] = { 0x01, 0x03, 0x06 };               // Xbox 360: player 1 LED
 
 void parse_config(Dev& d, const usb_config_desc_t* cd) {
     const uint8_t* p = (const uint8_t*)cd;
@@ -162,14 +162,14 @@ void parse_config(Dev& d, const usb_config_desc_t* cd) {
             if (cls == 0x03) k = K_HID;
             else if (cls == 0xFF && sub == 0x5D && proto == 0x01) k = K_XINPUT;
             else if (cls == 0xFF && sub == 0x47 && proto == 0xD0) k = K_GIP;
-            else if (cls == 0x02 && sub == 0x02) cdc_comm = num;          // CDC-ACM vezérlő interfész
+            else if (cls == 0x02 && sub == 0x02) cdc_comm = num;          // CDC-ACM control interface
             else if (cls == 0x0A) k = K_CDC;
             if (k != K_NONE) {
                 cur = &d.itf[d.nitf++]; *cur = Itf{};
                 cur->kind = k; cur->num = num; cur->comm_itf = cdc_comm;
                 if (k == K_HID) cur->inst = hid_inst++;
             }
-        } else if (cur && type == 0x21 && cur->kind == K_HID && len >= 9) {          // HID leíró
+        } else if (cur && type == 0x21 && cur->kind == K_HID && len >= 9) {          // HID descriptor
             for (int k = 0; k < q[5] && 6 + k * 3 + 2 < len; k++)
                 if (q[6 + k * 3] == 0x22) cur->rd_len = (uint16_t)(q[7 + k * 3] | (q[8 + k * 3] << 8));
         } else if (cur && type == USB_B_DESCRIPTOR_TYPE_ENDPOINT && len >= 7) {
@@ -197,7 +197,7 @@ void open_dev(uint8_t addr) {
     d.vid = dd->idVendor; d.pid = dd->idProduct;
     parse_config(d, cd);
 
-    // Csak a használható interfészeket foglaljuk le; egy hub vagy egy nem támogatott eszköz nem "vezérlő".
+    // Only the usable interfaces are claimed; a hub or an unsupported device is not a "controller".
     uint8_t usable = 0;
     for (int i = 0; i < d.nitf; i++) {
         Itf& it = d.itf[i];
@@ -219,7 +219,7 @@ void open_dev(uint8_t addr) {
         Itf& it = d.itf[i];
         switch (it.kind) {
             case K_HID: {
-                ctrl_sync(d, 0x21, 0x0A, 0, it.num, nullptr, 0, 200);           // SET_IDLE(0): néhány eszköz STALL-t ad, nem baj
+                ctrl_sync(d, 0x21, 0x0A, 0, it.num, nullptr, 0, 200);           // SET_IDLE(0): some devices answer with a STALL, that is fine
                 static uint8_t rd[CTRL_MAX];
                 int n = -1;
                 if (it.rd_len && it.rd_len <= CTRL_MAX)
@@ -241,7 +241,7 @@ void open_dev(uint8_t addr) {
                 break;
             }
             case K_CDC: {
-                // 400000 baud 8N1 (a T8L CRSF soros módja), DTR+RTS
+                // 400000 baud 8N1 (the T8L's CRSF serial mode), DTR+RTS
                 uint8_t lc[7] = { 0x80, 0x1A, 0x06, 0x00, 0, 0, 8 };
                 uint8_t ci = it.comm_itf != 0xFF ? it.comm_itf : (uint8_t)(it.num ? it.num - 1 : 0);
                 ctrl_sync(d, 0x21, 0x20, 0, ci, lc, sizeof lc);                // SET_LINE_CODING
@@ -265,7 +265,7 @@ void close_dev(Dev& d) {
             if (it.ep_out) { usb_host_endpoint_halt(d.h, it.ep_out); usb_host_endpoint_flush(d.h, it.ep_out); }
         }
     }
-    // a megszakított átvitelek visszahívásai lefutnak, utána szabadíthatók fel
+    // the callbacks of the interrupted transfers run, after that they can be freed
     uint32_t t0 = millis();
     for (;;) {
         bool busy = false;
@@ -292,7 +292,7 @@ void close_dev(Dev& d) {
     d = Dev{};
 }
 
-// ── elakadt IN-végpont helyreállítása (AppConfig.stall_recovery, mint az RP2040-es loop1-ben) ──
+// ── recovering a stalled IN endpoint (AppConfig.stall_recovery, as in the RP2040's loop1) ──
 constexpr uint32_t HID_QUIET_MS = 3000, HID_ABORT_MS = 1000;
 void stall_check() {
     if (!g_stall_recovery) return;
@@ -362,7 +362,7 @@ bool usbh_begin() {
     usb_host_config_t hc = {};
     hc.skip_phy_setup = false;
     hc.intr_flags = ESP_INTR_FLAG_LEVEL1;
-    hc.peripheral_map = 0;                      // 0 = az alapértelmezett: P4-en a nagysebességű (HS) OTG
+    hc.peripheral_map = 0;                      // 0 = the default: the high-speed (HS) OTG on the P4
     if (usb_host_install(&hc) != ESP_OK) { Log.println("usb: host install failed"); return false; }
     xTaskCreatePinnedToCore(lib_task, "usb_lib", 4096, nullptr, 7, nullptr, 1);
     xTaskCreatePinnedToCore(client_task, "usb_cli", 6144, nullptr, 6, nullptr, 1);

@@ -2,7 +2,7 @@
 #include "hal.h"
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Wire <-> AppConfig átalakítás és ellenőrzés
+//  Wire <-> AppConfig conversion and checking
 // ═══════════════════════════════════════════════════════════════════════════════
 namespace {
 
@@ -70,18 +70,18 @@ WireSound toWireSound(const AppConfig& c) {
     return w;
 }
 
-static_assert(LINK_NUM_CHANNELS == CRSF_NUM_CHANNELS, "csatornaszám");
-static_assert(LINK_MAX_AXES == MAX_INPUT_AXES, "tengelyszám");
-static_assert(LINK_MAX_SF == MAX_SPECIAL_FUNCS, "SF-szám");
-static_assert(LINK_MAX_TIMERS == MAX_TIMERS, "timerszám");
-static_assert(LINK_MAX_TRIGGERS == MAX_SOUND_TRIGGERS, "triggerszám");
-static_assert(LINK_SOUND_EVENTS == SOUND_EVENT_COUNT, "hangesemény-szám");
-static_assert(LINK_PROFILE_NAME == PROFILE_NAME_LEN, "profilnév-hossz");
+static_assert(LINK_NUM_CHANNELS == CRSF_NUM_CHANNELS, "number of channels");
+static_assert(LINK_MAX_AXES == MAX_INPUT_AXES, "number of axes");
+static_assert(LINK_MAX_SF == MAX_SPECIAL_FUNCS, "number of SFs");
+static_assert(LINK_MAX_TIMERS == MAX_TIMERS, "number of timers");
+static_assert(LINK_MAX_TRIGGERS == MAX_SOUND_TRIGGERS, "number of triggers");
+static_assert(LINK_SOUND_EVENTS == SOUND_EVENT_COUNT, "number of sound events");
+static_assert(LINK_PROFILE_NAME == PROFILE_NAME_LEN, "profile name length");
 
 } // namespace
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Kezdés, adás-vétel
+//  Start, transmission and reception
 // ═══════════════════════════════════════════════════════════════════════════════
 void LinkServer::begin(LinkIO* io, LinkPlatform* plat, ConfigManager* cfg, CRSFEngine* crsf, InputManager* input,
                        ChannelMixer* mixer, Engine* engine, UsbDiag* diag, uint32_t boot_id) {
@@ -90,12 +90,12 @@ void LinkServer::begin(LinkIO* io, LinkPlatform* plat, ConfigManager* cfg, CRSFE
     for (auto& c : _ch) c = CRSF_CHANNEL_MID;
     _volume = cfg->cfg.sound.volume > 30 ? 30 : cfg->cfg.sound.volume;
     _voice_enabled = cfg->cfg.sound.enabled;
-    _next_hello = 300;                           // az első HELLO-jelzés az indulás után 300 ms-mal
+    _next_hello = 300;                           // the first HELLO signal 300 ms after start-up
 }
 
 bool LinkServer::put(uint8_t type, uint8_t seq, const void* p, uint8_t len, bool droppable) {
     uint16_t need = (uint16_t)len + ANYTX_LINK_OVERHEAD;
-    // Az eldobható folyam csak akkor kerül be, ha bőven marad hely a válaszoknak.
+    // A droppable stream is queued only if plenty of room remains for the answers.
     uint16_t free_b = TXN - _tx_n;
     if (free_b < need || (droppable && free_b < TXN / 2)) { _tx_drop++; return false; }
     uint8_t f[ANYTX_LINK_MAX_FRAME];
@@ -108,7 +108,7 @@ bool LinkServer::put(uint8_t type, uint8_t seq, const void* p, uint8_t len, bool
 void LinkServer::pumpTx(bool all) {
     while (_tx_n) {
         int w = all ? 64 : _io->writable();
-        if (w < 1) w = 1;                         // egy bájt mindig mehet: legfeljebb pár µs-ig vár
+        if (w < 1) w = 1;                         // one byte can always go: waits at most a few µs
         if (w > 64) w = 64;
         uint16_t chunk = _tx_n < (uint16_t)w ? _tx_n : (uint16_t)w;
         uint16_t till_end = (uint16_t)(TXN - _tx_tail);
@@ -160,7 +160,7 @@ void LinkServer::notifyProfileChanged() {
 
 void LinkServer::scheduleReboot(bool safe) {
     if (_reboot_pending) return;
-    if (_cfg->pendingSave()) _cfg->save();       // a nem mentett módosítás ne vesszen el
+    if (_cfg->pendingSave()) _cfg->save();       // the unsaved change should not be lost
     _reboot_pending = true; _reboot_safe = safe; _reboot_at = _now + 500;
     event(EV_REBOOTING, safe ? 1 : 0);
 }
@@ -169,7 +169,7 @@ void LinkServer::onContact() {
     _lr_valid = false;
     _slow_force = true; _slow_have = false;
     _fast_due = _slow_due = _now;
-    // A panel hangja a jelenlegi hangerővel induljon, és az indulási hang is szólaljon meg.
+    // The panel's sound should start with the current volume, and the start-up sound should be played too.
     _volume_sent = _volume;
     event(EV_SET_VOLUME, _volume);
     if (_startup_track) {
@@ -180,49 +180,49 @@ void LinkServer::onContact() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Fő ciklus
+//  Main loop
 // ═══════════════════════════════════════════════════════════════════════════════
 void LinkServer::service(const uint16_t ch[CRSF_NUM_CHANNELS], const InputState& in, uint32_t now) {
     _now = now;
     for (uint8_t i = 0; i < CRSF_NUM_CHANNELS; i++) _ch[i] = ch[i];
     _in = in;
 
-    // ── vétel (egy hívásban legfeljebb 512 bájt, hogy a ciklus ne akadjon el) ──
+    // ── reception (at most 512 bytes per call so that the loop does not stall) ──
     for (int budget = 512; budget > 0; budget--) {
         int c = _io->read();
         if (c < 0) break;
         if (_parser.push((uint8_t)c)) onFrame(_parser.frame());
     }
 
-    // ── a panel él-e? ──
-    // A virtuális gombok csak élő UI mellett számítanak: ha 1 s-ig nem jön állapot, elengedettnek vesszük őket.
+    // ── is the panel alive? ──
+    // The virtual buttons count only with a live UI: if no state arrives for 1 s, they are treated as released.
     if (_virt && (now - _virt_ms) > 1000) _virt = 0;
-    // A motor által módosított csatornák (trim-gombok) a panel gyorsítótárába: kéretlen CFG_DATA, legfeljebb 50 Hz-en
+    // Channels modified by the engine (trim buttons) into the panel's cache: unsolicited CFG_DATA, at 50 Hz at most
     if (_post_ch && _alive && now - _post_ch_ms >= 20) {
         _post_ch_ms = now;
-        if (_post_ch & 1u)   sendCfg(CS_TRIMS, 0, 0);                 // bit 0: a trimek
-        for (uint8_t i = 0; i < GVAR_MAX; i++) if (_post_ch & (2u << i)) sendCfg(CS_GVAR, i, 0);   // bit 1..9: a globális változók
+        if (_post_ch & 1u)   sendCfg(CS_TRIMS, 0, 0);                 // bit 0: the trims
+        for (uint8_t i = 0; i < GVAR_MAX; i++) if (_post_ch & (2u << i)) sendCfg(CS_GVAR, i, 0);   // bits 1..9: the global variables
         _post_ch = 0;
     }
     if (!_alive) _post_ch = 0;
     if (_alive && (now - _last_rx) > 3000) {
         _alive = false; _diag_on = false; _slow_have = false; _volume_sent = 255; _lr_valid = false;
-        _tun_rx_head = _tun_rx_tail = _tun_rx_n = 0;     // egy elmaradt panel tunnel-bájtjai nem élhetik túl a munkamenetet
+        _tun_rx_head = _tun_rx_tail = _tun_rx_n = 0;     // the tunnel bytes of a panel that has gone cannot outlive the session
     }
-    // Ha a panel eltűnt egy kalibrálás közben, a nyers tengelyérték nem maradhat a kimeneten.
+    // If the panel disappeared during a calibration, the raw axis value cannot stay on the output.
     if (_cal_bypass && !_alive) { _input->setCalBypass(false); _cal_bypass = false; }
 
     if (!_alive) {
-        // Amíg nincs panel, 1 s-onként HELLO-jelzést adunk: így találja meg a későn induló panel is.
+        // While there is no panel, a HELLO signal is given every 1 s: this way a panel starting late finds us too.
         if ((int32_t)(now - _next_hello) >= 0) { _next_hello = now + 1000; sendHello(); }
     } else {
-        flushPost();                              // az INO által kért utólagos küldések (pl. notifyProfileChanged)
-        // modul / eszköz váltás -> esemény
+        flushPost();                              // deferred sends requested by the INO (e.g. notifyProfileChanged)
+        // module / device change -> event
         bool dev = in.connected, mod = _crsf->deviceFound();
         if (dev != _dev_was) { _dev_was = dev; event(EV_DEVICE, dev ? 1 : 0); }
         if (mod != _mod_was) { _mod_was = mod; event(EV_MODULE, mod ? 1 : 0); }
 
-        // ── folyamok ──
+        // ── streams ──
         uint32_t period = 1000u / (_fast_hz ? _fast_hz : 30);
         if ((int32_t)(now - _fast_due) >= 0) { _fast_due = now + period; sendFast(); }
         sendSlow(false);
@@ -231,32 +231,32 @@ void LinkServer::service(const uint16_t ch[CRSF_NUM_CHANNELS], const InputState&
         elrsPump();
     }
 
-    // A futó kimenet (CRSF / PPM / USB joystick) csak induláskor állítható be: ha a beállítások szerinti
-    // (profil vagy készülék-alap) eltér tőle, elmentjük - a profil fájljába is a kimenetét - és újraindulunk.
-    // Ugyanolyan kimenetű profil betöltésekor nincs újraindítás.
+    // The running output (CRSF / PPM / USB joystick) can be set only at start-up: if the one in the settings
+    // (profile or device default) differs from it, we save - the output into the profile's file too - and restart.
+    // Loading a profile with the same output does not restart.
     if (!_reboot_pending && effectiveOut(_cfg->cfg) != _run_out) {
         _eng->persistActiveOutput();
         _cfg->save();
         scheduleReboot(false);
     }
 
-    // A USB-port szerepe is csak induláskor állítható be. Joystick kimenetnél a port mindenképp a PC-é: ott elég elmenteni.
+    // The role of the USB port can be set only at start-up too. With the joystick output the port belongs to the PC anyway: saving is enough there.
     if (BOARD_USB_SHARED && !_reboot_pending && _cfg->cfg.usb_port != _boot_usb && _run_out != OutputMode::USB_JOY) {
         _cfg->save();
         scheduleReboot(false);
     }
 
     if (_reboot_pending && (int32_t)(now - _reboot_at) >= 0) {
-        pumpTx(true);                             // az EV_REBOOTING még kimegy
+        pumpTx(true);                             // EV_REBOOTING still goes out
         _plat->reboot(_reboot_safe);
-        _reboot_pending = false;                  // hoston a hívás visszatér; eszközön nem
+        _reboot_pending = false;                  // on the host the call returns; on the device it does not
     }
 
     pumpTx(false);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Folyamok
+//  Streams
 // ═══════════════════════════════════════════════════════════════════════════════
 void LinkServer::sendFast() {
     WireFast f = {};
@@ -283,13 +283,13 @@ void LinkServer::sendSlow(bool force) {
     if (_eng->throttleWarn())  fl |= LF_THR_WARN;
     bool present = _run_out == OutputMode::USB_JOY ? hal_joy_mounted()
                  : _crsf->deviceFound();
-    if (present) fl |= LF_MODULE;                 // CRSF: a modul válaszol; joystick: a PC felismerte
+    if (present) fl |= LF_MODULE;                 // CRSF: the module answers; joystick: the PC has recognised it
     LinkStats ls = _crsf->linkStats();
     if (ls.valid)              fl |= LF_LINK_OK;
     if (_eng->safeMode())      fl |= LF_SAFE_MODE;
     if (_cfg->pendingSave())   fl |= LF_DIRTY;
     s.usb_run = _run_usb;
-    s.flags = fl; s.mode = (uint8_t)_cfg->cfg.mode; s.source = (uint8_t)_in.source; s.out_mode = (uint8_t)_run_out;   // a ténylegesen futó kimenet
+    s.flags = fl; s.mode = (uint8_t)_cfg->cfg.mode; s.source = (uint8_t)_in.source; s.out_mode = (uint8_t)_run_out;   // the output actually running
     s.override_mask = _eng->overriddenChannelMask();
     s.radio = _eng->curRadio(); s.model = _eng->curModel();
     strncpy(s.radio_name, _eng->radioName(), LINK_PROFILE_NAME - 1);
@@ -309,7 +309,7 @@ void LinkServer::sendSlow(bool force) {
 
     bool changed = !_slow_have || memcmp(&s, &_slow_last, sizeof s) != 0;
     uint32_t since = _now - _slow_sent;
-    // Változáskor legfeljebb 10 Hz, egyébként 5 Hz-es "életjel".
+    // On a change at most 10 Hz, otherwise a 5 Hz "sign of life".
     if (_slow_force || force || (changed && since >= 100) || since >= 200) {
         if (put(MSG_SLOW, _seq_out++, &s, sizeof s, true)) { _slow_last = s; _slow_have = true; _slow_sent = _now; _slow_force = false; }
     }
@@ -336,7 +336,7 @@ void LinkServer::sendDiag() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Bejövő keretek
+//  Incoming frames
 // ═══════════════════════════════════════════════════════════════════════════════
 void LinkServer::onFrame(const LinkFrame& f) {
     _rx_frames++;
@@ -344,42 +344,42 @@ void LinkServer::onFrame(const LinkFrame& f) {
     if (!_alive) { _alive = true; onContact(); }
 
     switch (f.type) {
-    case MSG_HELLO:                               // minden panel-HELLO-ra HELLO a válasz, és új munkamenet kezdődik
+    case MSG_HELLO:                               // every panel HELLO is answered with a HELLO, and a new session begins
         _lr_valid = false;
         sendHello();
         break;
     case MSG_PING:
         put(MSG_PONG, f.seq, f.payload, f.len, false);
         break;
-    case MSG_VIRT:                                 // a virtuális gombok állapota (nyugta nélkül, a UI ismétli)
+    case MSG_VIRT:                                 // state of the virtual buttons (without ACK, the UI repeats it)
         if (f.len >= 2) { _virt = (uint16_t)(f.payload[0] | (f.payload[1] << 8)); _virt_ms = _now; }
-        // A tengelyek (ha a keret hozza őket) a helyükön maradnak, mint egy valódi potméter: kimaradáskor sem ugranak.
+        // The axes (if the frame brings them) stay in place like a real potentiometer: they do not jump on a dropout either.
         if (f.len >= 2 + MAX_VIRT_AXES) for (uint8_t i = 0; i < MAX_VIRT_AXES; i++) {
             int v = (int8_t)f.payload[2 + i]; if (v < -100) v = -100; if (v > 100) v = 100;
-            int32_t r = (v * 32768 + (v >= 0 ? 50 : -50)) / 100;            // kerekítve: a 6 állás pontosan -100/-60/-20/+20/+60/+100% legyen
+            int32_t r = (v * 32768 + (v >= 0 ? 50 : -50)) / 100;            // rounded: the 6 positions should be exactly -100/-60/-20/+20/+60/+100%
             _vax[i] = (int16_t)(r > 32767 ? 32767 : r);
         }
         break;
     case MSG_CFG_GET: case MSG_CFG_SET: case MSG_CFG_COMMIT:
     case MSG_PROF_LIST: case MSG_PROF_CMD: case MSG_CMD:
     case MSG_ELRS_REQ: case MSG_ELRS_WRITE: case MSG_TUNNEL: {
-        // Elveszett ACK miatti újraküldés: ugyanazt a választ ismételjük, nem hajtjuk végre újra
-        // (egy második "új profil mentése" két slotot csinálna).
+        // Retransmission because of a lost ACK: the same answer is repeated, it is not executed again
+        // (a second "save new profile" would create two slots).
         bool is_get = f.type == MSG_CFG_GET;
         if (!is_get && _lr_valid && f.type == _lr_type && f.seq == _lr_seq) { ack(f.type, f.seq, _lr_code); break; }
         uint8_t code = handle(f);
         _lr_valid = true; _lr_type = f.type; _lr_seq = f.seq; _lr_code = code;
-        if (!is_get || code != ERR_NONE) ack(f.type, f.seq, code);   // a GET válasza maga a CFG_DATA
+        if (!is_get || code != ERR_NONE) ack(f.type, f.seq, code);   // the answer to a GET is the CFG_DATA itself
         flushPost();
         break; }
-    default: break;                                // ismeretlen típus: figyelmen kívül hagyjuk
+    default: break;                                // unknown type: ignored
     }
 }
 
 // ── Tunnel ───────────────────────────────────────────────────────────────────
 uint8_t LinkServer::tunnelIn(const LinkFrame& f) {
     if (f.len > LINK_TUNNEL_MAX) return ERR_SIZE;
-    if (TUNN - _tun_rx_n < f.len) return ERR_BUSY;           // a panel kis késéssel, új seq-szel újraküldi
+    if (TUNN - _tun_rx_n < f.len) return ERR_BUSY;           // the panel sends it again a little later, with a new seq
     for (uint8_t i = 0; i < f.len; i++) { _tun_rx[_tun_rx_head] = f.payload[i]; _tun_rx_head = (uint16_t)((_tun_rx_head + 1) % TUNN); }
     _tun_rx_n = (uint16_t)(_tun_rx_n + f.len);
     return ERR_NONE;
@@ -391,9 +391,9 @@ int LinkServer::tunnelRead() {
 }
 void LinkServer::tunnelWrite(const uint8_t* d, size_t n) {
     while (n) {
-        if (!_alive) return;                                  // nincs panel: a kimenet elesik, nem blokkolunk
+        if (!_alive) return;                                  // no panel: the output is dropped, we do not block
         uint8_t k = n < LINK_TUNNEL_MAX ? (uint8_t)n : (uint8_t)LINK_TUNNEL_MAX;
-        if (!put(MSG_TUNNEL, _seq_out++, d, k, false)) { pumpTx(true); continue; }   // tele a gyűrű: kiürítjük, majd újra
+        if (!put(MSG_TUNNEL, _seq_out++, d, k, false)) { pumpTx(true); continue; }   // the ring is full: flush it, then again
         d += k; n -= k;
     }
 }
@@ -401,7 +401,7 @@ void LinkServer::tunnelWrite(const uint8_t* d, size_t n) {
 void LinkServer::flushPost() {
     if (_post_toast)      { event(EV_TOAST, _post_toast); _post_toast = 0; }
     if (_post_profile_ev) { event(EV_PROFILE, 0); _post_profile_ev = false; }
-    if (_post_proflist)   { _post_proflist = false; event(EV_PROFILE, 1); }   // a könyvtár változott: a panel újraolvassa a listáit
+    if (_post_proflist)   { _post_proflist = false; event(EV_PROFILE, 1); }   // the library changed: the panel reads its lists again
     if (_post_global)     { _post_global = false; sendCfg(CS_GLOBAL, 0, 0); }
     if (_lib_pending)     { _lib_pending = false; sendLibPage(); }
 }
@@ -422,7 +422,7 @@ uint8_t LinkServer::handle(const LinkFrame& f) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Beállítások olvasása
+//  Reading settings
 // ═══════════════════════════════════════════════════════════════════════════════
 void LinkServer::sendCfg(uint8_t sec, uint8_t idx, uint8_t seq) {
     uint8_t buf[2 + 80];
@@ -481,7 +481,7 @@ uint8_t LinkServer::cfgGet(const LinkFrame& f) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Beállítások írása (csak RAM; a flash-be a COMMIT / az automatikus mentés ír)
+//  Writing settings (RAM only; flash is written by COMMIT / the automatic save)
 // ═══════════════════════════════════════════════════════════════════════════════
 uint8_t LinkServer::cfgSet(const LinkFrame& f) {
     if (f.len < 2) return ERR_SIZE;
@@ -532,10 +532,10 @@ uint8_t LinkServer::setGlobal(const WireGlobal& w) {
 
     AppConfig& c = _cfg->cfg;
 
-    // Más bemeneti eszköz: a csatornák alapra állnak, és az eszköz újraindul (mint az eredetiben).
+    // Another input device: the channels go to their defaults and the device restarts (as in the original).
     if (w.mode != (uint8_t)c.mode) {
-        const uint8_t usb = c.usb_port;          // a port szerepe a lapé, nem a bemeneti eszközé
-        _cfg->setDefaults((DeviceMode)w.mode);   // az új alapértékek érvényesek; a régi eszköz profilja nem töltődik vissza
+        const uint8_t usb = c.usb_port;          // the role of the port belongs to the board, not to the input device
+        _cfg->setDefaults((DeviceMode)w.mode);   // the new defaults are in effect; the old device's profile is not loaded back
         c.usb_port = usb;
         _cfg->save();
         scheduleReboot(false);
@@ -555,15 +555,15 @@ uint8_t LinkServer::setGlobal(const WireGlobal& w) {
     c.ppm.pulse_us = w.ppm_pulse_us; c.ppm.invert = w.ppm_invert; c.thr_check = w.thr_check; c.thr_ch = w.thr_ch;
     c.loss_action = (LinkLossAction)w.loss_action; c.loss_grace_ms = w.loss_grace_ms;
     c.inactivity.enabled = w.inact_enabled; c.inactivity.minutes = w.inact_minutes;
-    c.usb_port = w.usb_port;                      // service() ment és újraindít
+    c.usb_port = w.usb_port;                      // service() saves and restarts
 
-    (void)out_chg;                                // ha a futó kimenet változik, service() ment és újraindít
+    (void)out_chg;                                // if the running output changes, service() saves and restarts
     if (inv_chg) {
-        // A kézi választás véget vet az automatikus keresésnek (mint az eredeti menüben); élőben érvényes.
+        // A manual choice ends the automatic search (as in the original menu); takes effect live.
         c.crsf_auto_pol = false;
         _crsf->setInvert(c.crsf_invert);
         _crsf->setAutoPolarity(false);
-        _post_global = true;                      // a panel gyorsítótára ne maradjon az "auto = be" értéken
+        _post_global = true;                      // the panel's cache should not stay at "auto = on"
     } else if (auto_chg) {
         _crsf->setAutoPolarity(c.crsf_auto_pol);
     }
@@ -591,7 +591,7 @@ uint8_t LinkServer::setTimer(uint8_t idx, const WireTimer& w) {
     if (!is_bool01(w.enabled) || w.kind > (uint8_t)TimerKind::COUNTUP || w.start_s > 5999 || !is_bool01(w.minute_call)) return ERR_RANGE;
     AppConfig& c = _cfg->cfg;
     TimerDef& t = c.md.timers[idx];
-    // Új, törölt vagy más típusú timer újraindul; az induló érték szerkesztése a nem futó visszaszámlálót követi.
+    // A new or deleted timer, or one with a changed type, restarts; editing the start value follows a count-down that is not running.
     bool full = (w.enabled != 0) != t.enabled || (TimerKind)w.kind != t.kind;
     t.enabled = w.enabled; t.kind = (TimerKind)w.kind; t.start_s = w.start_s;
     c.md.timer_minute_call[idx] = w.minute_call;
@@ -619,7 +619,7 @@ uint8_t LinkServer::setSound(const WireSound& w) {
         t.rising = w.triggers[i].rising != 0; t.track = w.triggers[i].track;
     }
     setEnabled(s.enabled);
-    setVolume(s.volume);                          // a panel hangerejét ez az esemény állítja be
+    setVolume(s.volume);                          // this event sets the panel's volume
     _cfg->markDirty();
     return ERR_NONE;
 }
@@ -628,16 +628,16 @@ uint8_t LinkServer::setProfileMeta(const WireProfileMeta& w) {
     AppConfig& c = _cfg->cfg;
     bool id_chg = w.model_id != c.md.model_id;
     if (w.panel_io > 1 || w.out_sel > 3) return ERR_RANGE;
-    c.md.model_id = w.model_id; c.md.trim_sound_off = w.trim_sound_off; c.rd.panel_io_on = w.panel_io; c.md.profile_out = w.out_sel;   // más kimenet: service() indítja újra
-    if (id_chg) _crsf->sendModelId(c.md.model_id);   // azonnal a modulnak, mint az eredetiben
+    c.md.model_id = w.model_id; c.md.trim_sound_off = w.trim_sound_off; c.rd.panel_io_on = w.panel_io; c.md.profile_out = w.out_sel;   // another output: service() restarts
+    if (id_chg) _crsf->sendModelId(c.md.model_id);   // to the module immediately, as in the original
     _cfg->markDirty();
     return ERR_NONE;
 }
 
 uint8_t LinkServer::setPanelPin(uint8_t idx, const WirePanelPin& w) {
     if (w.func > PF_AXIS || w.invert > 1 || w.deadband > 25) return ERR_RANGE;
-    if (w.func == PF_AXIS && !panelPinAnalog(idx)) return ERR_RANGE;           // tengely csak analóg lábon
-    if (w.func == PF_BUTTON && !panelSlotCanButton(idx)) return ERR_RANGE;     // az ADS csak potméter
+    if (w.func == PF_AXIS && !panelPinAnalog(idx)) return ERR_RANGE;           // axis only on an analog pin
+    if (w.func == PF_BUTTON && !panelSlotCanButton(idx)) return ERR_RANGE;     // the ADS is potentiometer only
     if (w.min < 0 || w.max > panelRawMax(idx) || w.min >= w.max || w.center <= w.min || w.center >= w.max) return ERR_RANGE;
     PanelPinCfg& p = panelSlotCfg(_cfg->cfg, idx);
     p.func = (PanelFunc)w.func; p.invert = w.invert; p.min = w.min; p.center = w.center; p.max = w.max; p.deadband = w.deadband;
@@ -646,11 +646,11 @@ uint8_t LinkServer::setPanelPin(uint8_t idx, const WirePanelPin& w) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Mentés
+//  Saving
 // ═══════════════════════════════════════════════════════════════════════════════
 uint8_t LinkServer::cfgCommit(const LinkFrame& f) {
     bool to_profile = f.len >= 1 && (f.payload[0] & 1);
-    if (_eng->curRadio()) to_profile = true;      // mentett rádiónál a Save a könyvtárba is ír, különben újraindításkor a régi töltődne vissza
+    if (_eng->curRadio()) to_profile = true;      // with a saved radio Save also writes into the library, otherwise the old one would be loaded back on a restart
     if (!_cfg->save()) { _post_toast = TOAST_FLASH_ERROR; return ERR_FLASH; }
     if (!to_profile) { _post_toast = TOAST_SAVED; return ERR_NONE; }
     switch (_eng->saveActive()) {
@@ -662,13 +662,13 @@ uint8_t LinkServer::cfgCommit(const LinkFrame& f) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Profilok
+//  Profiles
 // ═══════════════════════════════════════════════════════════════════════════════
 uint8_t LinkServer::profList(const LinkFrame& f) {
     if (f.len != sizeof(WireLibReq)) return ERR_SIZE;
     WireLibReq q; memcpy(&q, f.payload, sizeof q);
     if (q.kind > LIB_MODELS) return ERR_RANGE;
-    _lib_req = q; _lib_pending = true;            // az ACK után (flushPost)
+    _lib_req = q; _lib_pending = true;            // after the ACK (flushPost)
     return ERR_NONE;
 }
 
@@ -678,7 +678,7 @@ void LinkServer::sendLibPage() {
     if (lib && lib->available())
         n = _lib_req.kind == LIB_RADIOS ? lib->listRadios(items, LINK_LIB_PAGE, _lib_req.offset, &total)
                                         : lib->listModels(_lib_req.radio, items, LINK_LIB_PAGE, _lib_req.offset, &total);
-    if (n <= 0) {                                 // üres oldal: egy 0 azonosítójú elem viszi az összeget
+    if (n <= 0) {                                 // empty page: an item with id 0 carries the total
         WireLibItem it = {}; it.kind = _lib_req.kind; it.radio = _lib_req.radio; it.total = (uint16_t)total; it.index = _lib_req.offset;
         put(MSG_PROF_ITEM, _seq_out++, &it, sizeof it, false);
         return;
@@ -700,7 +700,7 @@ uint8_t LinkServer::profCmd(const LinkFrame& f) {
     if (f.len != sizeof(WireProfCmd)) return ERR_SIZE;
     WireProfCmd c; memcpy(&c, f.payload, sizeof c);
     c.name[sizeof c.name - 1] = 0;
-    if (c.op != LIB_SET_IMAGE) c.name[LINK_PROFILE_NAME - 1] = 0;          // név: legfeljebb 15 karakter
+    if (c.op != LIB_SET_IMAGE) c.name[LINK_PROFILE_NAME - 1] = 0;          // name: at most 15 characters
     if (!_eng->storeAvailable()) { _post_toast = TOAST_FLASH_ERROR; return ERR_FLASH; }
     auto loaded = [&]() { _post_toast = TOAST_PROFILE_LOADED; _post_profile_ev = true; _post_proflist = true; return (uint8_t)ERR_NONE; };
     auto listed = [&]() { _post_proflist = true; return (uint8_t)ERR_NONE; };
@@ -708,7 +708,7 @@ uint8_t LinkServer::profCmd(const LinkFrame& f) {
     switch (c.op) {
         case LIB_LOAD_RADIO: return _eng->loadRadio(c.radio, true) ? loaded() : (uint8_t)ERR_NOT_FOUND;
         case LIB_LOAD_MODEL: {
-            FsHold hold;                          // a rádió legutóbbi modellje se vezéreljen közben egy pillanatra sem
+            FsHold hold;                          // the radio's most recent model should not control meanwhile, not even for a moment
             if (c.radio != _eng->curRadio() && !_eng->loadRadio(c.radio, false)) return ERR_NOT_FOUND;
             return _eng->loadModel(c.model, true) ? loaded() : (uint8_t)ERR_NOT_FOUND;
         }
@@ -748,7 +748,7 @@ uint8_t LinkServer::profCmd(const LinkFrame& f) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Parancsok
+//  Commands
 // ═══════════════════════════════════════════════════════════════════════════════
 uint8_t LinkServer::command(const LinkFrame& f) {
     if (f.len != sizeof(WireCmd)) return ERR_SIZE;
@@ -777,7 +777,7 @@ uint8_t LinkServer::command(const LinkFrame& f) {
             return ERR_NONE;
         case CMD_FACTORY_RESET: {
             if (c.arg != 0xA5) return ERR_RANGE;
-            if (Library* l = _eng->library()) for (int guard = 0; guard < 64; guard++) {   // a teljes könyvtár
+            if (Library* l = _eng->library()) for (int guard = 0; guard < 64; guard++) {   // the whole library
                 LibItem it[8]; int tot = 0, n = l->listRadios(it, 8, 0, &tot);
                 if (n <= 0) break;
                 for (int k = 0; k < n; k++) _eng->deleteRadio(it[k].id);
@@ -792,12 +792,12 @@ uint8_t LinkServer::command(const LinkFrame& f) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  ELRS modul paraméterfa
+//  ELRS module parameter tree
 // ═══════════════════════════════════════════════════════════════════════════════
 uint8_t LinkServer::elrsReq(const LinkFrame& f) {
     if (f.len != 1) return ERR_SIZE;
-    if (f.payload[0] == 0) { _crsf->beginDiscovery(); elrsReset(); return ERR_NONE; }   // teljes újrabejárás
-    if (f.payload[0] == 1) { elrsReset(); return ERR_NONE; }                              // csak újraküldés
+    if (f.payload[0] == 0) { _crsf->beginDiscovery(); elrsReset(); return ERR_NONE; }   // complete walk again
+    if (f.payload[0] == 1) { elrsReset(); return ERR_NONE; }                              // only sends again
     return ERR_RANGE;
 }
 
@@ -816,10 +816,10 @@ void LinkServer::elrsPump() {
         strncpy(w.text, p->text, sizeof(w.text) - 1);
         bool known = (_elrs_known >> w.field_id) & 1u;
         if (known && memcmp(&w, &_elrs_shadow[w.field_id], sizeof w) == 0) continue;
-        if (!put(MSG_ELRS_PARAM, _seq_out++, &w, sizeof w, true)) return;      // tele a sor: később újra
+        if (!put(MSG_ELRS_PARAM, _seq_out++, &w, sizeof w, true)) return;      // the queue is full: again later
         _elrs_shadow[w.field_id] = w; _elrs_known |= (uint64_t)1 << w.field_id;
         _elrs_rr = (uint8_t)((i + 1) % n); _elrs_last = _now;
-        return;                                                                // egy mező ciklusonként
+        return;                                                                // one field per cycle
     }
 }
 
@@ -831,7 +831,7 @@ uint8_t LinkServer::elrsWrite(const LinkFrame& f) {
     if (!p || w.field_id == 0) return ERR_NOT_FOUND;
 
     switch (w.kind) {
-        case 0: {                                 // szám / felsorolás
+        case 0: {                                 // number / enumeration
             switch (p->type) {
                 case ParamType::P_UINT8: case ParamType::P_INT8: case ParamType::P_UINT16: case ParamType::P_INT16:
                 case ParamType::P_UINT32: case ParamType::P_INT32: case ParamType::P_FLOAT:
@@ -844,11 +844,11 @@ uint8_t LinkServer::elrsWrite(const LinkFrame& f) {
             }
             _crsf->writeParamValue(*p, w.value);
             return ERR_NONE; }
-        case 1:                                   // szöveg
+        case 1:                                   // text
             if (p->type != ParamType::P_STRING) return ERR_STATE;
             _crsf->writeParamString(*p, w.str);
             return ERR_NONE;
-        case 2:                                   // parancs (Bind, Wi-Fi...)
+        case 2:                                   // command (Bind, Wi-Fi...)
             if (p->type != ParamType::P_COMMAND) return ERR_STATE;
             _crsf->writeParamCommand(w.field_id);
             return ERR_NONE;

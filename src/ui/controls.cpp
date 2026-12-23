@@ -20,9 +20,9 @@ struct Ctx {
     lv_obj_t *page = nullptr, *back = nullptr, *title = nullptr, *list = nullptr, *teach = nullptr, *make = nullptr;
     lv_obj_t *ctlHead = nullptr, *row[CTL_MAX] = {}, *hint[CTL_MAX] = {}, *trow[TRIM_MAX] = {}, *thint[TRIM_MAX] = {};
     bool open = false;
-    // a varázsló
+    // the wizard
     int step = 0; WireControl pend{}; int slot = -1; int trim = 0; uint8_t up = TRIM_BTN_NONE;
-    int act = -1;           // a vezérlő-sor menüjéhez
+    int act = -1;           // for the menu of the control's row
 } c;
 void vis(lv_obj_t* o, bool show) { if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
@@ -43,7 +43,7 @@ int free_trim() {
 uint8_t code_of(const TeachResult& r) { return r.type == SRC_PBTN ? (uint8_t)(TRIM_BTN_PANEL0 + r.index) : r.index; }
 bool is_axis(uint8_t t) { return t == LSO_AXIS || t == LSO_PAXIS; }
 
-// ── a varázsló lépései (lv_async_call-lal láncolva, hogy a felugró ablakok ne egymás eseményéből nyíljanak) ──
+// ── the steps of the wizard (chained with lv_async_call so that the pop-ups do not open from each other's events) ──
 void w_learn(void*);
 void w_end() { c.step = 0; controls_refresh(); }
 void w_more(void*) {
@@ -105,7 +105,7 @@ void w_learn(void*) {
     }, nullptr, true);
 }
 
-// ── a sorok menüi ──
+// ── menus of the rows ──
 const char* const CTL_MENU[] = { "Rename", "Teach its trim buttons", "Delete" };
 const char* const TRIM_MENU[] = { "Learn the up button", "Learn the down button", "Up: screen / panel button", "Down: screen / panel button", "Clear both" };
 void ctl_menu(int i, void*) {
@@ -144,7 +144,7 @@ void trim_menu(int i, void*) {
         lv_async_call([](void*) { learn_start(tt, TEACH_BUTTON_ONLY, [](bool ok, const TeachResult& r, void*) {
             if (!ok) return; WireTrimBtns b = c.m->tbtn; if (c.up) b.dn[c.act] = code_of(r); else b.up[c.act] = code_of(r); c.link->setTrimBtns(b);
         }, nullptr, true); }, nullptr);
-    } else if (i == 2 || i == 3) { static int dn; dn = i == 3; lv_async_call([](void*) { pick_screen_btn(dn != 0, c.act); }, nullptr); }   // a menü bezárása után
+    } else if (i == 2 || i == 3) { static int dn; dn = i == 3; lv_async_call([](void*) { pick_screen_btn(dn != 0, c.act); }, nullptr); }   // after the menu has closed
     else { WireTrimBtns b = c.m->tbtn; b.up[t] = b.dn[t] = TRIM_BTN_NONE; c.link->setTrimBtns(b); }
 }
 
@@ -178,7 +178,7 @@ void controls_make_inputs(Model& m, LinkClient& link) {
 
 void controls_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Controls", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));

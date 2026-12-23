@@ -1,5 +1,5 @@
-// SD-kártya: a csatolás a lapé (hw/<lap>/board.cpp), a hangfájlok keresése közös.
-// Csatolási pont: /sdcard (a motor beállításai /sdcard/anytx alatt, a hangok /sdcard/SOUNDS/en (EdgeTX) vagy /sdcard/sounds alatt).
+// SD card: mounting belongs to the board (hw/<board>/board.cpp), finding the sound files is common.
+// Mount point: /sdcard (the engine's settings under /sdcard/anytx, the sounds under /sdcard/SOUNDS/en (EdgeTX) or /sdcard/sounds).
 #include "log.h"
 #include <Arduino.h>
 #include <FS.h>
@@ -20,7 +20,7 @@ bool sd_begin() {
 }
 bool sd_present() { return g_ok; }
 
-// Egy mappa fájlneveinek listája (POSIX readdir a csatolási ponton: gyors, nem nyitja meg a fájlokat)
+// List of the file names in a folder (POSIX readdir on the mount point: fast, does not open the files)
 static int list_dir(const char* path, std::vector<std::string>& out) {
     out.clear();
     std::string full = std::string("/sdcard") + path;
@@ -34,9 +34,9 @@ static int list_dir(const char* path, std::vector<std::string>& out) {
 }
 static bool is_dir(const char* path) { std::string full = std::string("/sdcard") + path; struct stat st; return !stat(full.c_str(), &st) && S_ISDIR(st.st_mode); }
 
-// A hangok helye:
-//  1. EdgeTX hangcsomag: /SOUNDS/en/SYSTEM (ha van "en", különben az első nyelv, amelyben van SYSTEM mappa)
-//  2. régi elrendezés: számozott fájlok a /sounds mappában, vagy a gyökérben
+// Place of the sounds:
+//  1. EdgeTX sound pack: /SOUNDS/en/SYSTEM (if there is an "en", otherwise the first language that has a SYSTEM folder)
+//  2. old layout: numbered files in the /sounds folder, or in the root
 void sd_scan(SoundIndex& idx, char* dirOut, size_t dirLen) {
     idx.clear(); idx.edgetx = false;
     char lang[48] = "";
@@ -69,7 +69,7 @@ void sd_scan(SoundIndex& idx, char* dirOut, size_t dirLen) {
     File root = board_sd_fs().open(dir);
     if (!root || !root.isDirectory()) return;
     for (File f = root.openNextFile(); f; f = root.openNextFile()) {
-        if (!f.isDirectory()) idx.add(f.name());   // f.name() csak a fájlnév, útvonal nélkül
+        if (!f.isDirectory()) idx.add(f.name());   // f.name() is only the file name, without the path
         f.close();
     }
     root.close();

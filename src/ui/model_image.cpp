@@ -1,5 +1,5 @@
-// A modellkép widget képei: a mappa listázása, kitömörítés (PNG: lodepng, JPEG: TJpgDec, mindkettő az LVGL-ből) és arányos
-// kicsinyítés egy ARGB8888 draw bufferbe. Lásd model_image.h.
+// The pictures of the model picture widget: listing the folder, decompression (PNG: lodepng, JPEG: TJpgDec, both from LVGL) and proportional
+// scaling down into an ARGB8888 draw buffer. See model_image.h.
 #include "model_image.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -26,9 +26,9 @@ int model_image_list(const char* dir, char (*names)[MODEL_IMAGE_NAME], int max) 
     int n = 0;
     while (struct dirent* e = readdir(d)) {
         const char* nm = e->d_name;
-        if (nm[0] == '.' || strlen(nm) >= MODEL_IMAGE_NAME || !has_image_ext(nm)) continue;   // rejtett, túl hosszú, nem kép
+        if (nm[0] == '.' || strlen(nm) >= MODEL_IMAGE_NAME || !has_image_ext(nm)) continue;   // hidden, too long, not a picture
         bool ok = true; for (const char* c = nm; *c; c++) if ((unsigned char)*c < 32 || (unsigned char)*c > 126) ok = false;
-        if (!ok) continue;                                     // ékezetes név: a választóban nem jelenne meg jól
+        if (!ok) continue;                                     // name with accents: it would not be displayed well in the picker
         if (n < max) snprintf(names[n++], MODEL_IMAGE_NAME, "%s", nm);
         else break;
     }
@@ -37,12 +37,12 @@ int model_image_list(const char* dir, char (*names)[MODEL_IMAGE_NAME], int max) 
     return n;
 }
 
-// ── forrás-kép: RGBA (PNG) vagy RGB (JPEG) ──────────────────────────────────
+// ── source picture: RGBA (PNG) or RGB (JPEG) ──────────────────────────────────
 struct Src { const uint8_t* px = nullptr; int w = 0, h = 0, bpp = 4; };
 
 static lv_draw_buf_t* fit(const Src& s, int boxW, int boxH) {
     if (boxW < 1 || boxH < 1 || s.w < 1 || s.h < 1) return nullptr;
-    // arányos illesztés: a hosszabbik (a dobozhoz mért) oldal tölti ki a dobozt
+    // proportional fit: the longer side (relative to the box) fills the box
     int tw, th;
     if ((long)s.w * boxH >= (long)s.h * boxW) { tw = boxW; th = (int)((long)s.h * boxW / s.w); }
     else                                      { th = boxH; tw = (int)((long)s.w * boxH / s.h); }
@@ -55,7 +55,7 @@ static lv_draw_buf_t* fit(const Src& s, int boxW, int boxH) {
         uint8_t* row = db->data + (size_t)y * db->header.stride;
         for (int x = 0; x < tw; x++) {
             int x0 = (int)((long)x * s.w / tw), x1 = (int)((long)(x + 1) * s.w / tw); if (x1 <= x0) x1 = x0 + 1;
-            // a forrás-téglalap átlaga (kicsinyítés), nagyításnál egyetlen pixel; a szín az alfával súlyozva
+            // average of the source rectangle (scaling down), a single pixel when scaling up; the colour is weighted with alpha
             uint32_t r = 0, g = 0, b = 0, a = 0, cnt = 0;
             for (int yy = y0; yy < y1; yy++) {
                 const uint8_t* p = s.px + ((size_t)yy * s.w + x0) * s.bpp;
@@ -64,7 +64,7 @@ static lv_draw_buf_t* fit(const Src& s, int boxW, int boxH) {
                     r += p[0] * al; g += p[1] * al; b += p[2] * al; a += al; cnt++;
                 }
             }
-            uint8_t* o = row + (size_t)x * 4;                     // LVGL ARGB8888 a memóriában: B, G, R, A
+            uint8_t* o = row + (size_t)x * 4;                     // LVGL ARGB8888 in memory: B, G, R, A
             if (a) { o[0] = (uint8_t)(b / a); o[1] = (uint8_t)(g / a); o[2] = (uint8_t)(r / a); }
             else   { o[0] = o[1] = o[2] = 0; }
             o[3] = (uint8_t)(a / cnt);
@@ -105,12 +105,12 @@ lv_draw_buf_t* model_image_load(const char* path, int boxW, int boxH, char* err,
     lv_draw_buf_t* out = nullptr;
     static const uint8_t PNG_SIG[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
     if (!memcmp(data, PNG_SIG, 8)) {
-        // a méretet a fejlécből (IHDR) nézzük meg, mielőtt a teljes képet kitömörítenénk
+        // the size is checked from the header (IHDR) before decompressing the whole picture
         uint32_t w = (uint32_t)data[16] << 24 | data[17] << 16 | data[18] << 8 | data[19];
         uint32_t h = (uint32_t)data[20] << 24 | data[21] << 16 | data[22] << 8 | data[23];
         if (!w || !h || w > (uint32_t)MODEL_IMAGE_MAX_SIDE || h > (uint32_t)MODEL_IMAGE_MAX_SIDE) { lv_free(data); return fail("image too large (2048 x 2048 max)"); }
-        // Az LVGL-be épített lodepng (a gyári lodepng-től eltérően) egy lv_draw_buf_t-t ad vissza az "out"-ban,
-        // benne RGBA sorrendű, 4 bájtos pixelekkel (a B/R cserét az LVGL saját PNG-dekódere végezné el utána).
+        // The lodepng built into LVGL (unlike the stock lodepng) returns an lv_draw_buf_t in "out",
+        // with 4-byte pixels in RGBA order in it (the B/R swap would be done afterwards by LVGL's own PNG decoder).
         unsigned char* res = nullptr; unsigned iw = 0, ih = 0;
         unsigned e = lodepng_decode32(&res, &iw, &ih, data, (size_t)sz);
         lv_free(data);

@@ -26,10 +26,10 @@
 //  steps aside (no RC frames, plain polarity, TX driven) until the page says
 //  BYE, goes quiet for IDLE_MS, or the board is restarted.
 //
-//  WI-FI (második szállítás): ugyanez a szöveges protokoll megy a panel Wi-Fi-jén át is. A panel egy WebSocket-et
-//  köt a link MSG_TUNNEL üzenetére, az RP-n egy MÁSODIK Companion példány (nem kizárólagos) olvassa. Ez nem lép félre
-//  a CRSF-motorral: az RC-kimenet végig megy, a munkamenet nem tilt semmit. Az első beérkező bájttal indul, 12 s
-//  csend után elengedi magát. A HELLO-hoz nem kell sem tap, sem adapter.
+//  WI-FI (second transport): the same text protocol also runs over the panel's Wi-Fi. The panel connects a WebSocket
+//  to the link's MSG_TUNNEL message, and on the RP a SECOND (non-exclusive) Companion instance reads it. This does not get in
+//  the way of the CRSF engine: the RC output keeps going, the session blocks nothing. It starts with the first incoming byte and
+//  lets itself go after 12 s of silence. HELLO needs neither a tap nor an adapter.
 //
 //  PROTOCOL  (text, one command per line, replies end with OK or ERR <why>)
 //      HELLO                      OK AnyTxCompanion 1
@@ -37,17 +37,17 @@
 //      GET                        k=v lines: every global + live profile value
 //      SET k=v                    change one live value (RAM only)
 //      APPLY                      apply side effects + write settings to flash
-//      PSAVE                      élő értékek -> az aktív rádió + modell (ha nincs, újat hoz létre)
-//      RLIST                      "R rrrr vvvv pppp name" rádiónként, majd "A rrrr mmmm" (az aktív)
-//      MLIST rrrr                 "M mmmm out name" a rádió modelljeiként
-//      RGET rrrr                  name=, dev=vvvv,pppp, majd a rádió k=v sorai (ctl., cal., pio)
-//      MGET rrrr mmmm             name=, majd a modell k=v sorai (in., mx., out., sf., ...)
-//      RBEGIN rrrr vvvv pppp name rádió feltöltése (rrrr = 0: új); RSET k=v; REND -> "id=rrrr"
-//      MBEGIN rrrr mmmm name      modell feltöltése a rádió alá (mmmm = 0: új); MSET k=v; MEND -> "id=mmmm"
+//      PSAVE                      live values -> the active radio + model (creates a new one if there is none)
+//      RLIST                      "R rrrr vvvv pppp name" per radio, then "A rrrr mmmm" (the active one)
+//      MLIST rrrr                 "M mmmm out name" per model of the radio
+//      RGET rrrr                  name=, dev=vvvv,pppp, then the radio's k=v lines (ctl., cal., pio)
+//      MGET rrrr mmmm             name=, then the model's k=v lines (in., mx., out., sf., ...)
+//      RBEGIN rrrr vvvv pppp name uploading a radio (rrrr = 0: new); RSET k=v; REND -> "id=rrrr"
+//      MBEGIN rrrr mmmm name      uploading a model under the radio (mmmm = 0: new); MSET k=v; MEND -> "id=mmmm"
 //      RLOAD rrrr | MLOAD rrrr mmmm | RDEL rrrr | MDEL rrrr mmmm | RREN rrrr name | MREN rrrr mmmm name
-//      HGET DEF|rrrr mmmm         a kezdőképernyő-elrendezés ("h=<hex>" sorok) vagy "none" (a modellnek nincs sajátja)
-//      HBEGIN DEF|rrrr mmmm       elrendezés feltöltése: HDATA <hex> (darabokban), majd HEND (ellenőriz, ír)
-//      HDEL rrrr mmmm             a modell saját elrendezésének törlése (az alapot használja)
+//      HGET DEF|rrrr mmmm         the home screen layout ("h=<hex>" lines) or "none" (the model has none of its own)
+//      HBEGIN DEF|rrrr mmmm       uploading a layout: HDATA <hex> (in pieces), then HEND (checks, writes)
+//      HDEL rrrr mmmm             deleting the model's own layout (it uses the default)
 //      LIVE 0|1                   stream "L ch0,..ch15" (CRSF units) at 10 Hz, plus
 //                                 "LP raw0,..raw10,btnmask,ads" (panel I/O: ADC / pin level, pressed buttons, ADS1115 address or 0/1)
 //  rrrr / mmmm / vvvv / pppp are hex. Key/value schema: see dumpGlobal() / dumpRadio() / dumpModel() below.
@@ -56,7 +56,7 @@
 #define COMPANION_PROTO   2
 #define COMPANION_IDLE_MS 12000
 
-// A szöveges csatorna elvont felülete: a CRSF-UART (USB-soros adapter) vagy a panel tunnelje.
+// Abstract interface of the text channel: the CRSF UART (USB serial adapter) or the panel's tunnel.
 struct CompIO {
     virtual int  available() = 0;
     virtual int  read() = 0;
@@ -93,8 +93,8 @@ static void companionTap(uint8_t b) {
 
 class Companion {
 public:
-    // exclusive = a CRSF-UART-on futó munkamenet (átveszi a vonalat, leállítja az RC-t); a tunnel példány nem kizárólagos.
-    // changed: egy mentő/profilparancs után hívódik (a panel ettől olvas újra mindent).
+    // exclusive = a session running on the CRSF UART (takes over the line, stops RC); the tunnel instance is not exclusive.
+    // changed: called after a saving/profile command (this makes the panel read everything again).
     void begin(CompIO* io, ConfigManager* cfg, Library* lib, CRSFEngine* crsf,
                Engine* ui, VoiceSink* voice, const uint16_t* live_ch, bool exclusive, void (*changed)() = nullptr) {
         _s = io; _cfg = cfg; _lib = lib; _crsf = crsf; _ui = ui; _voice = voice; _ch = live_ch;
@@ -103,8 +103,8 @@ public:
     }
 
     bool active() const { return _active; }
-    uint8_t dumpLines() const { return _dlines; }      // a legutóbbi körben kiírt sorok (teszt)
-    // A panel I/O élő értékei a LIVE folyamhoz (a motor tölti minden ciklusban)
+    uint8_t dumpLines() const { return _dlines; }      // lines written in the last round (test)
+    // Live values of the panel I/O for the LIVE stream (the engine fills them in every cycle)
     void setPanelLive(const int16_t* raw, const uint32_t* btn, const uint8_t* ads, const uint8_t* iox) { _praw = raw; _pbtn = btn; _pads = ads; _piox = iox; }
 
     // Call every loop() while the output mode is CRSF.
@@ -112,7 +112,7 @@ public:
         _dlines = 0;
         if (!_active) {
             if (_excl) { if (g_comp_hello) { g_comp_hello = false; start(); } return; }
-            if (!_s->available()) return;                       // tunnel: az első bájt nyitja a munkamenetet
+            if (!_s->available()) return;                       // tunnel: the first byte opens the session
             _active = true; _live = false; _n = 0; _overflow = false; _staging = 0; _dump = D_NONE; _last_rx = millis();
         }
         if (_dump != D_NONE) { _last_rx = millis(); dumpService(); return; }
@@ -162,16 +162,16 @@ private:
     bool     _active = false, _live = false, _overflow = false;
     uint32_t _last_rx = 0, _last_live = 0;
     char     _line[160];
-    uint8_t  _hbuf[sizeof(HomeLayout) + 64];      // HGET / HBEGIN..HEND munkapuffere
+    uint8_t  _hbuf[sizeof(HomeLayout) + 64];      // working buffer of HGET / HBEGIN..HEND
     size_t   _hn = 0; uint16_t _hvid = 0, _hpid = 0; bool _hdef = false, _hstage = false;
     uint8_t  _n = 0;
 
-    // A feltöltés / letöltés munkapéldánya (egyszerre egy rádió vagy egy modell)
+    // Working copy for upload / download (one radio or one model at a time)
     RadioData       _prd;
     ModelData       _pmd;
     char            _pname[LIB_NAME] = {};
     uint16_t        _pr = 0, _pm = 0, _pvid = 0, _ppid = 0;
-    uint8_t         _staging = 0;              // 0 nincs, 1 rádió, 2 modell
+    uint8_t         _staging = 0;              // 0 none, 1 radio, 2 model
 
     // ── session ─────────────────────────────────────────────────────────────
     void start() {
@@ -198,20 +198,20 @@ private:
         _s->write((const uint8_t*)b, k);
         hal_wdt_feed();        // a long dump must not trip the 5 s watchdog
     }
-    void changed()               { if (_changed) _changed(); }          // a panel újraolvas mindent
+    void changed()               { if (_changed) _changed(); }          // the panel reads everything again
     bool ok()                    { line("OK");        return true; }
     bool err(const char* why)    { line("ERR %s", why); return false; }
 
-    // ── részletekben küldött válasz (GET, RGET, MGET) ───────────────────────
-    // A teljes lista kiírása az S3-on 14 ms-ra megállítaná a motor körét, vele az RC-kereteket. Ezért a dump*() egy elemet ír ki
-    // (a k-adikat; false: nincs több), és a service() körönként csak pár sort küld. A következő parancsot addig nem olvassuk be.
+    // ── answer sent in parts (GET, RGET, MGET) ───────────────────────
+    // Writing the whole list would stop the engine loop on the S3 for 14 ms, and the RC frames with it. So dump*() writes one item
+    // (the k-th; false: no more), and service() sends only a few lines per loop. The next command is not read until then.
     enum Dump : uint8_t { D_NONE, D_GLOBAL, D_RADIO, D_MODEL, D_LIB_RADIO, D_LIB_MODEL };
-    static const uint8_t DUMP_LINES = 3, DUMP_ITEMS = 24;    // ennyi sor után áll meg a kör (egy elem 1-6 rövid sor), illetve legfeljebb ennyi elemet néz át
+    static const uint8_t DUMP_LINES = 3, DUMP_ITEMS = 24;    // the loop stops after this many lines (an item is 1-6 short lines), or looks at no more than this many items
     Dump     _dump = D_NONE;
     uint16_t _dpos = 0;
     uint8_t  _dlines = 0;
     void dumpStart(Dump d) { _dump = d; _dpos = 0; }
-    // Az n elemű szakaszban van-e a k-adik elem? Ha igen, i a szakaszon belüli sorszáma; ha nem, k a szakasz utánra lép.
+    // Is the k-th item in the section of n items? If so, i is its number within the section; if not, k moves past the section.
     static bool at(uint16_t n, uint16_t& k, uint8_t& i) { if (k < n) { i = (uint8_t)k; return true; } k = (uint16_t)(k - n); return false; }
     void dumpService() {
         for (uint8_t n = 0; n < DUMP_ITEMS && _dlines < DUMP_LINES; n++) {
@@ -254,14 +254,14 @@ private:
         while (k && dst[k - 1] == ' ') k--;
         dst[k] = 0;
     }
-    // Név a k=v sorban: a vessző utáni rész (szóköz is lehet benne)
+    // Name in the k=v line: the part after the comma (may contain spaces)
     static void setIoName(char* n, int len, const char* v) {
         char b[24]; size_t k = 0;
         for (; *v && k < sizeof b - 1 && (int)k < len; v++) if (*v >= 32 && *v < 127 && *v != '=' && *v != ',') b[k++] = *v;
         b[k] = 0; io_set_name(n, len, b);
     }
 
-    // ── key/value schema: a rádió (input-profil) ────────────────────────────
+    // ── key/value schema: the radio (input profile) ────────────────────────────
     bool dumpRadio(const RadioData& r, uint16_t k) {
         uint8_t i = 0;
         if (at(1, k, i)) {
@@ -269,13 +269,13 @@ private:
             return true;
         }
         if (at(1, k, i)) {
-            { char b[100]; int k = snprintf(b, sizeof b, "tbtn=");          // trimgombok: T1..T8 fel, majd T1..T8 le (255 = nincs)
+            { char b[100]; int k = snprintf(b, sizeof b, "tbtn=");          // trim buttons: T1..T8 up, then T1..T8 down (255 = none)
               for (int i = 0; i < TRIM_MAX; i++) k += snprintf(b + k, sizeof b - k, i ? ",%u" : "%u", r.tbtn.up[i]);
               for (int i = 0; i < TRIM_MAX; i++) k += snprintf(b + k, sizeof b - k, ",%u", r.tbtn.dn[i]);
               line("%s", b); }
             return true;
         }
-        if (at(CTL_MAX, k, i)) {               // ctl.N=típus,index,trim,név (típus 0 = üres; trim 0 = nincs, 1..8 = T1..T8)
+        if (at(CTL_MAX, k, i)) {               // ctl.N=type,index,trim,name (type 0 = empty; trim 0 = none, 1..8 = T1..T8)
             const WireControl& c = r.ctl[i]; char nm[CTL_NAME + 1];
             if (c.type == LSO_NONE) return true;
             line("ctl.%u=%u,%u,%u,%s", i, c.type, c.idx, c.trim, io_name(c.name, CTL_NAME, nm, sizeof nm));
@@ -317,14 +317,14 @@ private:
         return false;
     }
 
-    // ── key/value schema: a modell ──────────────────────────────────────────
+    // ── key/value schema: the model ─────────────────────────────────────────
     bool dumpModel(const ModelData& m, uint16_t k) {
         uint8_t i = 0;
         if (at(1, k, i)) {
             line("mid=%u", m.model_id);
             line("tso=%u", m.trim_sound_off);
             line("pout=%u", m.profile_out);
-            line("img=%s", m.image);                               // a modell képe (az SD images mappájában)
+            line("img=%s", m.image);                               // the model's picture (in the SD images folder)
             return true;
         }
         char nm[IO_NAME + 1];
@@ -332,26 +332,26 @@ private:
             line("in.%u.name=%s", i, io_name(m.in_name[i].name, IO_NAME, nm, sizeof nm));
             return true;
         }
-        if (at(EXPO_MAX, k, i)) {             // bemenet-sor: bemenet, forrás, súly, eltolás, görbe (fajta, érték), kapcsoló, jelzők, trim
+        if (at(EXPO_MAX, k, i)) {             // input line: input, source, weight, offset, curve (kind, value), switch, flags, trim
             const WireExpo& e = m.expo[i];
             if (e.src_type == LSO_NONE) return true;
             line("ex.%u=%u,%u,%u,%d,%d,%u,%d,%u,%u,%u,%u", i, e.chn, e.src_type, e.src_idx, e.weight, e.offset, e.curve.type, e.curve.value, e.sw_type, e.sw_idx, e.flags, e.trim);
             return true;
         }
-        if (at(MIXL_MAX, k, i)) {             // keverősor: cél, forrás, súly, eltolás, görbe, kapcsoló, jelzők, mód, késleltetés fel / le, lassítás fel / le
+        if (at(MIXL_MAX, k, i)) {             // mix line: destination, source, weight, offset, curve, switch, flags, mode, delay up / down, slow up / down
             const WireMixLine& x = m.mixl[i];
             if (x.src_type == LSO_NONE) return true;
             line("mx.%u=%u,%u,%u,%d,%d,%u,%d,%u,%u,%u,%u,%u,%u,%u,%u", i, x.dest, x.src_type, x.src_idx, x.weight, x.offset, x.curve.type, x.curve.value,
                  x.sw_type, x.sw_idx, x.flags, x.mltpx, x.delay_up, x.delay_dn, x.slow_up, x.slow_dn);
             return true;
         }
-        if (at(NUM_OUTPUTS, k, i)) {          // kimenet: jelzők, min, max, subtrim (tized %), görbe, failsafe mód, érték
+        if (at(NUM_OUTPUTS, k, i)) {          // output: flags, min, max, subtrim (tenths of a %), curve, failsafe mode, value
             const WireOutput& o = m.out[i];
             line("out.%u=%u,%d,%d,%d,%d,%u,%d", i, o.flags, o.min, o.max, o.subtrim, o.curve, o.fs_mode, o.fs_value);
             line("out.%u.name=%s", i, io_name(o.name, IO_NAME, nm, sizeof nm));
             return true;
         }
-        if (at(CURVE_MAX, k, i)) {            // görbe: fajta, sima, pontszám, y-ok, (custom) a belső x-ek
+        if (at(CURVE_MAX, k, i)) {            // curve: kind, smooth, number of points, the y values, (custom) the inner x values
             const WireCurve& c = m.curve[i];
             char b[160]; int k = snprintf(b, sizeof b, "cv.%u=%u,%u,%u", i, c.type, c.smooth, c.points);
             for (int p = 0; p < c.points; p++) k += snprintf(b + k, sizeof b - k, ",%d", c.y[p]);
@@ -365,7 +365,7 @@ private:
               line("trim=%d,%d,%d,%d,%d,%d,%d,%d,%u", t.v[0], t.v[1], t.v[2], t.v[3], t.v[4], t.v[5], t.v[6], t.v[7], t.step); }
             return true;
         }
-        if (at(GVAR_MAX, k, i)) {             // globális változó: érték, min, max, tizedes, felugró
+        if (at(GVAR_MAX, k, i)) {             // global variable: value, min, max, decimals, popup
             const WireGVar& g = m.gv[i]; char gn[CURVE_NAME + 1];
             line("gv.%u=%d,%d,%d,%u,%u", i, g.value, g.min, g.max, g.prec, g.popup);
             line("gv.%u.name=%s", i, io_name(g.name, CURVE_NAME, gn, sizeof gn));
@@ -378,12 +378,12 @@ private:
                  f.override_pct, f.type == SFType::ADJUST_GV ? (int)(int16_t)f.sound_track : (int)f.sound_track, f.timer_idx, f.timer_set_s, f.vol_min, f.vol_max);
             return true;
         }
-        if (at(TELEM_MAX_ALARMS, k, i)) {     // telemetria-riasztás: szenzor, fölé (1) / alá (0), küszöb (fix tizedes), hang (0 = csipogás)
+        if (at(TELEM_MAX_ALARMS, k, i)) {     // telemetry alarm: sensor, above (1) / below (0), threshold (fixed decimals), sound (0 = beep)
             const WireTAlarm& t = m.talarm[i];
             line("ta.%u=%u,%u,%ld,%u", i, t.sensor, t.above, (long)t.value, t.track);
             return true;
         }
-        if (at(LS_MAX, k, i)) {               // logikai kapcsoló: függvény, a, b, tagadás, ÉS, x, x2, késleltetés, időtartam
+        if (at(LS_MAX, k, i)) {               // logic switch: function, a, b, negation, AND, x, x2, delay, duration
             const WireLogic& l = m.ls[i];
             line("ls.%u=%u,%u,%u,%u,%u,%u,%u,%u,%ld,%d,%u,%u", i, l.func, l.a_type, l.a_idx, l.b_type, l.b_idx, l.neg,
                  l.and_type, l.and_idx, (long)l.x, (int)l.x2, l.delay, l.duration);
@@ -539,7 +539,7 @@ private:
             line("single=%d", c.crsf_single_pin);
             line("autopol=%d", c.crsf_auto_pol);
             line("hidport=%u", c.hid_port);
-            if (BOARD_USB_SHARED) line("usb=%u", c.usb_port);      // külön portú lapon nincs mit választani
+            if (BOARD_USB_SHARED) line("usb=%u", c.usb_port);      // on a board with separate ports there is nothing to choose
             line("raw=%d", c.force_raw_hid);
             line("stall=%d", c.stall_recovery);
             return true;
@@ -567,7 +567,7 @@ private:
             line("inact=%d,%u", c.inactivity.enabled, c.inactivity.minutes);
             return true;
         }
-        if (at(PANEL_SLOTS, k, i)) {            // pin.N=gpio|ADS-csatorna,funkció,invert,min,közép,max,holtsáv,fajta (0 digitális, 1 analóg is, 2 ADS1115, 3 RP2040-bővítő)
+        if (at(PANEL_SLOTS, k, i)) {            // pin.N=gpio|ADS channel,function,invert,min,centre,max,deadband,kind (0 digital, 1 analog too, 2 ADS1115, 3 RP2040 expander)
             const PanelPinCfg& p = panelSlotCfg(c, i);
             line("pin.%u=%d,%d,%d,%d,%d,%d,%u,%d", i, panelSlotIsIox(i) ? IOX_ADC_GPIO0 + i - PANEL_IOX0 : panelSlotIsAds(i) ? i - PANEL_IO_PINS : PANEL_IO_GPIO[i], (int)p.func, p.invert, p.min, p.center, p.max,
                  p.deadband, panelSlotIsIox(i) ? 3 : panelSlotIsAds(i) ? 2 : (panelPinAnalog(i) ? 1 : 0));
@@ -612,10 +612,10 @@ private:
             t.threshold = cl(a[2], -32768, 32767); t.rising = a[3] != 0; t.track = cl(a[4], 0, 3000);
             return true;
         }
-        if (!strncmp(key, "pin.", 4)) {                         // pin.N=funkció,invert,min,közép,max,holtsáv  (vagy a GET 8 elemes alakja)
+        if (!strncmp(key, "pin.", 4)) {                         // pin.N=function,invert,min,centre,max,deadband  (or the 8-item form of GET)
             long i = atol(key + 4), b[8]; int n = parseList(val, b, 8);
             if (i < 0 || i >= PANEL_SLOTS || (n != 6 && n != 8)) return false;
-            const long* q = n == 8 ? b + 1 : b;                  // 8 elem: gpio, ..., fajta (csak tájékoztató)
+            const long* q = n == 8 ? b + 1 : b;                  // 8 items: gpio, ..., kind (information only)
             int32_t rm = panelRawMax((uint8_t)i);
             PanelPinCfg p; p.func = (PanelFunc)cl(q[0], 0, 2); p.invert = q[1] != 0;
             p.min = cl(q[2], 0, rm); p.center = cl(q[3], 0, rm); p.max = cl(q[4], 0, rm); p.deadband = cl(q[5], 0, 25);
@@ -670,7 +670,7 @@ private:
             return;
         }
 
-        // ── a könyvtár ──────────────────────────────────────────────────────
+        // ── the library ──────────────────────────────────────────────────────
         if (!_lib || !_lib->available()) { err("no filesystem"); return; }
 
         if (!strcmp(cmd, "PSAVE")) {
@@ -743,7 +743,7 @@ private:
                       if (!_lib->saveRadio(id, _pvid, _ppid, _pname, lm, _prd)) id = 0; }
             else id = _lib->newRadio(_pvid, _ppid, _pname, _prd);
             if (!id) { err("storage write failed (SD card / flash)"); return; }
-            if (id == _ui->curRadio()) { _cfg->cfg.rd = _prd; _cfg->markDirty(); }   // az élő példány kövesse a mentettet
+            if (id == _ui->curRadio()) { _cfg->cfg.rd = _prd; _cfg->markDirty(); }   // the live copy should follow the saved one
             _ui->companionLibraryChanged();
             line("id=%04X", id); ok(); changed(); return;
         }
@@ -789,7 +789,7 @@ private:
             if (done) { ok(); changed(); } else err("not found");
             return;
         }
-        // ── kezdőképernyő-elrendezés ────────────────────────────────────────
+        // ── home screen layout ────────────────────────────────────────
         if (!strcmp(cmd, "HGET") || !strcmp(cmd, "HBEGIN") || !strcmp(cmd, "HDEL")) {
             bool def = !strncmp(arg, "DEF", 3);
             if (!def && !(parseHex(q, vid) && parseHex(q, pid))) { err("format"); return; }

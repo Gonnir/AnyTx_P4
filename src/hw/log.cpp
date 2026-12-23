@@ -5,7 +5,7 @@ LogPort Log;
 
 void LogPort::begin() {
     Serial.begin(115200);
-    if (BOARD_LOG_UART0) { Serial0.setTxBufferSize(1024); Serial0.begin(115200); }   // pufferelve: a napló ne tartsa fel a taszkokat
+    if (BOARD_LOG_UART0) { Serial0.setTxBufferSize(1024); Serial0.begin(115200); }   // buffered: the log should not hold up the tasks
 }
 size_t LogPort::write(const uint8_t* d, size_t n) {
     Serial.write(d, n);

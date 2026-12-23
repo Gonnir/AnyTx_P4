@@ -20,16 +20,16 @@ void LinkClient::sendHello() {
     sendFrame(MSG_HELLO, 0, &h, sizeof h);
 }
 
-// ── sor ───────────────────────────────────────────────────────────────────────
+// ── queue ─────────────────────────────────────────────────────────────────────
 void LinkClient::enqueue(const Req& r, bool front) {
-    if (_qn >= QMAX) { _m.err_count++; return; }      // tele: eldobjuk (a UI gyorsabb, mint a vonal)
+    if (_qn >= QMAX) { _m.err_count++; return; }      // full: dropped (the UI is faster than the line)
     if (front) { for (int i = _qn; i > 0; i--) _q[i] = _q[i - 1]; _q[0] = r; }
     else _q[_qn] = r;
     _qn++;
 }
 
 void LinkClient::put(uint8_t section, uint8_t index, const void* data, uint8_t len) {
-    // Összevonás: ha ugyanerre a kulcsra már vár (még el nem küldött) SET, felülírjuk.
+    // Merging: if a SET (not sent yet) is already waiting for this key, it is overwritten.
     for (uint8_t i = 0; i < _qn; i++) {
         if (_q[i].isSet && _q[i].section == section && _q[i].index == index) {
             memcpy(_q[i].data + 2, data, len);
@@ -60,7 +60,7 @@ void LinkClient::profileCmd(const WireProfCmd& c) {
 bool LinkClient::tunnelSend(const uint8_t* d, size_t n) {
     size_t chunks = (n + LINK_TUNNEL_MAX - 1) / LINK_TUNNEL_MAX;
     if (!n) return true;
-    if (!_m.hello_seen || (size_t)_qn + chunks + 8 > QMAX) return false;      // a UI-beállításoknak mindig marad hely
+    if (!_m.hello_seen || (size_t)_qn + chunks + 8 > QMAX) return false;      // there is always room left for the UI's settings
     while (n) {
         size_t k = n < LINK_TUNNEL_MAX ? n : LINK_TUNNEL_MAX;
         Req r; r.type = MSG_TUNNEL; r.len = (uint8_t)k; memcpy(r.data, d, k); enqueue(r);
@@ -75,14 +75,14 @@ void LinkClient::requestLib(uint8_t kind, uint16_t radio, uint16_t offset) {
     Req r; r.type = MSG_PROF_LIST; r.len = sizeof q; memcpy(r.data, &q, sizeof q); enqueue(r);
 }
 void LinkClient::elrsRequest(uint8_t op) {
-    if (op == 0) { for (auto& v : _m.elrs_valid) v = false; bump(); }          // újrakeresés: a régi fa érvénytelen
+    if (op == 0) { for (auto& v : _m.elrs_valid) v = false; bump(); }          // searching again: the old tree is invalid
     Req r; r.type = MSG_ELRS_REQ; r.len = 1; r.data[0] = op; enqueue(r); }
 void LinkClient::elrsWrite(const WireElrsWrite& w) {
     Req r; r.type = MSG_ELRS_WRITE; r.len = sizeof w; memcpy(r.data, &w, sizeof w); enqueue(r);
 }
 
-// ── szinkron ──────────────────────────────────────────────────────────────────
-// A szekciók és az indexek száma. A GET-ek fokozatosan kerülnek a sorba (feedSync), hogy a ~300 kérés ne töltse meg.
+// ── synchronisation ──────────────────────────────────────────────────────────────────
+// Number of sections and indices. The GETs are queued gradually (feedSync), so the ~300 requests do not fill the queue.
 struct SyncSec { uint8_t sec; uint8_t n; };
 static const SyncSec SYNC[] = {
     { CS_GLOBAL, 1 }, { CS_SOUND, 1 }, { CS_PROFILE, 1 }, { CS_TRIMS, 1 }, { CS_TRIMBTN, 1 },
@@ -94,7 +94,7 @@ static const int SYNC_N = sizeof SYNC / sizeof SYNC[0];
 static uint16_t syncTotal() { uint16_t t = 0; for (int k = 0; k < SYNC_N; k++) t += SYNC[k].n; return t; }
 
 void LinkClient::startSync() {
-    _qn = 0; _busy = false; _hold = false;            // a régi kérések az előző munkamenetéi
+    _qn = 0; _busy = false; _hold = false;            // the old requests belong to the previous session
     for (auto& o : _ok) o = 0;
     _m.synced = false; _m.sync_left = syncTotal();
     _sync_sec = 0; _sync_idx = 0; _syncing = true;
@@ -154,7 +154,7 @@ void LinkClient::applyCfg(uint8_t s, uint8_t i, const uint8_t* d, uint8_t n) {
     checkSynced();
 }
 
-// ── beérkező keretek ──────────────────────────────────────────────────────────
+// ── incoming frames ──────────────────────────────────────────────────────────
 void LinkClient::complete() { _busy = false; }
 
 void LinkClient::onFrame(const LinkFrame& f, uint32_t now) {
@@ -165,8 +165,8 @@ void LinkClient::onFrame(const LinkFrame& f, uint32_t now) {
         WireHello h; memcpy(&h, f.payload, sizeof h);
         _m.rp_fw = h.fw; _m.rp_cfg_version = h.cfg_version;
         _m.proto_mismatch = (h.proto != ANYTX_LINK_VERSION);
-        // Csak új boot_id-ra szinkronizálunk újra (RP-újraindulás); az ismételt vagy
-        // késve érkező válasz-HELLO ártalmatlan. HELLO-ra mi sosem válaszolunk.
+        // We synchronise again only on a new boot_id (RP restart); a repeated or
+        // late HELLO answer is harmless. We never answer a HELLO.
         bool fresh = !_have_boot || h.boot_id != _boot_id;
         _boot_id = h.boot_id; _have_boot = true; _m.hello_seen = true;
         if (!_m.proto_mismatch && fresh) startSync();
@@ -184,7 +184,7 @@ void LinkClient::onFrame(const LinkFrame& f, uint32_t now) {
     case MSG_EVENT:
         if (f.len == sizeof(WireEvent)) {
             WireEvent e; memcpy(&e, f.payload, sizeof e);
-            if (e.ev == EV_PROFILE && e.arg == 0) startSync();   // rádió- / modellváltás: minden beállítás újraolvasása (arg 1: csak a könyvtár változott)
+            if (e.ev == EV_PROFILE && e.arg == 0) startSync();   // radio / model change: reading every setting again (arg 1: only the library changed)
             if (_sink) _sink->onEvent(e.ev, e.arg);
         }
         break;
@@ -199,13 +199,13 @@ void LinkClient::onFrame(const LinkFrame& f, uint32_t now) {
             WireAck a; memcpy(&a, f.payload, sizeof a);
             if (_busy && a.of_type == _cur.type && a.of_seq == _cur_seq) {
                 if (f.type == MSG_NAK && _cur.type == MSG_TUNNEL) {
-                    if (a.code == ERR_BUSY) {                          // az RP tunnel-puffere tele: rövid várakozás után ugyanez újra, új seq-szel
+                    if (a.code == ERR_BUSY) {                          // the RP's tunnel buffer is full: after a short wait the same again, with a new seq
                         Req r = _cur; complete(); enqueue(r, true); _hold_until = now + 15; _hold = true; break;
                     }
                     _tun_drop++;
                 } else if (f.type == MSG_NAK) {
                     _m.err_count++;
-                    // elutasított SET: töltsük vissza a valós értéket, hogy a cache ne hazudjon
+                    // rejected SET: read back the real value so the cache does not lie
                     if (_cur.isSet) get(_cur.section, _cur.index);
                 }
                 complete();
@@ -241,15 +241,15 @@ void LinkClient::onFrame(const LinkFrame& f, uint32_t now) {
     }
 }
 
-// ── küldés / időzítés ─────────────────────────────────────────────────────────
+// ── sending / timing ─────────────────────────────────────────────────────────
 void LinkClient::pump(uint32_t now) {
     if (_busy) {
         if (now - _sent_ms < REQ_TIMEOUT_MS) return;
-        if (_cur.tries >= REQ_MAX_TRIES) {        // feladjuk
+        if (_cur.tries >= REQ_MAX_TRIES) {        // we give up
             _m.err_count++;
             Req r = _cur; _busy = false;
-            // Eldobott GET: újra sorba. Eldobott SET: a cache már az ÚJ értéket tartja, ezért
-            // annak aktuális tartalmával küldjük újra, így az RP előbb-utóbb mindig utolér.
+            // Dropped GET: back into the queue. Dropped SET: the cache already holds the NEW value, so
+            // it is sent again with the current contents, and the RP always catches up sooner or later.
             if (r.isGet) { enqueue(r); }
             else if (r.isSet) {
                 size_t sz = 0; const void* c = cacheFor(r.section, r.index, sz);
@@ -258,7 +258,7 @@ void LinkClient::pump(uint32_t now) {
             return;
         }
         _cur.tries++; _sent_ms = now;
-        sendFrame(_cur.type, _cur_seq, _cur.data, _cur.len);   // ugyanaz a seq: a SET idempotens
+        sendFrame(_cur.type, _cur_seq, _cur.data, _cur.len);   // the same seq: a SET is idempotent
         return;
     }
     if (_hold) { if ((int32_t)(now - _hold_until) < 0) return; _hold = false; }
@@ -280,7 +280,7 @@ void LinkClient::poll() {
     }
 
     bool alive = (now - _m.last_rx_ms) < LINK_DEAD_MS;
-    if (!alive && _m.linked) {                    // elvesztettük az RP-t
+    if (!alive && _m.linked) {                    // we have lost the RP
         _m.hello_seen = false; _have_boot = false; _m.synced = false; _qn = 0; _busy = false;
     }
     _m.linked = alive && _m.hello_seen;
@@ -290,8 +290,8 @@ void LinkClient::poll() {
 
     if (_m.hello_seen && !_m.proto_mismatch) { feedSync(); pump(now); }
 
-    // Virtuális gombok: változáskor azonnal, lenyomott gombnál 250 ms-onként újra (a motor 1 s után elengedettnek veszi).
-    // A tengelyek változáskor és 250 ms-onként mindig mennek (a motor újraindulása után is helyreálljon az állás).
+    // Virtual buttons: immediately on a change, repeated every 250 ms while pressed (the engine treats them as released after 1 s).
+    // The axes go on a change and always every 250 ms (so the position is restored after an engine restart too).
     bool vaxChanged = !_vax_once || memcmp(_vax, _vax_sent, sizeof _vax) != 0;
     if (_m.linked && !_m.proto_mismatch && (_virt != _virt_sent || vaxChanged || now - _virt_ms >= 250)) {
         uint8_t p[2 + LINK_MAX_VAXIS]; p[0] = (uint8_t)_virt; p[1] = (uint8_t)(_virt >> 8); memcpy(p + 2, _vax, sizeof _vax);

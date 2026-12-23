@@ -1,12 +1,12 @@
 #pragma once
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Hanggenerátor (csipogás) - külön csipogó nélkül, a hangszórón.
+//  Tone generator (beeping) - on the speaker, without a separate buzzer.
 //
-//  Rövid szinuszhangok sora (frekvencia + hossz, 0 Hz = szünet), 44,1 kHz sztereó int16 kimenettel.
-//  A mix() HOZZÁADJA a hangot a pufferhez (a fájllejátszás fölé), telítéssel - így egy trim-csipogás
-//  nem szakít meg egy bemondást. Minden hang 3 ms-os fel- és lefutást kap, hogy ne kattanjon.
-//  A minták (pattern) a csipogás fajtáját írják le; a motor csak a fajtát és egy értéket küld
-//  (LinkBeep), a hang itt áll elő. Hardvertől független: a gépen is tesztelhető (sim/test_tone.cpp).
+//  A queue of short sine tones (frequency + length, 0 Hz = pause), with 44.1 kHz stereo int16 output.
+//  mix() ADDS the tone to the buffer (over the file playback), with saturation - so a trim beep
+//  does not interrupt an announcement. Every tone gets a 3 ms rise and fall so that it does not click.
+//  The patterns describe the kinds of beeps; the engine sends only the kind and a value
+//  (LinkBeep), the sound is made here. Hardware-independent: can be tested on a PC too (sim/test_tone.cpp).
 // ═══════════════════════════════════════════════════════════════════════════════
 #include <stdint.h>
 #include <stddef.h>
@@ -15,8 +15,8 @@
 
 struct ToneGen {
     static constexpr int RATE = 44100;
-    static constexpr int QN   = 16;              // a sor hossza (szakaszok)
-    static constexpr int RAMP = RATE * 3 / 1000; // 3 ms fel- / lefutás (mintában)
+    static constexpr int QN   = 16;              // length of the queue (sections)
+    static constexpr int RAMP = RATE * 3 / 1000; // 3 ms rise / fall (in samples)
 
     struct Seg { uint16_t hz, ms; };
 
@@ -30,25 +30,25 @@ struct ToneGen {
         return true;
     }
 
-    // A csipogás-minták. param: BEEP_TRIM -> a trim +100 (0..200), BEEP_TRIM_LIMIT -> 1 = felső, 0 = alsó vég,
-    // BEEP_COUNTDOWN -> hátralévő másodpercek.
+    // The beep patterns. param: BEEP_TRIM -> the trim +100 (0..200), BEEP_TRIM_LIMIT -> 1 = upper, 0 = lower end,
+    // BEEP_COUNTDOWN -> seconds left.
     void pattern(uint8_t kind, uint8_t param) {
         switch (kind) {
-        case BEEP_TRIM: {                                    // a magasság a trim helyzetét követi (600..1600 Hz)
-            if (_n > 4) return;                              // gyors ismétlésnél ne torlódjon fel
+        case BEEP_TRIM: {                                    // the pitch follows the position of the trim (600..1600 Hz)
+            if (_n > 4) return;                              // should not pile up on a fast repeat
             int p = param > 200 ? 200 : param;
             push((uint16_t)(600 + p * 5), 25);
             break; }
-        case BEEP_TRIM_CENTER:                               // középen: két rövid, magas hang
+        case BEEP_TRIM_CENTER:                               // at the centre: two short, high tones
             push(1400, 40); push(0, 40); push(1400, 40);
             break;
-        case BEEP_TRIM_LIMIT:                                // végállás: hosszabb, magas (felső) vagy mély (alsó) hang
+        case BEEP_TRIM_LIMIT:                                // end point: a longer, high (upper) or low (lower) tone
             push(param ? 2000 : 400, 160);
             break;
-        case BEEP_COUNTDOWN:                                 // visszaszámlálás: az utolsó 3 mp hangosabb és magasabb
+        case BEEP_COUNTDOWN:                                 // countdown: the last 3 s are louder and higher
             if (param <= 3) push(1600, 140); else push(1000, 60);
             break;
-        case BEEP_ALERT:                                     // tartalék riasztás (nincs hangfájl / SD-kártya)
+        case BEEP_ALERT:                                     // backup alarm (no sound file / SD card)
             push(880, 130); push(0, 60); push(660, 130);
             break;
         case BEEP_TEST:
@@ -58,7 +58,7 @@ struct ToneGen {
         }
     }
 
-    // A hang hozzáadása a pufferhez (sztereó, L,R,L,R...). amp: a csúcsamplitúdó (0..32767).
+    // Adding the tone to the buffer (stereo, L,R,L,R...). amp: the peak amplitude (0..32767).
     void mix(int16_t* buf, size_t frames, int32_t amp) {
         for (size_t i = 0; i < frames; i++) {
             if (!_cur) {
@@ -69,7 +69,7 @@ struct ToneGen {
                 _cur = true;
             }
             if (_hz && amp > 0) {
-                int32_t pos = _total - _left, env = 256;               // burkoló, 0..256
+                int32_t pos = _total - _left, env = 256;               // envelope, 0..256
                 if (pos < RAMP) env = pos * 256 / RAMP;
                 if (_left < RAMP && _left * 256 / RAMP < env) env = _left * 256 / RAMP;
                 int32_t v = ((int32_t)_sin[_phase >> 24] * amp >> 15) * env >> 8;
@@ -83,7 +83,7 @@ struct ToneGen {
         }
     }
 
-    // Csúcsamplitúdó a hangerőből (0..30, mint a fájloknál: négyzetes) és a csipogás szintjéből (0..100 %).
+    // Peak amplitude from the volume (0..30, quadratic as with files) and the beep level (0..100 %).
     static int32_t amplitude(uint8_t volume, uint8_t level_pct) {
         if (volume > 30) volume = 30; if (level_pct > 100) level_pct = 100;
         return (int32_t)(14000L * volume * volume / 900 * level_pct / 100);

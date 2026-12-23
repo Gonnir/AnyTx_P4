@@ -1,4 +1,4 @@
-# A menüváltás-bemutató GIF-je a szimulátor képkockáiból: ANYTX_FX_FRAMES=1 ./ui_sim 1 && python3 fx_gif.py
+# GIF demo of the menu transitions from the simulator's frames: ANYTX_FX_FRAMES=1 ./ui_sim 1 && python3 fx_gif.py
 import glob, sys
 import numpy as np
 from PIL import Image

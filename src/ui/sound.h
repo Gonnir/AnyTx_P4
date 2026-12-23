@@ -1,6 +1,6 @@
 #pragma once
-// Sound Setup: hang be/ki, hangerő, a 13 esemény sávszáma (előnézettel) és a 6 felhasználói trigger.
-// A hangot maga a panel játssza (SD-kártyáról); az előnézetet a firmware köti be a sound_set_preview-val.
+// Sound Setup: sound on/off, volume, track numbers of the 13 events (with preview) and the 6 user triggers.
+// The panel itself plays the sound (from the SD card); the firmware connects the preview with sound_set_preview.
 #include <lvgl.h>
 #include "../app/model.h"
 #include "../app/link_client.h"
@@ -16,29 +16,29 @@ void sound_refresh();
 void sound_update();
 
 typedef void (*SoundPreviewFn)(uint16_t track);
-void sound_set_preview(SoundPreviewFn fn);       // a hanglejátszó taszk ezt hívja le
+void sound_set_preview(SoundPreviewFn fn);       // called by the audio player task
 void sound_preview(uint16_t track);
 typedef void (*BeepPreviewFn)(uint8_t kind, uint8_t param);
-void sound_set_beep_preview(BeepPreviewFn fn);   // a csipogás kipróbálása (audio_beep)
+void sound_set_beep_preview(BeepPreviewFn fn);   // trying out the beep (audio_beep)
 
 const char* sound_event_label(int i);
 
-// Akku-riasztások hangja (a panel saját prefs-ében tárolt sávok): level 1 = alacsony, 2 = kritikus. A Voice kapcsolót és a 0 sávot tiszteletben tartja.
+// Sound of the battery alarms (tracks stored in the panel's own prefs): level 1 = low, 2 = critical. Respects the Voice switch and track 0.
 void sound_set_prefs(PanelPrefs* p, void (*changed)());
 void sound_play_battery(int level);
 
 lv_obj_t* sound_dbg_back();
 lv_obj_t* sound_dbg_events();
 lv_obj_t* sound_dbg_triggers();
-lv_obj_t* sound_dbg_play(int i);        // az események i. sorának előnézet-gombja
+lv_obj_t* sound_dbg_play(int i);        // preview button of the i-th row of the events
 lv_obj_t* sound_dbg_trig_row(int i);
 lv_obj_t* sound_dbg_trig_learn();
 lv_obj_t* sound_dbg_trig_play();
 lv_obj_t* sound_dbg_trig_clear();
 lv_obj_t* sound_dbg_beep_switch();
-lv_obj_t* sound_dbg_beeps();             // a főoldal Beeps sorának Open gombja
+lv_obj_t* sound_dbg_beeps();             // Open button of the main page's Beeps row
 lv_obj_t* sound_dbg_voice();
 bool      sound_dbg_beep_rows_visible();
-int       sound_dbg_view();              // 0 főoldal, 1 események, 2 trigger-lista, 3 trigger-szerkesztő, 4 csipogás
+int       sound_dbg_view();              // 0 main page, 1 events, 2 trigger list, 3 trigger editor, 4 beeping
 
 } // namespace ui

@@ -6,12 +6,12 @@
 <title>AnyTx Companion</title>
 <style>
 :root{
-  /* a panel színei (ui/theme.h) */
+  /* the panel's colours (ui/theme.h) */
   --bg0:#05080E; --bg1:#0D1522; --card:#121A28; --card2:#1B2638; --well:#0A1019; --line:#2B3A52;
   --ink:#EEF3FA; --mute:#8696AE; --dim:#56667E; --accent:#22D3EE; --accent2:#3B82F6; --accent-ink:#04222a;
   --ok:#34D399; --warn:#FBBF24; --bad:#F87171; --vio:#A78BFA;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  /* régi változónevek (a JS inline stílusai használhatják) */
+  /* old variable names (the inline styles in the JS may use them) */
   --bg:var(--well); --panel:var(--card); --panel2:var(--card2); --bar:var(--card2);
 }
 *{box-sizing:border-box}
@@ -20,7 +20,7 @@ html{color-scheme:dark}
 body{background:radial-gradient(1200px 600px at 50% -200px,var(--bg1),var(--bg0));background-attachment:fixed;color:var(--ink);
   font:15px/1.45 "Montserrat",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
 button,input,select{font:inherit;color:inherit}
-/* felső sáv */
+/* top bar */
 header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg0) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
   display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 18px}
 .brand{font-weight:300;letter-spacing:.04em;font-size:20px;color:var(--accent)}
@@ -31,7 +31,7 @@ header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg0) 
 .pill.on{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 50%,var(--line))} .pill.on i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
 .pill.wait{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 50%,var(--line))} .pill.wait i{background:var(--warn)}
 .spacer{flex:1}
-/* gombok: a panel pill gombjai */
+/* buttons: the panel's pill buttons */
 .btn{border:1px solid color-mix(in srgb,var(--accent) 55%,var(--line));background:color-mix(in srgb,var(--accent) 10%,var(--card2));color:var(--ink);
   padding:7px 16px;border-radius:99px;cursor:pointer;font-weight:600;transition:background .15s,border-color .15s,transform .05s}
 .btn:hover{background:color-mix(in srgb,var(--accent) 22%,var(--card2));border-color:var(--accent)}
@@ -41,7 +41,7 @@ header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg0) 
 .btn.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 55%,var(--line));background:color-mix(in srgb,var(--bad) 8%,var(--card2))}
 .btn.sm{padding:3px 11px;font-size:12px}
 .btn:disabled{opacity:.35;cursor:not-allowed;transform:none}
-/* elrendezés és menü */
+/* layout and menu */
 .layout{display:grid;grid-template-columns:200px 1fr;gap:18px;max-width:1240px;margin:0 auto;padding:18px}
 nav{display:flex;flex-direction:column;gap:3px;position:sticky;top:70px;align-self:start;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px}
 nav button{text-align:left;border:0;background:none;padding:10px 14px;border-radius:12px;cursor:pointer;color:var(--mute);font-weight:600}
@@ -54,7 +54,7 @@ h2{margin:2px 0 2px;font-size:26px;font-weight:700;letter-spacing:.01em}
 .ctxbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:var(--card);border:1px solid var(--line);
   border-left:4px solid var(--accent);border-radius:14px;padding:10px 14px;margin-bottom:16px}
 .ctxbar .t{font-weight:700}
-/* kártyák és szakaszcímek */
+/* cards and section titles */
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin-bottom:14px;box-shadow:0 6px 24px #0005}
 .card h3,main>h3,.srcrow+h3{margin:0 0 12px;font-size:12px;font-weight:700;color:var(--accent);letter-spacing:.14em;text-transform:uppercase;display:flex;align-items:center;gap:8px}
 main>h3{margin-top:18px}
@@ -64,7 +64,7 @@ details.card>summary::before{content:"";width:8px;height:8px;border-right:2px so
 details.card[open]>summary::before{transform:rotate(45deg)}
 details.card>summary .note{color:var(--mute);font-weight:500;font-size:13px}
 .srcrow>b{color:var(--ink);font-weight:700}
-/* beállítás-sorok: címke balra, vezérlő jobbra, mint a panelen */
+/* settings rows: label on the left, control on the right, as on the panel */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px}
 .f{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;min-width:0;background:var(--card2);border:1px solid color-mix(in srgb,var(--line) 60%,transparent);border-radius:14px;padding:8px 12px;min-height:50px}
 .f>span:first-child{font-size:14px;font-weight:500;color:var(--ink);flex:1;min-width:0}
@@ -78,7 +78,7 @@ select{appearance:none;padding-right:30px;cursor:pointer;
   background-image:linear-gradient(45deg,transparent 50%,var(--accent) 50%),linear-gradient(135deg,var(--accent) 50%,transparent 50%);
   background-position:calc(100% - 17px) 55%,calc(100% - 12px) 55%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
 input:focus,select:focus,.btn:focus-visible,nav button:focus-visible,.stp:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-/* szám: − [érték] + */
+/* number: − [value] + */
 .stepper{display:inline-flex;align-items:stretch;background:var(--well);border:1px solid var(--line);border-radius:12px;overflow:hidden;width:160px}
 .stepper input{width:100%;min-width:0;border:0;background:none;text-align:center;font-weight:700;font-family:var(--mono);font-size:15px;padding:7px 2px;-moz-appearance:textfield}
 .stepper input::-webkit-outer-spin-button,.stepper input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
@@ -87,7 +87,7 @@ input:focus,select:focus,.btn:focus-visible,nav button:focus-visible,.stp:focus-
 .stp{border:0;background:var(--card2);width:38px;flex:none;cursor:pointer;font-size:20px;line-height:1;color:var(--accent);font-weight:700;user-select:none;touch-action:manipulation}
 .stp:hover{background:color-mix(in srgb,var(--accent) 20%,var(--card2))}
 .stp:active{background:color-mix(in srgb,var(--accent) 35%,var(--card2))}
-/* kapcsoló */
+/* switch */
 input[type=checkbox]{appearance:none;-webkit-appearance:none;width:46px;height:26px;border-radius:99px;background:var(--well);border:1px solid var(--line);position:relative;cursor:pointer;flex:none;transition:background .15s,border-color .15s;margin:0}
 input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--mute);transition:transform .15s,background .15s}
 input[type=checkbox]:checked{background:color-mix(in srgb,var(--accent) 30%,var(--well));border-color:var(--accent)}
@@ -118,7 +118,7 @@ dialog{border:1px solid var(--line);border-radius:20px;background:var(--card);co
 dialog::backdrop{background:#02050acc;backdrop-filter:blur(3px)}
 dialog h3{margin:0 0 10px;font-size:18px}
 dialog input[type=text],dialog input[type=password]{width:100%}
-/* jelszómező "szem" gombbal: a beírt szöveg megmutatható */
+/* password field with an "eye" button: the typed text can be shown */
 .pw{display:flex;align-items:center;gap:0;background:var(--well);border:1px solid var(--line);border-radius:10px;min-width:0;overflow:hidden}
 .pw:focus-within{border-color:var(--accent)}
 .f>div.pw{width:220px}
@@ -144,7 +144,7 @@ svg.curve{width:100%;height:auto;aspect-ratio:200/120;background:var(--well);bor
 .tools{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
 @media (max-width:760px){
   .layout{grid-template-columns:1fr;padding:12px 12px 84px}
-  /* telefonon alsó fül-sáv, mint a panelen */
+  /* bottom tab bar on a phone, as on the panel */
   nav{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:25;flex-direction:row;overflow-x:auto;border-radius:18px 18px 0 0;border-width:1px 0 0;padding:6px;gap:2px;background:color-mix(in srgb,var(--card) 94%,transparent);backdrop-filter:blur(8px)}
   nav .grp{display:none} nav button{white-space:nowrap;padding:10px 12px;text-align:center}
   nav button.on{box-shadow:inset 0 -3px var(--accent)}
@@ -154,7 +154,7 @@ svg.curve{width:100%;height:auto;aspect-ratio:200/120;background:var(--well);bor
   .f select,.f input[type=text],.f>div:not(.stepper){width:150px}
   .bar{grid-template-columns:40px 1fr 96px}
 }
-/* bemenet- és keverősorok */
+/* input and mix lines */
 .line{border-top:1px dashed var(--line);padding:10px 0 4px;margin-top:10px}
 .lhead{display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:13px}
 .lhead b{color:var(--ink);font-weight:600}
@@ -216,7 +216,7 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 
 /* ─── constants mirrored from config.h / shared/model_def.h / shared/logic.h ─────────── */
 const GLOBAL_KEYS = /^(mode|out|inv|hd|single|autopol|hidport|usb|raw|stall|ppm|thr|loss|snd|snd\.ev|snd\.tg\.\d+|inact|pin\.\d+)$/;
-// a rádió (input-profil) kulcsai, és a modellé
+// the keys of the radio (input profile), and of the model
 const isRadioKey = k => /^(pio|tbtn|ctl\.\d+|cal\.\d+)$/.test(k);
 const isModelKey = k => /^(mid|tso|pout|img|trim|in\.\d+\.name|ex\.\d+|mx\.\d+|out\.\d+(\.name)?|cv\.\d+(\.name)?|gv\.\d+(\.name)?|sf\.\d+|ta\.\d+|ls\.\d+|tm\.\d+)$/.test(k);
 const isProfileKey = k => isRadioKey(k) || isModelKey(k);
@@ -226,11 +226,11 @@ const NCH = 16, NAX = 16, NSF = 12, NTM = 4, NTG = 6;
 const NIN = 16, NEXPO = 64, NMIXL = 64, NCV = 16, NPTS = 17, NTRIM = 8, NGV = 9, NCTL = 24, GV_REF = 1000;
 const EX_ZERO = '0,0,0,0,0,0,0,0,0,0,0', MX_ZERO = '0,0,0,0,0,0,0,0,0,0,0,0,0,0,0';
 const DEVICE_MODES = ['USB Input', 'SBUS In', 'PPM In', 'CRSF Aux In', 'Pot/Btn UART'];
-// a hang-triggerek és az SF-triggerek forrásai (a firmware SourceType számozása; a 3 = Channel csak SF-trigger)
+// sources of the sound triggers and the SF triggers (the firmware's SourceType numbering; 3 = Channel is SF trigger only)
 const SND_TYPES = ['None', 'Axis', 'Button', 'Virtual button', 'Panel pot', 'Panel button', 'Logic switch'], SND_VALS = [0, 1, 2, 4, 6, 7, 8];
-// panel-helyek: 0..6 a JP1 lábai (gomb / IO49-52 potméter is), 7..10 az I2C-s ADS1115 A0..A3 (csak potméter)
-const NVIRT = 16, NVAX = 8, NPIN = 7, NSLOT = 15, NPBTN = 21, PIN_GPIO = [28, 29, 34, 49, 50, 51, 52];   // 11..14: az RP2040-bővítő potméterei; gomb 7..20: a bővítő GP2..GP15
-// a lábak számát a lap mondja meg (pin.N első mezője; -1: ezen a lapon nincs), kapcsolat nélkül a P4-é
+// panel slots: 0..6 the pins of JP1 (button / IO49-52 potentiometer too), 7..10 A0..A3 of the I2C ADS1115 (potentiometer only)
+const NVIRT = 16, NVAX = 8, NPIN = 7, NSLOT = 15, NPBTN = 21, PIN_GPIO = [28, 29, 34, 49, 50, 51, 52];   // 11..14: the RP2040 expander's potentiometers; buttons 7..20: the expander's GP2..GP15
+// the board tells the numbers of the pins (first field of pin.N; -1: not on this board), without a connection the P4's
 const pinGpio = i => { if (has(`pin.${i}`)) PIN_GPIO[i] = L(`pin.${i}`)[0]; return PIN_GPIO[i]; };
 const slotName = i => i >= 11 ? `Exp GP${26 + i - 11}` : i >= NPIN ? `ADS A${i - NPIN}` : pinGpio(i) >= 0 ? `IO${pinGpio(i)}` : `Pin ${i + 1} (not on this board)`;
 const pbtnName = i => i >= NPIN ? `Exp GP${2 + i - NPIN}` : slotName(i);
@@ -242,7 +242,7 @@ const PINS = (n = NPIN) => [...Array(n).keys()].map(i => slotName(i) + (pinFunc(
 const POTS = () => PINS(NSLOT);
 const PBTNS = () => [...PINS(), ...[...Array(NPBTN - NPIN).keys()].map(i => pbtnName(NPIN + i))];
 const FS_MODES = ['Hold', 'Value'];
-// a telemetria-szenzorok (shared/telem.h TELEM_SENSORS sorrendjében): név, egység, tizedesek, szám-e, küszöb-tartomány
+// the telemetry sensors (in the order of TELEM_SENSORS in shared/telem.h): name, unit, decimals, is it a number, threshold range
 const TELEM = [
   { name: 'None', unit: '', dec: 0, num: false, lo: 0, hi: 0 }, { name: 'Battery', unit: 'V', dec: 1, num: true, lo: 0, hi: 1000 },
   { name: 'Current', unit: 'A', dec: 1, num: true, lo: 0, hi: 5000 }, { name: 'Used', unit: 'mAh', dec: 0, num: true, lo: 0, hi: 99999 },
@@ -255,7 +255,7 @@ const TELEM = [
   { name: 'RSSI', unit: 'dBm', dec: 0, num: true, lo: -130, hi: 0 }, { name: 'SNR', unit: 'dB', dec: 0, num: true, lo: -30, hi: 30 },
   { name: 'Flight mode', unit: '', dec: 0, num: false, lo: 0, hi: 0 }, { name: 'GPS position', unit: '', dec: 0, num: false, lo: 0, hi: 0 },
 ];
-// a riasztás alap-küszöbe szenzorváltáskor (mint a kijelzőn)
+// the alarm's default threshold when the sensor changes (as on the display)
 const TDEF = { 1: 105, 3: 1800, 4: 20, 5: 1200, 9: 6, 15: 50, 16: -100 };
 const tdef = id => TDEF[id] ?? (TELEM[id].lo > 0 ? TELEM[id].lo : (TELEM[id].hi < 0 ? TELEM[id].hi : 0));
 const SF_TYPES = ['(empty)', 'Override Channel', 'Play Sound', 'Set Timer', 'Start Timer', 'Stop Timer', 'Reset Timer', 'Volume', 'Run Timer', 'Say value', 'Adjust GV'];
@@ -263,12 +263,12 @@ const SF_SAY = 9, SF_ADJGV = 10;
 const TRIG_TYPES = ['None', 'Axis', 'Button', 'Channel', 'Virtual button', 'Panel pot', 'Panel button', 'Logic switch'], TRIG_VALS = [0, 1, 2, 3, 4, 6, 7, 8];
 const EVENTS = ['Startup', 'Link up', 'Link lost', 'Throttle warning', 'Signal low', 'Signal critical', 'Trim max', 'Trim min',
                 'Trim centre', 'Inactivity', 'Minute (singular)', 'Minutes (plural)', 'Timer over'];
-// a modell forrásai (LsOp): a bemenet- és keverősorok, a kapcsolók, a logikai kapcsolók operandusai
+// the model's sources (LsOp): the input and mix lines, the switches, the operands of the logic switches
 const OP_COUNT = { 1: 16, 2: 32, 3: 16, 4: 16, 5: 8, 6: 15, 7: 21, 8: 16, 9: TELEM.length, 10: 4, 11: 1, 12: 16, 13: 8, 14: 9 };
 const opBool = t => t === 2 || t === 4 || t === 7 || t === 8;
 const KIND_LABEL = { 1: 'Sticks & axes', 2: 'Buttons', 3: 'Channels (previous cycle)', 4: 'Virtual buttons', 5: 'Virtual axes', 6: 'Panel pots', 7: 'Panel buttons',
                      8: 'Logic switches', 9: 'Telemetry', 10: 'Timers', 11: 'Fixed', 12: 'Inputs', 13: 'Trims', 14: 'Global variables' };
-const SRC_EXPO = [1, 6, 5, 11, 13, 14, 2, 7, 4, 8];               // a kijelző sorrendjében (bemenet és csatorna nem lehet)
+const SRC_EXPO = [1, 6, 5, 11, 13, 14, 2, 7, 4, 8];               // in the display's order (cannot be an input or a channel)
 const SRC_MIX = [12, 1, 6, 5, 11, 13, 14, 3, 2, 7, 4, 8];
 const SRC_SW = [2, 7, 4, 8];
 const SRC_ANALOG = [12, 1, 3, 5, 6, 13, 14, 9, 10];
@@ -308,8 +308,8 @@ const link = {
     this.ready = true;
     this.ka = setInterval(() => { if (this.ready && !this.busy) this.cmd('PING', 3000, true); }, 3000);
   },
-  // Wi-Fi: WebSocket a panelhez (ws://<cím>/ws). Az első üzenet az AUTH <kulcs>; a panel a Companion-parancsokat a
-  // kábelen át az AnyTx-hez továbbítja, és a válaszokat ugyanúgy sorokban adja vissza, mint a soros port.
+  // Wi-Fi: WebSocket to the panel (ws://<address>/ws). The first message is AUTH <key>; the panel forwards the Companion commands
+  // over the wire to AnyTx, and returns the answers in lines just like the serial port.
   async openWs(host, key) {
     this.via = 'ws'; this.buf = ''; this.pending = null; this.queue = Promise.resolve();
     const ws = new WebSocket('ws://' + host + '/ws'); this.ws = ws;
@@ -351,7 +351,7 @@ const link = {
     this.dropped();
   },
   onLine(l) {
-    if (this.auth) {                           // Wi-Fi: a panel kulcs-ellenőrzésének válasza
+    if (this.auth) {                           // Wi-Fi: the panel's answer to the key check
       if (l === 'OK AUTH') { const a = this.auth; this.auth = null; a({ ok: true }); }
       else if (l.startsWith('ERR')) { const a = this.auth; this.auth = null; a({ ok: false, msg: l.slice(4) || 'error' }); }
       return;
@@ -384,8 +384,8 @@ const link = {
     throw new Error('No answer from the board. Check wiring (adapter RX to IO32 = CRSF TX, adapter TX to IO33 = CRSF RX, GND), 3.3 V, 420000 baud, and that the ELRS module is unplugged. The board must be in CRSF output mode.');
   },
   cmd(text, timeout = 8000, quiet = false) {
-    // Egy parancs = egy sor. Sortörés egy értékben (pl. egy módosított mentésfájlból) egy második, tetszőleges
-    // parancsot csempészne be (pl. "70\nPDEL ..."), ezért az ilyet el sem küldjük.
+    // One command = one line. A line break in a value (e.g. from a modified backup file) would smuggle in a second, arbitrary
+    // command (e.g. "70\nPDEL ..."), so such a thing is not even sent.
     if (/[\r\n\0]/.test(text)) { log('er', 'refused: line break in a value'); return Promise.resolve({ ok: false, msg: 'invalid characters in a value', lines: [] }); }
     this.busy++;
     const run = () => new Promise(res => {
@@ -426,16 +426,16 @@ function put(k, i, v) { const a = L(k); a[i] = v; S.cur[k] = a.join(','); markDi
 const has = k => k in S.cur;
 const hex4 = n => n.toString(16).toUpperCase().padStart(4, '0');
 const changedKeys = () => Object.keys(S.cur).filter(k => S.cur[k] !== S.base[k]);
-// egy kulcs törlése: ami a készüléken megvan, az üres értéket kap (azt küldjük el), ami nincs, az egyszerűen eltűnik
+// deleting a key: what exists on the device gets an empty value (that is sent), what does not simply disappears
 function clearKey(k, zero) { if (k in S.base) S.cur[k] = zero; else delete S.cur[k]; }
-const lineEmpty = v => v == null || +String(v).split(',')[1] === 0;     // ex / mx: a forrás-fajta a 2. mező
+const lineEmpty = v => v == null || +String(v).split(',')[1] === 0;     // ex / mx: the source kind is the 2nd field
 function markDirty() {
   const n = changedKeys().length;
   const e = $('#dirty'); if (e) e.textContent = n ? n + ' unsaved change' + (n > 1 ? 's' : '') : '';
   for (const w of document.querySelectorAll('#bWrite')) w.disabled = !n || !connected() || S.ctx.kind === 'file' || S.ctx.kind === 'none';
 }
 const cleanName = n => n.trim().toUpperCase().replace(/[=,]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, NAME_LEN);
-// csak a rádió / csak a modell kulcsai egy szótárból (az üres sorok nélkül: a feltöltés üres modellből indul)
+// only the radio's / only the model's keys from a dictionary (without the empty lines: the upload starts from an empty model)
 const radioPart = d => Object.fromEntries(Object.entries(d).filter(([k, v]) => isRadioKey(k) && !(/^ctl\./.test(k) && +v.split(',')[0] === 0)));
 const modelPart = d => Object.fromEntries(Object.entries(d).filter(([k, v]) => isModelKey(k) && !(/^(ex|mx)\./.test(k) && lineEmpty(v))));
 
@@ -447,7 +447,7 @@ async function readLive() {
   S.cur = { ...d }; S.base = { ...d };
   S.ctx = { kind: 'live' };
 }
-// a könyvtár: a rádiók (input-profilok), mindegyik alatt a modelljei
+// the library: the radios (input profiles), under each its models
 async function refreshLib() {
   const r = await link.cmd('RLIST', 10000);
   if (!r.ok) { toast('Library list failed: ' + r.msg); return; }
@@ -476,7 +476,7 @@ async function fetchModel(r, m) {
   return parseLines(x.lines);
 }
 const idOf = lines => { const l = lines.find(s => s.startsWith('id=')); return l ? parseInt(l.slice(3), 16) : 0; };
-// feltöltés: r = 0 új rádió; a rádió az üres alapból indul, ezért minden kulcsát elküldjük
+// upload: r = 0 new radio; the radio starts from the empty default, so all of its keys are sent
 async function sendRadio(r, vid, pid, name, dict) {
   let x = await link.cmd(`RBEGIN ${hex4(r)} ${hex4(vid)} ${hex4(pid)} ${name}`); if (!x.ok) throw new Error(x.msg);
   for (const [k, v] of Object.entries(radioPart(dict))) { x = await link.cmd(`RSET ${k}=${v}`, 4000, true); if (!x.ok) throw new Error(`${k}: ${x.msg}`); }
@@ -489,8 +489,8 @@ async function sendModel(r, m, name, dict) {
   x = await link.cmd('MEND', 15000); if (!x.ok) throw new Error(x.msg);
   return idOf(x.lines) || m;
 }
-// Kezdőképernyő-elrendezés (a panel home-fájljai). id: 'DEF' (alapelrendezés) vagy 'RRRR MMMM' (a modell saját).
-// getHome: hex szöveg; null = a modellnek nincs sajátja (az alapot használja); undefined = a firmware ezt nem tudja.
+// Home screen layout (the panel's home files). id: 'DEF' (default layout) or 'RRRR MMMM' (the model's own).
+// getHome: hex text; null = the model has none of its own (uses the default); undefined = the firmware does not know this.
 const homeId = (r, m) => `${hex4(r)} ${hex4(m)}`;
 async function getHome(id) {
   const r = await link.cmd(`HGET ${id}`, 8000, true);
@@ -505,7 +505,7 @@ async function putHome(id, hx) {
   for (let i = 0; i < hx.length; i += 128) { r = await link.cmd(`HDATA ${hx.slice(i, i + 128)}`, 6000, true); if (!r.ok) throw new Error('home screen: ' + r.msg); }
   r = await link.cmd('HEND', 10000, true); if (!r.ok) throw new Error('home screen: ' + r.msg);
 }
-// egy mentett modell szerkesztése: a globális rész az élőből, a rádió és a modell a kártyáról
+// editing a saved model: the global part from the live one, the radio and the model from the card
 async function editStored(rd, md) {
   await withBusy('', async () => {
     const R = await fetchRadio(rd.id), M = await fetchModel(rd.id, md.id);
@@ -605,7 +605,7 @@ function deleteModel(rd, md) {
       await refreshLib();
     }); } }]);
 }
-// új rádió: kötés (USB-eszköz vagy kézi), a kiinduló rádió-adat, és egy első modell
+// new radio: binding (USB device or manual), the initial radio data, and a first model
 async function createRadio(name, bind, src) {
   let vid = MANUAL_VID, pid = 0;
   if (bind) { const m = bind.match(/^\s*([0-9a-f]{1,4})\s*[:\s]\s*([0-9a-f]{1,4})\s*$/i); if (!m) throw new Error('USB id: write it as VVVV:PPPP (hex)'); vid = parseInt(m[1], 16); pid = parseInt(m[2], 16); }
@@ -655,7 +655,7 @@ async function radioEntry(rd) {
   const e = { id: rd.id, vid: R.vid, pid: R.pid, name: R.name || rd.name, data: R.d, models: [] };
   for (const md of rd.models) {
     const M = await fetchModel(rd.id, md.id), me = { id: md.id, name: M.name || md.name, data: M.d };
-    const hm = await getHome(homeId(rd.id, md.id)); if (hm !== undefined) me.home = hm;      // null: az alapelrendezést használja
+    const hm = await getHome(homeId(rd.id, md.id)); if (hm !== undefined) me.home = hm;      // null: uses the default layout
     e.models.push(me);
   }
   return e;
@@ -669,7 +669,7 @@ async function backupAll() {
       global: Object.fromEntries(Object.entries(d).filter(([k]) => GLOBAL_KEYS.test(k))), live: Object.fromEntries(Object.entries(d).filter(([k]) => isProfileKey(k))),
       active: S.lib.active, radios: [] };
     const hd = await getHome('DEF'); if (hd !== undefined) out.home = hd;
-    // a panel saját beállításai (fényerő, téma, akku…): csak Wi-Fi-n, a panel válaszol; soros adapteren nincs
+    // the panel's own settings (brightness, theme, battery…): only over Wi-Fi, the panel answers; not on a serial adapter
     const u = await link.cmd('UGET', 6000, true);
     if (u.ok) out.panel = Object.fromEntries(u.lines.filter(l => l.startsWith('u.') && l.includes('=')).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
     for (const rd of S.lib.radios) out.radios.push(await radioEntry(rd));
@@ -732,7 +732,7 @@ function restoreDialog(j, fname) {
         const rid = await sendRadio(ex ? ex.id : 0, r.rad.vid ?? MANUAL_VID, r.rad.pid ?? 0, cleanName(r.rad.name) || 'RADIO', r.rad.data || {});
         for (const m of r.rad.models || []) {
           const mid = await sendModel(rid, ex && ex.models.some(x => x.id === m.id) ? m.id : 0, cleanName(m.name) || 'MODEL', m.data || {});
-          if ('home' in m) await putHome(homeId(rid, mid), m.home);      // a modell kezdőképernyője (null: az alapot használja)
+          if ('home' in m) await putHome(homeId(rid, mid), m.home);      // the model's home screen (null: uses the default)
           nm++;
         }
         nr++; await refreshLib();
@@ -740,14 +740,14 @@ function restoreDialog(j, fname) {
       if (gcb.checked && j.global) {
         for (const [k, v] of Object.entries(j.global)) { const x = await link.cmd(`SET ${k}=${v}`, 4000, true); if (!x.ok) throw new Error(`${k}: ${x.msg}`); if (RESTART_KEYS.has(k)) S.restartNeeded = true; }
         const x = await link.cmd('APPLY', 10000); if (!x.ok) throw new Error(x.msg);
-        if (typeof j.home === 'string') await putHome('DEF', j.home);        // az alap kezdőképernyő
+        if (typeof j.home === 'string') await putHome('DEF', j.home);        // the default home screen
       }
       let themeRestart = false, panelDone = false;
       if (pcb.checked && hasPanel) {
         const cur = await link.cmd('UGET', 6000, true);
         if (!cur.ok) throw new Error('Panel settings can only be restored over Wi-Fi (connect through the panel)');
         const curTheme = (cur.lines.find(l => l.startsWith('u.theme=')) || '').slice(8);
-        if (j.panel['u.theme'] !== undefined && String(j.panel['u.theme']) !== curTheme) themeRestart = true;   // a téma újraindítás után érvényes
+        if (j.panel['u.theme'] !== undefined && String(j.panel['u.theme']) !== curTheme) themeRestart = true;   // the theme takes effect after a restart
         for (const [k, v] of Object.entries(j.panel)) {
           if (!/^u\.[a-z]+$/.test(k)) continue;
           const x = await link.cmd(`USET ${k}=${v}`, 4000, true);
@@ -783,7 +783,7 @@ function ctl(key, i, spec) {
     oninput: e => { const x = e.target.valueAsNumber; if (!isNaN(x) && x >= lo && x <= hi && !spec.re) put(key, i, x); },
     onchange: e => { let x = +e.target.value; if (isNaN(x)) x = spec.min ?? 0; x = clamp(x); e.target.value = x; set(x); } });
   const bump = d => { let x = clamp((+inp.value || 0) + d * stp); inp.value = x; set(x); };
-  const btn = (d, txt, label) => {            // koppintásra egy lépés, nyomva tartva ismétel
+  const btn = (d, txt, label) => {            // one step on a tap, repeats while held
     let t1, t2; const stop = () => { clearTimeout(t1); clearInterval(t2); };
     return h('button', { type: 'button', class: 'stp', 'aria-label': label, tabindex: '-1',
       onpointerdown: e => { e.preventDefault(); bump(d); stop(); t1 = setTimeout(() => { t2 = setInterval(() => bump(d), 70); }, 420); },
@@ -794,7 +794,7 @@ function ctl(key, i, spec) {
 const F = (label, control, cls) => h('label', { class: 'f ' + (cls || '') }, h('span', null, label), control);
 const FR = (label, control) => h('label', { class: 'f row' }, control, h('span', null, label));
 const range = n => [...Array(n).keys()];
-// ── hangsávok: az EdgeTX angol hangcsomag sávszámai és szövegei (tools/gen_edgetx_sounds.py tölti ki) ──
+// ── sound tracks: track numbers and texts of the EdgeTX English sound pack (filled in by tools/gen_edgetx_sounds.py) ──
 /*ETX-NAMES*/const ETX_NAMES = {1:"0",2:"1",3:"2",4:"3",5:"4",6:"5",7:"6",8:"7",9:"8",10:"9",11:"10",12:"11",13:"12",14:"13",15:"14",16:"15",17:"16",18:"17",19:"18",20:"19",21:"20",22:"21",23:"22",24:"23",25:"24",26:"25",27:"26",28:"27",29:"28",30:"29",31:"30",32:"31",33:"32",34:"33",35:"34",36:"35",37:"36",38:"37",39:"38",40:"39",41:"40",42:"41",43:"42",44:"43",45:"44",46:"45",47:"46",48:"47",49:"48",50:"49",51:"50",52:"51",53:"52",54:"53",55:"54",56:"55",57:"56",58:"57",59:"58",60:"59",61:"60",62:"61",63:"62",64:"63",65:"64",66:"65",67:"66",68:"67",69:"68",70:"69",71:"70",72:"71",73:"72",74:"73",75:"74",76:"75",77:"76",78:"77",79:"78",80:"79",81:"80",82:"81",83:"82",84:"83",85:"84",86:"85",87:"86",88:"87",89:"88",90:"89",91:"90",92:"91",93:"92",94:"93",95:"94",96:"95",97:"96",98:"97",99:"98",100:"99",111:"minute",112:"minutes",113:"timer 1 elapsed",114:"Welcome to EdgeTX",115:"telemetry recovered",116:"telemetry lost",117:"throttle warning",118:"RF signal low",119:"RF signal critical",120:"maximum trim reached",121:"minimum trim reached",122:"trim center",123:"inactivity alarm",1101:"100",1102:"200",1103:"300",1104:"400",1105:"500",1106:"600",1107:"700",1108:"800",1109:"900",1110:"thousand",1111:"and",1112:"minus",1113:"point",1114:"volt",1115:"volts",1116:"amp",1117:"amps",1118:"milliamp",1119:"milliamps",1120:"knot",1121:"knots",1122:"meter per second",1123:"meters per second",1124:"foot per second",1125:"feet per second",1126:"kilometer per hour",1127:"kilometers per hour",1128:"mile per hour",1129:"miles per hour",1130:"meter",1131:"meters",1132:"foot",1133:"feet",1134:"degree celsius",1135:"degrees celsius",1136:"degree fahrenheit",1137:"degrees fahrenheit",1138:"percent",1139:"percent",1140:"milliamp-hour",1141:"milliamp-hours",1142:"watt",1143:"watts",1144:"milli-watt",1145:"milli-watts",1146:"DB",1147:"DB",1148:"RPM",1149:"RPM",1150:"G",1151:"G",1152:"degree",1153:"degrees",1154:"radian",1155:"radians",1156:"milliliter",1157:"milliliters",1158:"fluid ounce",1159:"fluid ounces",1160:"milliliter per minute",1161:"milliliters per minute",1162:"hertz",1163:"hertz",1164:"millisecond",1165:"milliseconds",1166:"microsecond",1167:"microseconds",1168:"hour",1169:"hours",1172:"second",1173:"seconds",1174:"point zero",1175:"point one",1176:"point two",1177:"point three",1178:"point four",1179:"point five",1180:"point six",1181:"point seven",1182:"point eight",1183:"point nine",1188:"timer 2 elapsed",1189:"timer 3 elapsed",1190:"transmitter battery low",1193:"switch warning",1194:"bad eeprom",1198:"radio antenna defective",1201:"Trainer connected",1202:"trainer signal lost",1203:"trainer signal recovered",1204:"sensor lost",1205:"servo overload",1206:"power overload",1207:"receiver still connected",1208:"armed",1209:"disarmed",1210:"throttle cut",1211:"throttle active",1212:"gear up",1213:"gear down",1214:"flaps up",1215:"flaps down",1216:"spoiler up",1217:"spoiler down",1218:"trainer on",1219:"trainer off",1220:"engine off",1221:"too high",1222:"too low",1223:"low battery",1224:"crow on",1225:"crow off",1226:"RF signal low",1227:"RF signal critical",1228:"LQ",1229:"RF mode",1230:"high speed mode active",1231:"thermal mode on",1232:"normal mode on",1233:"landing mode on",1234:"acro mode on",1235:"flight mode one",1236:"flight mode two",1237:"flight mode three",1238:"flight mode four",1239:"flight mode five",1240:"flight mode six",1241:"flight mode seven",1242:"flight mode eight",1243:"vario on",1244:"vario off",1245:"flight mode power",1246:"flight mode land",1247:"flight mode float",1248:"flight mode speed",1249:"flight mode fast",1250:"flight mode normal",1251:"flight mode cruise",1252:"flight mode acro",1253:"flight mode race",1254:"flight mode launch",1255:"flight mode ping",1256:"flight mode thermal",1257:"flight mode thermal left",1258:"flight mode thermal right",1259:"flight mode stabilize",1260:"flight mode horizon",1261:"flight mode angle",1262:"flight mode idle up 1",1263:"flight mode idle up 2",1264:"low rate",1265:"medium rate",1266:"high rate",1267:"take off",1268:"sport",1269:"pattern",1270:"3D",1271:"landing",1272:"idle up 1",1273:"idle up 2",1274:"normal mode",1275:"bank 0",1276:"bank 1",1277:"bank 2",1278:"bank 3",1279:"heading lock",1280:"rate mode",1281:"3D Mode",1282:"stabilize mode",1283:"on",1284:"off",1285:"buzzer active",1286:"crash-flip active",1287:"blackbox active",1288:"pre-arm active",1289:"stable mode",1290:"brakes on",1291:"brakes off",1292:"butterfly on",1293:"butterfly off",1294:"flaps one",1295:"flaps two",1296:"flaps three",1297:"flaps four",1298:"flaps five",1299:"wingsweep",1300:"wheelbrakes on",1301:"wheelbrakes off",1302:"manual mode",1303:"acro mode",1304:"angle mode",1305:"horizon mode",1306:"launch mode",1307:"air mode",1308:"pit mode",1309:"navigation cruise",1310:"navigation course hold",1311:"navigation altitude hold",1312:"navigation position hold",1313:"navigation return to home",1314:"navigation waypoint",1315:"cruise",1316:"course hold",1317:"altitude hold",1318:"position hold",1319:"return to home",1320:"waypoint",1321:"manual",1322:"auto",1323:"OSD",1324:"OSD profile",1325:"attitude hold mode",1326:"manual mode",1327:"stabilizer mode",1328:"stabilizer off",1329:"stabilizer on",1330:"wind rejection mode",1331:"turtle mode on",1332:"turtle mode off",1333:"flip",1334:"autorotation",1335:"failsafe active",1336:"failsafe off",1337:"OSD Profile 1",1338:"OSD Profile 2",1339:"OSD Profile 3",1340:"rate profile 1",1341:"rate profile 2",1342:"rate profile 3",1343:"rate profile 4",1344:"rate profile 5",1345:"rate profile 6",1346:"stick commands disabled",1347:"stick commands enabled",1348:"telemetry",1349:"telemetry logging on",1350:"telemetry logging off",1351:"VTX",1352:"VTX on",1353:"VTX off",1354:"VTX 25 milliwatts",1355:"VTX 50 milliwatts",1356:"VTX 100 milliwatts",1357:"VTX 200 milliwatts",1358:"VTX 300 milliwatts",1359:"VTX 400 milliwatts",1360:"VTX 500 milliwatts",1361:"VTX 600 milliwatts",1362:"VTX 700 milliwatts",1363:"VTX 800 milliwatts",1364:"VTX 900 milliwatts",1365:"VTX Pit Mode",1366:"VTX Race Mode",1367:"VTX 1 watt",1368:"VTX 2 watts",1369:"VTX 4 watts",1370:"critical low battery",1371:"start",1372:"stop",1373:"lights on",1374:"lights off",1375:"buzzer off",1376:"dynamic TX power",1377:"maximum TX power",1378:"throttle hold",1379:"throttle idle",1380:"throttle release",1381:"negative pitch allowed",1382:"negative pitch disallowed",1383:"autolaunch started",1384:"rescue mode active",1385:"rescue mode off",1386:"headfree mode active",1387:"headfree mode off",1388:"heading adjust",1389:"FPV angle mix active",1390:"FPV angle mix off",1391:"air mode on",1392:"air mode off",1393:"OSD on",1394:"OSD off",1395:"return to home started",1396:"return to home stopped",1397:"waypoint navigation started",1398:"waypoint navigation stopped",1399:"course hold active",1400:"course hold off",1401:"position hold active",1402:"position hold off",1403:"altitude hold active",1404:"altitude hold off",1405:"loiter",1406:"safety on",1407:"safety off",1408:"SAFE on",1409:"SAFE off",1410:"flight envelope protection active",1411:"flight envelope protection off",1412:"timer 1 reset",1413:"timer 2 reset",1414:"timer 3 reset",1415:"expo 1",1416:"expo 2",1417:"expo 3",1418:"active",1419:"deactivated",1420:"enabled",1421:"disabled",1422:"good",1423:"bad",1424:"normal",1425:"warning",1426:"danger",1427:"ready to fly",1428:"home reset",1429:"GPS",1430:"GPS on",1431:"GPS off",1432:"VTX Frequency R1",1433:"VTX Frequency R2",1434:"VTX Frequency R3",1435:"VTX Frequency R4",1436:"VTX Frequency R5",1437:"VTX Frequency R6",1438:"VTX Frequency R7",1439:"VTX Frequency R8",1440:"VTX Maximum Power",1441:"blackbox erase",1442:"acro trainer mode",1443:"Camera wifi button",1444:"Camera power button",1445:"Camera change mode",1446:"Camera start",1447:"Camera stop",1448:"Recording start",1449:"Recording stop",1450:"Start recording",1451:"Stop recording",1452:"DBM",1453:"DBM",1454:"kilometer",1455:"kilometers",1456:"Reverse Thrust",1457:"Reverse Thrust On",1458:"Reverse Thrust Off",1459:"Reverse Thrust Idle",1460:"Forward Thrust",1461:"telemetry connected",1462:"level mode",1463:"diffs locked",1464:"diffs unlocked",1465:"engine start",1466:"engine stop",1467:"engine on",1468:"Turn signals on",1469:"Turn signals off",1470:"High gear",1471:"Low gear",1472:"Dig mode",1473:"Two wheel drive",1474:"Four wheel drive",1475:"Winch in",1476:"Winch out",1477:"Front Steer",1478:"Rear Steer",1479:"Four Wheel Steer",1480:"Mirror Steer",1481:"Crab Steer",1482:"Motor armed",1483:"Power",1484:"Speed",1485:"Thermal",1486:"Front wheel drive",1487:"Rear wheel drive",1488:"All wheel drive",1489:"Throttle enabled",1490:"Throttle disabled",1491:"Winch enabled",1492:"Winch disabled",1493:"Drift mode on",1494:"Drift mode off",1495:"Gyro enabled",1496:"Gyro disabled",1497:"Launch control active",1498:"Wet mode enabled",1499:"Max gyro",1500:"Max assistance",1501:"Overheating",1502:"Motor overheating",1503:"Drift Mode Enabled",1504:"Drift Mode Disabled",1505:"Screenshot",1506:"Cell",1507:"Transmitter Battery Low",1508:"Left",1509:"Right",1510:"Shift",1511:"Stability Control On",1512:"Stability Control Off",1513:"Stability Control Enabled",1514:"Stability Control Disabled",1515:"Thermal Warning",1516:"Servo Overload",1517:"BEC Overload",1518:"Stability Control",1519:"Stability Control - Standard",1520:"Gyro",1521:"Low",1522:"Medium",1523:"High",1524:"Standard",1525:"Bash Mode",1526:"Race Mode",1527:"Chill Mode",1528:"Trainer Mode",1529:"Speed Mode",1530:"City Mode",1531:"Cruise Mode",1532:"Flaps Middle",1533:"Flaps Full",1534:"Motor On",1535:"Motor Off",1536:"Motor Idle",1537:"Autorotation",1538:"Rescue On",1539:"High Temperature",1540:"High Vibration",1541:"Glow On",1542:"Glow Off",1543:"Glow Activated",1544:"Glow Deactivated",1545:"Track Mode",1546:"Drag brake",1547:"Drag brake on",1548:"Drag brake off",1549:"Drag brake Low",1550:"Drag brake Medium",1551:"Drag brake High",1552:"Snapflap On",1553:"Snapflap Off",1554:"Snapflap Low",1555:"Snapflap High",1556:"Auto tune",1557:"Auto level trim",1558:"Servo auto trim",1559:"open",1560:"close",1561:"locked",1562:"unlocked",1563:"canopy",1564:"bind",1565:"wings extending",1566:"wings extended",1567:"wings folding",1568:"wings folded"};/*/ETX-NAMES*/
 function etxList() {
   if (document.getElementById('etx-list')) return;
@@ -803,7 +803,7 @@ function etxList() {
 }
 const etxByName = t => { t = t.trim().toLowerCase(); const e = Object.entries(ETX_NAMES).find(([, n]) => n.toLowerCase() === t); return e ? +e[0] : null; };
 const trackName = v => !v ? 'off' : ETX_NAMES[v] ? `“${ETX_NAMES[v]}”` : v >= 2000 ? 'your own file on the card (number from its name)' : 'not in the EdgeTX pack';
-// sávszám-mező: szám vagy név (a lista a csomag mondataiból ajánl), alatta a hang szövege
+// track number field: a number or a name (the list suggests from the pack's phrases), the text of the sound below it
 function trackCtl(key, i) {
   etxList();
   const name = h('div', { class: 'note', style: 'margin-top:4px' }, trackName(L(key)[i]));
@@ -1361,12 +1361,12 @@ function paneSF() {
       const t = f[0];
       if (t === 1) g.append(F('Override channel', ctl(k, 6, { t: 'sel', opts: range(NCH).map(n => opName(3, n)), vals: range(NCH) })), F('Forced value %', ctl(k, 7, { t: 'num', min: -100, max: 100 })));
       if (t === 2) g.append(F('Sound', trackCtl(k, 8)));
-      if (t === SF_SAY) {                 // Say value: a szenzor az override_ch helyén, az ismétlés a timer_set_s helyén
+      if (t === SF_SAY) {                 // Say value: the sensor in place of override_ch, the repeat in place of timer_set_s
         if (!(TELEM[f[6]] && TELEM[f[6]].num) || f[10] > 600) { const b = f.slice(); if (!(TELEM[b[6]] && TELEM[b[6]].num)) b[6] = 1; if (b[10] > 600) b[10] = 0; S.cur[k] = b.join(','); markDirty(); f.splice(0, f.length, ...b); }
         const ns = TELEM.map((x, id) => ({ ...x, id })).filter(x => x.num);
         g.append(F('Say sensor', ctl(k, 6, { t: 'sel', opts: ns.map(x => x.name), vals: ns.map(x => x.id) })), F('Repeat every (s, 0 = once)', ctl(k, 10, { t: 'num', min: 0, max: 600 })));
       }
-      if (t === SF_ADJGV) {               // Adjust GV: GV az override_ch, mód a timer_idx, érték a sound_track, forrás a vol_min / vol_max
+      if (t === SF_ADJGV) {               // Adjust GV: the GV is override_ch, the mode timer_idx, the value sound_track, the source vol_min / vol_max
         if (f[6] > NGV - 1 || f[9] > 2 || f[9] === 1 && !opOk(SRC_GVADJ, f[11], f[12])) {
           const b = f.slice(); b[6] = Math.min(b[6], NGV - 1); if (b[9] > 2) b[9] = 0; if (b[9] === 1 && !opOk(SRC_GVADJ, b[11], b[12])) { b[11] = 12; b[12] = 0; }
           S.cur[k] = b.join(','); markDirty(); f.splice(0, f.length, ...b);
@@ -1383,7 +1383,7 @@ function paneSF() {
     }
     root.append(card);
   }
-  // telemetria-riasztások (modellenként; a rádió értékeli ki)
+  // telemetry alarms (per model; evaluated by the radio)
   if (has('ta.0')) {
     root.append(h('h3', { style: 'margin-top:18px' }, 'Telemetry alarms'),
       h('div', { class: 'note' }, 'Sounds when the sensor stays past the threshold for 1 s, then every 15 s. Sound 0 = alert beep.'));
@@ -1603,11 +1603,11 @@ $('#bConnect').onclick = async () => {
   renderAll();
 };
 /* ─── Wi-Fi ─────────────────────────────────────────────────────────────── */
-// Ha az oldalt maga a panel szolgálja ki, a címe ismert (location.host); különben a hotspot alapcíme az előtöltött érték.
+// If the panel itself serves the page, its address is known (location.host); otherwise the hotspot's default address is the prefilled value.
 let servedByPanel = false;
 fetch('/anytx-id', { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (t.startsWith('AnyTx panel')) { servedByPanel = true; $('#devinfo').textContent = 'Served by the panel'; } }).catch(() => {});
 const store = { get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} }, del(k) { try { localStorage.removeItem(k); } catch {} } };
-// Jelszómező + "szem" gomb (megmutatja / elrejti a beírt szöveget)
+// Password field + "eye" button (shows / hides the typed text)
 const EYE_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_SHUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17.4 17.4 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
 function pwField(input) {

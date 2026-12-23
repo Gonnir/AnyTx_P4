@@ -1,3 +1,3 @@
 #pragma once
-void psram_code_begin();             // a program a PSRAM-ba másolva, onnan fut tovább (a taszkok indítása előtt hívandó)
-const char* psram_code_status();     // egy sor a naplóba
+void psram_code_begin();             // the program copied into PSRAM and running on from there (to be called before starting the tasks)
+const char* psram_code_status();     // one line for the log

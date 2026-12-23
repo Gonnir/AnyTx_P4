@@ -1,12 +1,12 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-//  A TinyUSB nem használt osztályai: üres megvalósítás a belső RAM miatt.
+//  Unused classes of TinyUSB: empty implementation because of the internal RAM.
 //
-//  Az Arduino TinyUSB-könyvtára minden osztályt beköt (hálózat, háttértár, DFU, HID host), és ezek kb. 17 KB
-//  statikus puffert visznek a belső RAM-ból akkor is, ha a firmware nem használja őket. Ha a linker itt megtalálja a
-//  belépési pontjaikat, a könyvtár objektumait nem húzza be. Az AnyTx TinyUSB-n csak HID joystickot és CDC-t használ
-//  (hw/usb_joy_esp.cpp); a vezérlőket az ESP-IDF USB Host kezeli (hw/usb_host_esp.cpp).
-//  A hangosztályt (6 KB) nem lehet így kihagyni, mert az Arduino USB-magja hivatkozik rá.
-//  Ha egyszer valamelyik osztály kell, az itteni blokkját törölni kell, különben "multiple definition" hibát ad.
+//  Arduino's TinyUSB library links in every class (network, mass storage, DFU, HID host), and these take about 17 KB of
+//  static buffers from internal RAM even if the firmware does not use them. If the linker finds their entry points
+//  here, it does not pull in the library's objects. On TinyUSB AnyTx uses only a HID joystick and CDC
+//  (hw/usb_joy_esp.cpp); the controllers are handled by the ESP-IDF USB Host (hw/usb_host_esp.cpp).
+//  The audio class (6 KB) cannot be left out this way, because Arduino's USB core refers to it.
+//  If one of the classes is needed some day, its block here has to be deleted, otherwise there is a "multiple definition" error.
 // ═══════════════════════════════════════════════════════════════════════════════
 #include "tusb_option.h"
 #include "common/tusb_common.h"

@@ -1,8 +1,8 @@
-// Az ESP-Hosted (a C6-tal SDIO-n beszélő Wi-Fi / Bluetooth réteg) DMA-pufferei a PSRAM-ba.
-// Az előre fordított Arduino-könyvtárban a CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM ki van kapcsolva, ezért a
-// (20+5) x 1600 bájtos pufferkészletet egy darabban a belső RAM-ból kérné; ha ott nincs ekkora összefüggő blokk,
-// a könyvtár assert-tel leáll (folyamatos újraindulás). A P4 SDMMC-je tud PSRAM-ba DMA-zni (128 bájtos igazítással),
-// ezért a linker --wrap=transport_util_malloc kapcsolójával ezt a foglalást ide irányítjuk.
+// DMA buffers of ESP-Hosted (the Wi-Fi / Bluetooth layer talking to the C6 over SDIO) into PSRAM.
+// In the precompiled Arduino library CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM is off, so it would request the
+// (20+5) x 1600 byte buffer pool in one piece from internal RAM; if there is no contiguous block that large,
+// the library stops with an assert (continuous restarts). The P4's SDMMC can DMA into PSRAM (with 128-byte alignment),
+// so with the linker's --wrap=transport_util_malloc switch this allocation is redirected here.
 #include <esp_heap_caps.h>
 #include <stddef.h>
 
@@ -10,7 +10,7 @@ extern "C" {
 void* __real_transport_util_malloc(size_t size, int cap);
 void* __wrap_transport_util_malloc(size_t size, int cap) {
     if (cap == 1) {                                             // HOSTED_MEM_CAP_DMA
-        size_t sz = (size + 127) & ~(size_t)127;                  // teljes cache-sorok: a szinkronizálás nem ér át más adatba
+        size_t sz = (size + 127) & ~(size_t)127;                  // whole cache lines: synchronisation does not reach into other data
         void* p = heap_caps_aligned_alloc(128, sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
         if (!p) p = heap_caps_aligned_alloc(128, sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (p) return p;
@@ -19,21 +19,21 @@ void* __wrap_transport_util_malloc(size_t size, int cap) {
 }
 }
 
-// A kisebb DMA-pufferek (pl. a C6-nak küldött első konfigurációs üzenet) a könyvtár saját függvénytábláján
-// (g_hosted_osi_funcs) keresztül foglalódnak, kizárólag belső DMA-RAM-ból; ha ez nem sikerül: assert. A tábla
-// ugyanabban a fájlban van, mint a foglaló, ezért a linker nem tudja átirányítani - futásidőben írjuk át a bejegyzést,
-// mielőtt az ESP-Hosted elindul. A bejegyzést a címe alapján keressük, így nem függ a tábla szerkezetétől.
+// The smaller DMA buffers (e.g. the first configuration message sent to the C6) are allocated through the library's own function
+// table (g_hosted_osi_funcs), only from internal DMA RAM; if that fails: assert. The table is in the
+// same file as the allocator, so the linker cannot redirect it - the entry is rewritten at run time,
+// before ESP-Hosted starts. The entry is looked up by its address, so it does not depend on the structure of the table.
 extern "C" {
 void* hosted_malloc_align(size_t size, size_t align);
-extern char g_hosted_osi_funcs;        // csak a címe kell
+extern char g_hosted_osi_funcs;        // only its address is needed
 }
 static void* malloc_align_psram(size_t size, size_t align) {
-    if (align < 128) align = 128;              // a P4 PSRAM-gyorsítótár sora 128 bájt
+    if (align < 128) align = 128;              // the cache line of the P4's PSRAM is 128 bytes
     size_t sz = (size + 127) & ~(size_t)127;
     void* p = heap_caps_aligned_alloc(align, sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
     if (!p) p = heap_caps_aligned_alloc(align, sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!p) p = heap_caps_aligned_alloc(align, sz, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
-    return p;                                                      // a könyvtár free()-vel szabadítja: mindegyikre jó
+    return p;                                                      // the library frees it with free(): good for all of them
 }
 int hosted_mem_setup() {
     void** t = reinterpret_cast<void**>(&g_hosted_osi_funcs);
@@ -43,12 +43,12 @@ int hosted_mem_setup() {
     return n;
 }
 
-// ── SDIO átjáró-puffer ──────────────────────────────────────────────────────
-// Az SDIO-meghajtó blokk-módban csak akkor fogad el puffert, ha a címe ÉS a hossza is a gyorsítótár-sor többszöröse
-// (PSRAM: 128 bájt a P4-en);
-// különben ESP_ERR_INVALID_ARG ("sdio_write_task: Failed to send data: 258 ... Unrecoverable host sdio state" -> újraindulás).
-// A Wi-Fi-csomagok hossza tetszőleges (pl. 1502), ezért a PSRAM-os puffereket egy kis belső DMA-pufferen át
-// visszük ki / be. Belső RAM-os puffernél (és igazított PSRAM-osnál) változatlanul a meghajtó dolgozik.
+// ── SDIO bridge buffer ──────────────────────────────────────────────────────
+// In block mode the SDIO driver accepts a buffer only if both its address AND its length are multiples of the cache line
+// (PSRAM: 128 bytes on the P4);
+// otherwise ESP_ERR_INVALID_ARG ("sdio_write_task: Failed to send data: 258 ... Unrecoverable host sdio state" -> restart).
+// The length of Wi-Fi packets is arbitrary (e.g. 1502), so buffers in PSRAM are taken out / in through a small
+// internal DMA buffer. With a buffer in internal RAM (and an aligned one in PSRAM) the driver works unchanged.
 #include <esp_memory_utils.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -63,12 +63,12 @@ esp_err_t __real_sdmmc_io_write_blocks(sdmmc_card_t*, uint32_t, uint32_t, const 
 }
 
 namespace {
-constexpr size_t BOUNCE = 2048;                       // 4 x 512-es blokk (egy Wi-Fi-csomag legfeljebb 1600 bájt); a hosszabb darabolva megy
+constexpr size_t BOUNCE = 2048;                       // 4 blocks of 512 (a Wi-Fi packet is at most 1600 bytes); a longer one goes in pieces
 struct Bounce { uint8_t* buf = nullptr; SemaphoreHandle_t mx = nullptr; };
 Bounce g_rd, g_wr;
 
-// Pontosan a meghajtó saját feltétele (sdmmc_host_check_buffer_alignment): a cím és a hossz is a gyorsítótár-sor
-// többszöröse legyen - PSRAM-nál ez a P4-en az L2-sor (128 bájt), belső RAM-nál a 64 bájtos L1-sor.
+// Exactly the driver's own condition (sdmmc_host_check_buffer_alignment): both the address and the length must be multiples
+// of the cache line - for PSRAM on the P4 that is the L2 line (128 bytes), for internal RAM the 64-byte L1 line.
 bool needs_bounce(sdmmc_card_t* c, const void* p, size_t n) {
     if (c && c->host.check_buffer_alignment) return !c->host.check_buffer_alignment(c->host.slot, p, n);
     return esp_ptr_external_ram(p) && ((((uintptr_t)p) & 127) || (n & 127));
@@ -77,7 +77,7 @@ bool bounce_get(Bounce& b) {
     if (!b.mx) { static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED; SemaphoreHandle_t m = xSemaphoreCreateMutex();
                  portENTER_CRITICAL(&mux); if (!b.mx) { b.mx = m; m = nullptr; } portEXIT_CRITICAL(&mux); if (m) vSemaphoreDelete(m); }
     xSemaphoreTake(b.mx, portMAX_DELAY);
-    if (!b.buf) { xSemaphoreGive(b.mx); return false; }       // induláskor foglaltuk (hosted_bounce_setup); később már nincs rá DMA-RAM
+    if (!b.buf) { xSemaphoreGive(b.mx); return false; }       // allocated at start-up (hosted_bounce_setup); later there is no DMA RAM left for it
     return true;
 }
 template <class F> esp_err_t rd(F real, sdmmc_card_t* c, uint32_t fn, uint32_t addr, void* dst, size_t n, size_t step) {
@@ -105,10 +105,10 @@ template <class F> esp_err_t wr(F real, sdmmc_card_t* c, uint32_t fn, uint32_t a
 }
 }
 
-// A darabolás blokkhatáron (512) történik, növekvő címmel - pontosan úgy, ahogy az ESP-Hosted maga is szeleteli.
+// The splitting is at block boundaries (512), with increasing address - exactly as ESP-Hosted itself slices it.
 extern "C" {
-// Bájt-mód (<= 512 bájt): a meghajtó az igazítatlan puffert maga másolja a saját igazított pufferébe, ha a kártya
-// így lett inicializálva; ha mégis visszautasítaná (ESP_ERR_INVALID_ARG), az átjárón át próbáljuk újra.
+// Byte mode (<= 512 bytes): the driver itself copies an unaligned buffer into its own aligned buffer if the card
+// was initialised that way; if it still rejects it (ESP_ERR_INVALID_ARG), we try again through the bridge.
 esp_err_t __wrap_sdmmc_io_read_bytes(sdmmc_card_t* c, uint32_t fn, uint32_t addr, void* dst, size_t n) {
     esp_err_t r = __real_sdmmc_io_read_bytes(c, fn, addr, dst, n);
     if (r == ESP_ERR_INVALID_ARG && n <= BOUNCE && bounce_get(g_rd)) {
@@ -125,11 +125,11 @@ esp_err_t __wrap_sdmmc_io_write_blocks(sdmmc_card_t* c, uint32_t fn, uint32_t ad
     return wr(__real_sdmmc_io_write_blocks, c, fn, addr, src, n, BOUNCE); }
 }
 
-// ── SD-kártya átjáró-puffer ─────────────────────────────────────────────────
-// A FAT-réteg pufferei (a 512 bájtos foglalási határ fölött) a PSRAM-ban vannak; ha a cím/hossz nincs a
-// gyorsítótár-sorhoz igazítva, az SD-meghajtó szektoronként heap_caps_malloc(512, MALLOC_CAP_DMA)-val kérne belső
-// átjárót. Bekapcsolt Wi-Fi mellett ilyen RAM nem marad ("sdmmc_read_sectors: not enough mem", mentéskor
-// "flash write failed"). Ezért egy induláskor lefoglalt 4 KB-os (8 szektoros) átjárón visszük át.
+// ── SD card bridge buffer ─────────────────────────────────────────────────
+// The buffers of the FAT layer (above the 512-byte allocation limit) are in PSRAM; if the address/length is not aligned to the
+// cache line, the SD driver would request an internal bridge per sector with heap_caps_malloc(512, MALLOC_CAP_DMA).
+// With Wi-Fi on there is no such RAM left ("sdmmc_read_sectors: not enough mem", and "flash write failed"
+// when saving). So it is taken through a 4 KB (8-sector) bridge allocated at start-up.
 extern "C" {
 esp_err_t __real_sdmmc_read_sectors(sdmmc_card_t*, void*, size_t, size_t);
 esp_err_t __real_sdmmc_write_sectors(sdmmc_card_t*, const void*, size_t, size_t);
@@ -167,8 +167,8 @@ extern "C" esp_err_t __wrap_sdmmc_write_sectors(sdmmc_card_t* c, const void* src
     xSemaphoreGive(g_sd.mx); return r;
 }
 
-// Induláskor hívandó: a két átjáró-puffer (2 x 2 KB DMA-képes belső RAM) és a zárak MOST foglalódnak le - a Wi-Fi
-// elindulása után a DMA-képes belső RAM elfogy (a napló szerint ~1 KB marad), és akkor már nem kapnánk.
+// To be called at start-up: the two bridge buffers (2 x 2 KB of DMA-capable internal RAM) and the locks are allocated NOW - after
+// Wi-Fi has started the DMA-capable internal RAM runs out (~1 KB is left according to the log), and we would not get any then.
 int hosted_bounce_setup() {
     int ok = 0;
     Bounce* all[2] = { &g_rd, &g_wr };

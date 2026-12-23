@@ -13,9 +13,9 @@ namespace {
 struct Ctx {
     Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
     lv_obj_t *page = nullptr, *back = nullptr, *title = nullptr;
-    // lista
+    // list
     lv_obj_t *list = nullptr, *rowBtn[LINK_MAX_TIMERS] = {}, *rowBtnLbl[LINK_MAX_TIMERS] = {}, *rowHint[LINK_MAX_TIMERS] = {};
-    // szerkesztő
+    // editor
     lv_obj_t *edit = nullptr, *eList = nullptr, *kind = nullptr, *minF = nullptr, *secF = nullptr, *mcSw = nullptr, *delBtn = nullptr, *startCard = nullptr, *secCard = nullptr;
     int sel = -1; bool open = false;
 } c;
@@ -33,7 +33,7 @@ void cb_mc(bool on, void*) { mutate([&](WireTimer& t) { t.minute_call = on; }); 
 
 void del_done(bool ok, void*) {
     if (!ok || c.sel < 0) return;
-    WireTimer t{}; t.enabled = 0; t.kind = 0; t.start_s = 300; t.minute_call = 1;       // az eredeti TimerDef{} alapértékei
+    WireTimer t{}; t.enabled = 0; t.kind = 0; t.start_s = 300; t.minute_call = 1;       // the original defaults of TimerDef{}
     c.link->setTimer((uint8_t)c.sel, t); toast("Timer deleted", WARN); show_list();
 }
 void del_click(lv_event_t*) {
@@ -71,7 +71,7 @@ void show_edit(int i) {
 
 void timers_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     c.title = make_title(c.page, "Timers", F20, TEXT); lv_obj_set_pos(c.title, 128, SY(12));

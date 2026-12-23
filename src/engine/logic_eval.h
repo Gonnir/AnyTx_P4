@@ -1,6 +1,6 @@
-// Logikai kapcsolók kiértékelése (shared/logic.h). A motor ciklusonként egyszer hívja, a keverés előtt;
-// az eredmény (bitmaszk) az InputState.logic-ba kerül, onnan olvassa a keverő, a speciális funkciók és a hang-triggerek.
-// Sorrend: L1..L16; egy kapcsoló a kisebb sorszámúak friss, a nagyobbak előző ciklusbeli állapotát látja (mint az EdgeTX).
+// Evaluation of the logic switches (shared/logic.h). The engine calls it once per cycle, before mixing;
+// the result (bit mask) goes into InputState.logic, from where the mixer, the special functions and the sound triggers read it.
+// Order: L1..L16; a switch sees the lower-numbered ones fresh and the higher ones as in the previous cycle (like EdgeTX).
 #pragma once
 #include <stdint.h>
 #include "logic.h"
@@ -10,10 +10,10 @@
 
 struct LsInputs {
     const InputState* in    = nullptr;
-    const uint16_t*   chv   = nullptr;   // a csatornák (előző ciklus kimenete, CRSF egység); nullptr: nincs
-    const WireTelem*  tm    = nullptr;   // telemetria (friss-bitekkel); nullptr: nincs
-    const int32_t*    timer = nullptr;   // a 4 időzítő értéke, másodperc
-    const int16_t*    inp   = nullptr;   // a bemenetek (előző ciklus, -1024..1024)
+    const uint16_t*   chv   = nullptr;   // the channels (output of the previous cycle, CRSF units); nullptr: none
+    const WireTelem*  tm    = nullptr;   // telemetry (with fresh bits); nullptr: none
+    const int32_t*    timer = nullptr;   // the values of the 4 timers, seconds
+    const int16_t*    inp   = nullptr;   // the inputs (previous cycle, -1024..1024)
     const int8_t*     trims = nullptr;   // T1..T8 (%)
     const WireGVar*   gv    = nullptr;   // GV1..GV9
 };
@@ -23,7 +23,7 @@ public:
     void reset() { _st = 0; for (auto& r : _rt) r = RT{}; }
     uint16_t state() const { return _st; }
 
-    // Egy analóg operandus értéke a saját egységében (%, telemetria-egész, másodperc). false: nincs (pl. elavult telemetria).
+    // Value of an analog operand in its own unit (%, telemetry integer, seconds). false: none (e.g. stale telemetry).
     static bool analog(uint8_t t, uint8_t i, const LsInputs& x, int32_t* v) {
         const InputState* in = x.in;
         switch (t) {
@@ -72,21 +72,21 @@ public:
                     case LS_AND: c = a && b; break;
                     case LS_OR:  c = a || b; break;
                     case LS_XOR: c = a != b; break;
-                    default:     if (b) r.latched = false; else if (a) r.latched = true;   // Sticky: a kikapcsoló erősebb
+                    default:     if (b) r.latched = false; else if (a) r.latched = true;   // Sticky: the off switch wins
                                  c = r.latched; break;
                 }
-            } else if (l.func == LS_TIMER) {                                              // be x, ki x2 (0,1 s), amíg az ÉS áll
+            } else if (l.func == LS_TIMER) {                                              // on for x, off for x2 (0.1 s), while the AND holds
                 if (!andOk) { r.cycle_t0 = 0; setBit(k, false); r.cond = false; continue; }
                 if (!r.cycle_t0) r.cycle_t0 = now ? now : 1;
                 uint32_t on = (uint32_t)l.x * 100, period = on + (uint32_t)l.x2 * 100;
                 c = period ? ((now - r.cycle_t0) % period) < on : false;
-                setBit(k, c); r.cond = c; continue;                                       // az időzítőnél nincs késleltetés / időtartam
+                setBit(k, c); r.cond = c; continue;                                       // the timer has no delay / duration
             }
             c = c && andOk;
-            if (c && !r.cond) r.since = now;                                              // a feltétel most kezdett teljesülni
+            if (c && !r.cond) r.since = now;                                              // the condition has just started to hold
             r.cond = c;
             bool out = c && (now - r.since) >= (uint32_t)l.delay * 100;
-            if (out && l.duration && (now - r.since) >= ((uint32_t)l.delay + l.duration) * 100) out = false;   // impulzus: egyszer, adott ideig
+            if (out && l.duration && (now - r.since) >= ((uint32_t)l.delay + l.duration) * 100) out = false;   // pulse: once, for a given time
             setBit(k, out);
         }
         return _st;

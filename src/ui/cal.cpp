@@ -80,7 +80,7 @@ void back_click(lv_event_t*) { cal_close(); if (c.onBack) c.onBack(); }
 
 void cal_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
-    if (!parent) return;                            // csak a hivatkozások: az oldal az első megnyitáskor épül fel (ui.cpp, need())
+    if (!parent) return;                            // only the references: the page is built when first opened (ui.cpp, need())
     c.page = make_plain(parent, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.page, LV_OBJ_FLAG_HIDDEN);
     c.back = back_button(c.page); lv_obj_add_event_cb(c.back, back_click, LV_EVENT_CLICKED, nullptr);
     lv_obj_t* t = make_label(c.page, "Calibration", F20, TEXT); lv_obj_set_pos(t, 128, SY(12));
@@ -94,7 +94,7 @@ void cal_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     r = row_card(c.list, "Reset calibration", "Back to the raw axis range");
     c.resetBtn = pill_button(r, LV_SYMBOL_REFRESH "  Reset", 132, BAD); row_right(c.resetBtn); lv_obj_add_event_cb(c.resetBtn, reset_click, LV_EVENT_CLICKED, nullptr);
 
-    // varázsló: teljes oldalt takaró réteg
+    // wizard: a layer covering the whole page
     c.wiz = make_plain(c.page, 0, 0, SCR_W, CONTENT_H); lv_obj_add_flag(c.wiz, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_bg_opa(c.wiz, LV_OPA_COVER, 0); lv_obj_set_style_bg_color(c.wiz, col(BG0), 0);
     lv_obj_add_flag(c.wiz, LV_OBJ_FLAG_CLICKABLE);

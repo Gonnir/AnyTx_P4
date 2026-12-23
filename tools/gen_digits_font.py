@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""A nagy időzítő számkészlete (szóköz + - 0-9 :) LVGL 9 formátumban, 4 bpp.
-   python3 tools/gen_digits_font.py <ttf> <név> <méret px>      -> src/ui/fonts/<név>_<méret>.c
-A TTF az LVGL forrásában van: Montserrat-Bold.ttf (demos/multilang/assets/fonts), Montserrat-Medium.ttf (scripts/built_in_font)."""
+"""The digit font of the large timer (space + - 0-9 :) in LVGL 9 format, 4 bpp.
+   python3 tools/gen_digits_font.py <ttf> <name> <size px>      -> src/ui/fonts/<name>_<size>.c
+The TTF is in the LVGL source: Montserrat-Bold.ttf (demos/multilang/assets/fonts), Montserrat-Medium.ttf (scripts/built_in_font)."""
 import sys, os
 from PIL import Image, ImageDraw, ImageFont
 ttf, base, px = sys.argv[1], sys.argv[2], int(sys.argv[3])
@@ -19,7 +19,7 @@ for ch in chars:
     data += [nib[i] << 4 | nib[i + 1] for i in range(0, len(nib), 2)]
 rows = "\n".join("    " + " ".join("0x%02x," % b for b in data[i:i + 24]) for i in range(0, len(data), 24))
 out = os.path.join(os.path.dirname(__file__), "..", "src", "ui", "fonts", name + ".c")
-open(out, "w", encoding="utf-8", newline="\n").write(f"""// Generált fájl: tools/gen_digits_font.py {os.path.basename(ttf)} {base} {px}  (Montserrat, SIL OFL)
+open(out, "w", encoding="utf-8", newline="\n").write(f"""// Generated file: tools/gen_digits_font.py {os.path.basename(ttf)} {base} {px}  (Montserrat, SIL OFL)
 #include "lvgl.h"
 static const uint8_t glyph_bitmap[] = {{
 {rows}
