@@ -20,6 +20,7 @@
 #define FORM_ONE_LINE_BARS 0          // állapotsor két sorban (logó, alatta a modell neve); a füleken az ikon alatt a név
 #define FORM_CH_COLS     2            // Channels: 2 × 8 csatorna
 #define FORM_SHEET_ROWS  9            // választólista: legfeljebb ennyi sor látszik görgetés nélkül
+#define FORM_CURVE_W     340          // keskenyebb a képernyőnél: mellette görgethető a lap
 #define FORM_CURVE_H     300          // görbeszerkesztő: a grafikon magassága
 #define FORM_QR_PX       280          // Find model: a QR-kód mérete
 // Kezdőképernyő: egy oldal ennyi egység, egy egység ennyi pixel magas

@@ -22,6 +22,7 @@ lv_obj_t* curve_dbg_reset();
 lv_obj_t* curve_dbg_back();
 lv_obj_t* curve_dbg_next();
 int       curve_dbg_selected();
+int       curve_dbg_scroll();                        // a szerkesztő görgetési helyzete
 int       curve_dbg_index();                         // a szerkesztett görbe (-1: a lista)
 
 } // namespace ui

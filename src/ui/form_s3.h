@@ -20,6 +20,7 @@
 #define FORM_ONE_LINE_BARS 1          // állapotsor és fülsáv egy sorban (a név a logó, ill. az ikon mellett)
 #define FORM_CH_COLS     4            // Channels: 4 × 4 csatorna, görgetés nélkül
 #define FORM_SHEET_ROWS  5
+#define FORM_CURVE_W     340
 #define FORM_CURVE_H     160
 #define FORM_QR_PX       180
 // Kezdőképernyő: 3 + 5 egység + 4 köz + 2 + lapjelző = 256 px

@@ -355,7 +355,7 @@ kimeneti görbe → **subtrim** (±100,0 %, 0,1 %-os lépés) → **min / max** 
 +100 % a felsőt, nem vág) → **irány** → CRSF. Failsafe soronként: tartás vagy érték.
 
 **Curves (Model › Mixing › Curves)** – CV1–CV16, 2–17 pont, egyenletes vagy egyedi x, opcionálisan sima (Hermite).
-A szerkesztőben a pontok húzhatók; pontszám-váltáskor a görbe újramintavételeződik.
+A szerkesztőben a pontok húzhatók (közben a lap nem görög); a grafikon keskenyebb a képernyőnél, mellette ujjal görgethető a lap; pontszám-váltáskor a görbe újramintavételeződik.
 
 **Global variables (Model › Mixing › Global variables)** – GV1–GV9: név, érték, min / max, 0 vagy 1 tizedes.
 - Súlyként / eltolásként ±GVn (egy tizedesnél kerekítve %-ban), keverősor- és logikai-kapcsoló-forrásként a saját értéke.
@@ -587,7 +587,7 @@ a virtuális gombok és tengelyek beállítása, a csúszkák állása.
 - **Oldalak**: új oldal, oldalanként a widgetek sorrendje (fel / le), törlés, új widget, az oldal törlése.
 - **Widgetek**: Gimbals (két bot + trimek + a 4 csatorna értéke; ✎: tengelyenként a csatorna, fordítva, a trim),
   **Stick + channels** (egy bot a két trimjével, mellette 4 választott csatorna sávja; ✎: a bot csatornái fordíthatóan, a trimjei,
-  a 4 sáv csatornája), Trims only (CH1–4 és minden csatorna, amelynek trim-gombja van),
+  a 4 sáv csatornája), **Classic S3 home** (a régi S3-as kezdőképernyő, 5 egység), Trims only (CH1–4 és minden csatorna, amelynek trim-gombja van),
   Timer (ív, választható), Timer (compact) – egy vékony sor, Timer (large) – nagyon nagy számok, messziről is olvasható,
   All timers, Link stats (9 érték), Link summary (LQ, RSSI, SNR, TX power),
   Channels 1-8 / 5-12 / 9-16 / All channels, Virtual buttons, Big virtual buttons
@@ -650,6 +650,8 @@ Ha a választott fájl hiányzik, a widget kiírja a nevét, és 5 másodpercenk
   A két bot között a négy csatorna neve és értéke.
 - *Stick + channels*: egy bot (alapból CH1 / CH2, fordítható, a T1 / T2 trimmel), mellette 4 választott csatorna
   (alapból CH5–CH8) névvel, sávval és értékkel. 2 egység magas.
+- *Classic S3 home*: a régi, kétchipes S3-as változat kezdőképernyője egy widgetben: két bot a trimekkel, köztük az időzítő-gyűrű,
+  LQ / RSSI / SNR, alul CH5–CH8. 5 egység magas (az S3-on pont egy oldal); a botok beállítása a *Gimbals* widgetével azonos.
 - A beállítás az elrendezéssel együtt mentődik (modellenként).
 
 ### Menüváltási effektek ("glitch scan")

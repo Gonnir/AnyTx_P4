@@ -75,6 +75,9 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
   fut (`hw/s3/psram_code.cpp`, 2,3 MB, a `setup()` elején): a flash volt a szűk keresztmetszet. Kijelző: `push` taszk (core 0, prio 4), két PSRAM-képkocka; közvetlenül
   a PSRAM-ból az SPI nem küldhet (TX underflow). 48 soros belső sáv, Wi-Fi-nél PSRAM-ba (`display_release_ram()`), 12 kép/mp. Rajzolás közben az LVGL kis leírói
   belső készletből jönnek (`lv_mem_esp.cpp`, mindkét lap). Belső mélypont Wi-Fi + USB host + Companion alatt 65 KB. A képet a felhasználó az S3-on jónak találta. P4-vason is fut (2026-12-23, napló szerint): menük 1,6 mp, kész 3,0 mp-nél, 2000 kör/mp, kerettáv 3,4-4,6 ms, belső szabad 106 KB (min. 105 KB, Wi-Fi nélkül); a képet ott a felhasználó még nem nézte meg.
+- **Új widget és görbeszerkesztő (2026-12-23, mindkét lap):** `HW_CLASSIC` = a régi S3-as kezdőképernyő (5 egység, `build_classic`, a botjai a
+  Gimbals beállítását használják: `home_two_sticks()`). A görbeszerkesztő grafikonja `FORM_CURVE_W` (340) széles, húzáskor a lap nem görög,
+  mellette szabad sáv a görgetéshez (felirat nélkül, a felhasználó kérése).
 
 ## Gyakorlati parancsok
 
@@ -94,7 +97,7 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
 # Feladat: AnyTx S3 újraépítése a P4-es kódbázisból, egy közös projektben
 
 ## Kiindulás
-- Ez a tároló (Gonnir/AnyTx_P4, main) a referencia: egychipes AnyTx az ESP32-P4-en (Guition JC4880P443, 480×800 álló).
+- Ez a tároló (Gonnir/AnyTx_touch, korábban AnyTx_P4, main) a referencia: egychipes AnyTx az ESP32-P4-en (Guition JC4880P443, 480×800 álló).
   Motor a core 1-en (src/engine/, hardver: hal.h), UI a core 0-n (LVGL 9.2.2, src/ui/), köztük a link (shared/anytx_link.h, v15)
   memóriagyűrűn (LoopbackLink). EdgeTX-stílusú modell (shared/model_def.h), bemeneti eszközök és modellek könyvtára az SD-n
   (src/engine/library.h), modellkép, betanító varázsló, botos widgetek, Companion protokoll 2, web/AnyTxCompanion.html.
@@ -125,7 +128,7 @@ Ha egy döntés változik, ebben a fájlban is vezesd át, hogy a következő mu
    az egységmagassághoz igazodjon (külön kód nélkül). Minden widget, a botos widgetek is, mindkét lapon olvasható legyen.
 6. A modellkép és a képes widget az S3-on is van (a kép PSRAM-ba tömörítve ki, a dobozméretre kicsinyítve).
 7. Memória: az S3 512 KB belső SRAM-ja volt a régi kétchipes megoldás oka. A memória-keret minden fázis kapuja (lent).
-8. Tároló: a Gonnir/AnyTx_P4 alakul át kétlapossá (az átnevezést AnyTx-re kérdezd meg, ne te tedd). Egy s3 ágon dolgozz, minden
+8. Tároló: a korábbi Gonnir/AnyTx_P4 alakul át kétlapossá; a neve a felhasználó döntése szerint (2026-12-23) AnyTx_touch. Egy s3 ágon dolgozz, minden
    fázis végén beolvasztva a main-be; az AnyTx_S3-hoz ne nyúlj, az a kétchipes változat archívuma.
 9. Lábkiosztás az S3-on: CRSF IO17/IO18 (P3/P4 csatlakozó), RP2040-link IO44 (F1 csatlakozó, UART0 RX; a felhasználó kérése 2026-12-22, IO15/IO16 szabad), AUX (SBUS / PPM be) IO14, a panel saját
    gombjai és potjai IO6, IO7, IO9 (ADC1). A PPM kimenet a CRSF-lábon, mint a P4-en. Mind a src/hw/s3/board_pins.h-ban.

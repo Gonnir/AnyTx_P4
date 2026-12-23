@@ -47,8 +47,10 @@ enum HomeWidget : uint8_t {
     HW_TELEM,        // 1-3 telemetria-szenzor egy sorban (wstart = 1. TS_* szenzor, tsens = 2. és 3.; 0: nincs; shared/telem.h)
     HW_GPS,          // a modell utolsó GPS-pozíciója QR-kóddal (ui/gpslog.h), 2 egység
     HW_STICK,        // egy bot a trimjeivel és 4 választott csatorna sávja (wcfg), 2 egység
+    HW_CLASSIC,      // a régi S3-as kezdőképernyő: két bot trimekkel, köztük időzítő-gyűrű és link-chipek, alul CH5-8; 5 egység
     HW_COUNT
 };
+#define HOME_CLASSIC_UNITS 5
 inline bool home_is_virt(uint8_t t) { return t == HW_VIRT || t == HW_VIRT_BIG; }
 
 inline const char* home_widget_name(uint8_t w) {
@@ -57,7 +59,7 @@ inline const char* home_widget_name(uint8_t w) {
                                              "Virtual buttons", "Model info", "Big virtual buttons",
                                              "Virtual axis 1", "Virtual axis 2", "Virtual axis 3", "Virtual axis 4",
                                              "Virtual axis 5", "Virtual axis 6", "Virtual axis 7", "Virtual axis 8",
-                                             "Timer (compact)", "Timer (large)", "Model image", "Telemetry", "Model position", "Stick + channels" };
+                                             "Timer (compact)", "Timer (large)", "Model image", "Telemetry", "Model position", "Stick + channels", "Classic S3 home" };
     return w < HW_COUNT ? N[w] : "?";
 }
 
@@ -107,15 +109,16 @@ struct HomeLayoutV2 {
 
 // ─── A botos widgetek beállítása (wcfg) ──────────────────────────────────────
 // Csatorna-hely: 0 = alap, 1..16 = CH1..CH16, + HCFG_INV: a mutatott állás fordítva. Trim-hely: 0 = alap, 1..8 = T1..T8, 9 = nincs.
-//   HW_GIMBALS: 0 bal X, 1 bal Y, 2 jobb X, 3 jobb Y (alap CH4, CH3, CH1, CH2 - Mode 2); 4..7 a trimjeik (alap T4, T3, T1, T2)
+//   HW_GIMBALS, HW_CLASSIC: 0 bal X, 1 bal Y, 2 jobb X, 3 jobb Y (alap CH4, CH3, CH1, CH2 - Mode 2); 4..7 a trimjeik (alap T4, T3, T1, T2)
 //   HW_STICK:   0 X, 1 Y (alap CH1, CH2); 2, 3 a trimjeik (alap T1, T2); 4..7 a sávok csatornái (alap CH5..CH8)
 #define HCFG_INV       0x80
 #define HCFG_TRIM_NONE 9
-inline bool home_has_cfg(uint8_t t) { return t == HW_GIMBALS || t == HW_STICK; }
-inline bool home_cfg_is_trim(uint8_t t, int k) { return t == HW_GIMBALS ? k >= 4 : (k == 2 || k == 3); }
+inline bool home_two_sticks(uint8_t t) { return t == HW_GIMBALS || t == HW_CLASSIC; }     // két bot, ugyanazzal a beállítással
+inline bool home_has_cfg(uint8_t t) { return home_two_sticks(t) || t == HW_STICK; }
+inline bool home_cfg_is_trim(uint8_t t, int k) { return home_two_sticks(t) ? k >= 4 : (k == 2 || k == 3); }
 inline int  home_cfg_default(uint8_t t, int k) {
     static const uint8_t G[8] = { 3, 2, 0, 1, 3, 2, 0, 1 }, S[8] = { 0, 1, 0, 1, 4, 5, 6, 7 };
-    return t == HW_GIMBALS ? G[k & 7] : S[k & 7];
+    return home_two_sticks(t) ? G[k & 7] : S[k & 7];
 }
 inline bool home_cfg_byte_ok(uint8_t t, int k, uint8_t b) {
     if (home_cfg_is_trim(t, k)) return b <= HCFG_TRIM_NONE;
@@ -261,6 +264,7 @@ inline int home_widget_units(const HomeLayout& l, int p, int i, int trimCount) {
     switch (t) {
         case HW_NONE: return 0;
         case HW_GIMBALS: case HW_STICK: case HW_TIMER: case HW_TIMER_HUGE: case HW_LINK: case HW_CH_ALL: case HW_IMAGE: case HW_GPS: return 2;
+        case HW_CLASSIC: return HOME_CLASSIC_UNITS;
         case HW_TRIMS: return trimCount <= 4 ? 1 : 2;
         case HW_VIRT: case HW_VIRT_BIG: {
             int f, c; home_virt_range(l, p, i, &f, &c); if (c > 8) c = 8;

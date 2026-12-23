@@ -1430,7 +1430,18 @@ int main(int argc, char** argv) {
         CHECK(ex >= 29 && ex <= 33 && dp >= 48 && dp <= 52 && dn <= -98 && cvp >= 58 && cvp <= 62 && cvm <= -98);
         // a görbeszerkesztő: a CV2 3 pontja
         ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_curves_button()); step(400); tap_obj(ui::curve_dbg_row(1)); step(400);
-        tap_obj(ui::curve_dbg_next()); step(200); CHECK(ui::curve_dbg_selected() == 1);
+        {   // a grafikonon húzva a pont mozog és a lap áll; a grafikon melletti sávban húzva a lap görög és a görbe marad
+            auto drag = [&](int x, int y0, int y1) { press(x, y0); step(60); for (int k = 1; k <= 10; k++) { press(x, y0 + (y1 - y0) * k / 10); step(20); } release(); step(500); };
+            int x, y; ui::curve_dbg_point(1, &x, &y); const WireCurve w0 = model.curve[1]; const int dy = SCR_H / 6;
+            drag(x, y, y - dy); const WireCurve w1 = model.curve[1];
+            printf("    curve drag on the graph: y %d -> %d, page scroll %d\n", w0.y[1], w1.y[1], ui::curve_dbg_scroll());
+            CHECK(memcmp(&w0, &w1, sizeof w0) != 0 && ui::curve_dbg_scroll() == 0);
+            ui::curve_dbg_point(1, &x, &y); drag(SCR_W - 40, SCR_H / 2 + dy / 2, SCR_H / 2 + dy / 2 - dy);
+            printf("    drag beside the graph: page scroll %d\n", ui::curve_dbg_scroll());
+            CHECK(ui::curve_dbg_scroll() > dy / 3 && !memcmp(&w1, &model.curve[1], sizeof w1));
+            cl->setCurve(1, w0); step(200);
+        }
+        tap_obj(ui::curve_dbg_next()); step(200); CHECK(ui::curve_dbg_selected() > 0);
         snap("95_curve_cv2");
         tap_obj(ui::curve_dbg_back()); step(300); snap("95b_curves"); tap_obj(ui::curve_dbg_back()); step(300);
         // 3) súly egy GV-ből: GV1 = 40 -> 40%; az "Adjust GV" a Button 2-re 80-at ír
@@ -1917,6 +1928,16 @@ int main(int argc, char** argv) {
         choose("Bar 4 channel", 15); step(200); CHECK((L.wcfg[0][0][7] & 0x7F) == 16);
         snap("D4_stick_setup");
         ui::homecfg_close();
+        // A régi S3-as kezdőképernyő: 5 egység, botok, időzítő, link, CH5-8
+        home_widget_remove(L, 0, 0); for (int i = HOME_MAX_WIDGETS - 1; i > 0; i--) home_widget_swap(L, 0, i, i - 1);
+        L.w[0][0] = HW_CLASSIC; memset(L.wcfg[0][0], 0, 8); L.wcount[0][0] = L.wstart[0][0] = 0; home_sanitize(L);
+        const WireTimer t0 = model.tm[0]; { WireTimer t = t0; t.enabled = 1; t.kind = 0; t.start_s = 300; cl->setTimer(0, t); }
+        ui::goto_tab(ui::TAB_HOME); ui::home_rebuild(); ui::home_dbg_goto(0); step(600);
+        CHECK(home_widget_units(L, 0, 0, 4) == 5 && ui::home_dbg_widget_type(0, 0) == HW_CLASSIC);
+        CHECK(ui::home_dbg_stick_dot(0, 0, 1, &x, &y) && x > 10 && ui::home_dbg_stick_dot(0, 0, 0, &x, &y));       // jobb bot X = CH1
+        for (int k = 0; k < 4; k++) CHECK(ui::home_dbg_stick_bar(0, 0, k) == model.chPercent((uint8_t)(4 + k)));
+        snap("D5_classic_widget");
+        { WireTimer t = t0; t.enabled = 1; t.kind = 1; cl->setTimer(0, t); } step(400); snap("D6_classic_countup"); cl->setTimer(0, t0); step(200);
         home_widget_remove(L, 0, 0); home_sanitize(L); ui::goto_tab(ui::TAB_HOME); ui::home_rebuild(); step(300);
         sim_pad_axis(0, 0); step(300);
     }

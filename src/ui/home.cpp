@@ -84,7 +84,7 @@ static lv_obj_t* wroot(lv_obj_t* col, int units, bool card, int content = 0) {
 constexpr int TRIM_T = hy(10, 7), TRIM_G = hy(10, 5);                                   // a trimsáv vastagsága és távolsága a bot dobozától
 constexpr int PAD = home_units_px(2) - TRIM_T - TRIM_G - hy(8, 2), PAD_DOT = hy(26, 18), PAD_TRAVEL = PAD / 2 - PAD_DOT / 2 - hy(8, 4);
 constexpr int PAD_RING = hy(80, 44), STICKS_H = PAD + TRIM_G + TRIM_T;
-static lv_obj_t* make_pad(lv_obj_t* p, int x, int y, lv_obj_t** dotOut) {
+static lv_obj_t* make_pad(lv_obj_t* p, int x, int y, lv_obj_t** dotOut, const int PAD = ui::PAD, const int PAD_DOT = ui::PAD_DOT, const int PAD_RING = ui::PAD_RING) {
     lv_obj_t* pad = make_card(p, x, y, PAD, PAD, hy(30, 18));
     lv_obj_add_flag(pad, LV_OBJ_FLAG_EVENT_BUBBLE);
     if (STICK_EDGE) { lv_obj_set_style_border_color(pad, col(STICK_EDGE), 0); lv_obj_set_style_border_opa(pad, LV_OPA_COVER, 0); }
@@ -333,6 +333,78 @@ static void update_timer_alt(WInst& w, const Model& m, bool huge) {
     int frac = up ? 0 : (m.tm[ti].start_s ? av * 1000 / m.tm[ti].start_s : 0); if (frac > 1000 || v < 0) frac = 1000;
     vis(w.tmBar, !up); lv_bar_set_value(w.tmBar, frac, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(w.tmBar, col(c2), LV_PART_INDICATOR); lv_obj_set_style_bg_grad_color(w.tmBar, col(c2), LV_PART_INDICATOR);
+}
+
+// ─── A régi S3-as kezdőképernyő egy widgetben (5 egység) ─────────────────────
+// Két bot a trimjeivel, középen az időzítő-gyűrű; LQ / RSSI / SNR; CH5-8. A magas egységen (P4) a chipek és a sávok egész sorban.
+constexpr int CL_PAD = hy(154, 128), CL_DOT = hy(26, 22), CL_T = hy(9, 7), CL_G = 7, CL_H = home_units_px(HOME_CLASSIC_UNITS);
+constexpr int CL_C0 = CL_PAD / 2 - CL_DOT / 2 - 1, CL_TRAVEL = CL_PAD / 2 - CL_DOT / 2 - hy(8, 7);
+constexpr int CL_MX = CL_T + CL_G + CL_PAD + 1, CL_MW = WW - 2 * CL_MX, CL_ARC = CL_MW < hy(124, 116) ? CL_MW : hy(124, 116);     // a két bot közötti hely
+static void build_classic(WInst& w, lv_obj_t* c, int p, int i) {
+    w.wp = p; w.wi = i;
+    w.root = wroot(c, HOME_CLASSIC_UNITS, false); lv_obj_t* r = w.root;
+    const int LX = CL_T + CL_G, RX = WW - LX - CL_PAD, TY = CL_PAD + CL_G;
+    auto bar = [&](int wd, int ht, int x, int y) { lv_obj_t* b = make_bar(r, wd, ht, true, BAR2, BAR, -100, 100); lv_obj_set_pos(b, x, y); return b; };
+    make_pad(r, LX, 0, &w.dotL, CL_PAD, CL_DOT, CL_PAD * 2 / 5); make_pad(r, RX, 0, &w.dotR, CL_PAD, CL_DOT, CL_PAD * 2 / 5);
+    w.trim[0] = bar(CL_T, CL_PAD, 0, 0);          w.trim[1] = bar(CL_PAD, CL_T, LX, TY);      // bal Y, bal X
+    w.trim[2] = bar(CL_T, CL_PAD, WW - CL_T, 0);  w.trim[3] = bar(CL_PAD, CL_T, RX, TY);      // jobb Y, jobb X
+    const int AX = (WW - CL_ARC) / 2;
+    w.arc = lv_arc_create(r);
+    lv_obj_set_size(w.arc, CL_ARC, CL_ARC); lv_obj_set_pos(w.arc, AX, 0);
+    lv_arc_set_rotation(w.arc, 135); lv_arc_set_bg_angles(w.arc, 0, 270); lv_arc_set_range(w.arc, 0, 1000); lv_arc_set_value(w.arc, 0);
+    lv_obj_remove_style(w.arc, nullptr, LV_PART_KNOB); lv_obj_remove_flag(w.arc, LV_OBJ_FLAG_CLICKABLE);
+    for (int part : { (int)LV_PART_MAIN, (int)LV_PART_INDICATOR }) { lv_obj_set_style_arc_width(w.arc, 10, part); lv_obj_set_style_arc_rounded(w.arc, true, part); }
+    lv_obj_set_style_arc_color(w.arc, col(CARD2), LV_PART_MAIN); lv_obj_set_style_arc_color(w.arc, col(ACC), LV_PART_INDICATOR);
+    auto num = [&](const lv_font_t* f, int cy) { lv_obj_t* l = make_label(r, "--:--", f, TEXT); lv_obj_set_width(l, CL_MW); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+                                                 lv_obj_set_pos(l, CL_MX, cy - lv_font_get_line_height(f) / 2); return l; };
+    w.timeLbl = num(hf(F24, F28), CL_ARC / 2); w.timeBig = num(hf(F32, F48), CL_ARC / 2); vis(w.timeBig, false);
+    w.tmBtn = make_card(r, (WW - 104) / 2, CL_ARC - hy(4, 12), 104, hy(40, 32), hy(20, 16)); make_pressable(w.tmBtn, ACC2);
+    w.tmName = make_label(w.tmBtn, "NO TIMER", F14, TEXT); lv_obj_center(w.tmName);
+    lv_obj_add_event_cb(w.tmBtn, timer_menu, LV_EVENT_CLICKED, nullptr);
+    static const char* const LC[3] = { "LQ", "RSSI", "SNR" };
+    const int GX = hy(8, 5), CX0 = hy(0, CL_MX), CW = (WW - 2 * CX0 - 2 * GX) / 3, CY = hy(186, 142), CH = hy(76, 44);
+    for (int k = 0; k < 3; k++) {
+        lv_obj_t* k1 = make_card(r, CX0 + k * (CW + GX), CY, CW, CH, hy(18, 12)); lv_obj_add_flag(k1, LV_OBJ_FLAG_EVENT_BUBBLE);
+        lv_obj_align(make_title(k1, LC[k], F12, MUTED), LV_ALIGN_TOP_MID, 0, hy(9, 4));
+        w.lv[k] = make_label(k1, "--", hf(F24, F16), TEXT); lv_obj_align(w.lv[k], LV_ALIGN_BOTTOM_MID, 0, -hy(8, 4));
+    }
+    for (int k = 0; k < 4; k++) {                                                             // S3: négy egymás mellett; P4: két sorban kettő
+        const int cols = hy(2, 4), gx = hy(20, 12), bw = (WW - (cols - 1) * gx) / cols, x = (k % cols) * (bw + gx), y = hy(290, 199) + (k / cols) * hy(86, 0);
+        w.scap[k] = make_label(r, "", F14, MUTED); lv_obj_set_pos(w.scap[k], x, y); lv_obj_set_width(w.scap[k], bw - 46); lv_label_set_long_mode(w.scap[k], LV_LABEL_LONG_CLIP);
+        w.val[k] = make_label(r, "+0", F14, TEXT); lv_obj_set_width(w.val[k], 44); lv_obj_set_style_text_align(w.val[k], LV_TEXT_ALIGN_RIGHT, 0); lv_obj_set_pos(w.val[k], x + bw - 44, y);
+        w.bar[k] = bar(bw, hy(16, 10), x, y + hy(28, 21));
+    }
+}
+static void update_classic(WInst& w, const Model& m) {
+    const int v[4] = { axis_val(m, w, 0), axis_val(m, w, 1), axis_val(m, w, 2), axis_val(m, w, 3) };
+    if (v[0] != w.last[0] || v[1] != w.last[1]) { w.last[0] = v[0]; w.last[1] = v[1]; lv_obj_set_pos(w.dotL, CL_C0 + v[0] * CL_TRAVEL / 100, CL_C0 - v[1] * CL_TRAVEL / 100); }
+    if (v[2] != w.last[2] || v[3] != w.last[3]) { w.last[2] = v[2]; w.last[3] = v[3]; lv_obj_set_pos(w.dotR, CL_C0 + v[2] * CL_TRAVEL / 100, CL_C0 - v[3] * CL_TRAVEL / 100); }
+    trim_bar(w.trim[0], m, cfg_trim(w, 5)); trim_bar(w.trim[1], m, cfg_trim(w, 4)); trim_bar(w.trim[2], m, cfg_trim(w, 7)); trim_bar(w.trim[3], m, cfg_trim(w, 6));
+    bool several; const int ti = sel_timer(m, &several); char b[24];
+    if (several) lv_obj_add_flag(w.tmBtn, LV_OBJ_FLAG_CLICKABLE); else lv_obj_remove_flag(w.tmBtn, LV_OBJ_FLAG_CLICKABLE);
+    const bool on = ti >= 0 && m.have_slow, up = on && m.tm[ti].kind == 1;
+    vis(w.arc, !up); vis(w.timeLbl, !up); vis(w.timeBig, up);
+    if (!on) { set_text_if_changed(w.timeLbl, "--:--"); set_text_if_changed(w.tmName, ti < 0 ? "NO TIMER" : "TIMER"); lv_arc_set_value(w.arc, 0); lv_obj_set_style_text_color(w.timeLbl, col(TEXT), 0); }
+    else {
+        const int s = m.slow.timers[ti].value_s, as = s < 0 ? -s : s;
+        snprintf(b, sizeof b, several ? "TIMER %d  " LV_SYMBOL_DOWN : "TIMER %d", ti + 1); set_text_if_changed(w.tmName, b);
+        fmt_clock(b, sizeof b, s); set_text_if_changed(up ? w.timeBig : w.timeLbl, b);
+        if (!up) {
+            int frac = m.tm[ti].start_s ? as * 1000 / m.tm[ti].start_s : 0; if (frac > 1000 || s < 0) frac = 1000; lv_arc_set_value(w.arc, frac);
+            lv_obj_set_style_arc_color(w.arc, col(s <= 10 ? BAD : s <= 60 ? WARN : ACC), LV_PART_INDICATOR); lv_obj_set_style_text_color(w.timeLbl, col(s < 0 ? BAD : TEXT), 0);
+        }
+    }
+    const bool ok = m.have_slow && m.flag(LF_LINK_OK); const WireLink& l = m.slow.link;
+    if (ok) {
+        snprintf(b, sizeof b, "%d%%", l.lq); set_text_if_changed(w.lv[0], b);
+        snprintf(b, sizeof b, "%d", l.rssi1); set_text_if_changed(w.lv[1], b);
+        snprintf(b, sizeof b, "%d", l.snr); set_text_if_changed(w.lv[2], b);
+    } else for (int k = 0; k < 3; k++) set_text_if_changed(w.lv[k], "--");
+    for (int k = 0; k < 3; k++) lv_obj_set_style_text_color(w.lv[k], col(!ok ? DIM : k ? TEXT : l.lq >= 80 ? OK : l.lq >= 50 ? WARN : BAD), 0);
+    for (int k = 0; k < 4; k++) {
+        char nm[16]; const int pc = m.chPercent((uint8_t)(4 + k)); set_text_if_changed(w.scap[k], ch_short(m, 4 + k, nm, sizeof nm));
+        lv_bar_set_value(w.bar[k], pc, LV_ANIM_OFF); fmt_pct(b, sizeof b, pc); set_text_if_changed(w.val[k], b);
+    }
 }
 
 // ─── Összes időzítő ──────────────────────────────────────────────────────────
@@ -779,6 +851,7 @@ static void do_rebuild() {
             switch (w.type) {
                 case HW_GIMBALS:  build_gimbals(w, c, p, i); break;
                 case HW_STICK:    build_stick(w, c, p, i); break;
+                case HW_CLASSIC:  build_classic(w, c, p, i); break;
                 case HW_TRIMS:    build_trims(w, c, *h.m); break;
                 case HW_TIMER:    build_timer(w, c); break;
                 case HW_TIMERS:   build_timers(w, c); break;
@@ -904,6 +977,7 @@ void home_update() {
             switch (w.type) {
                 case HW_GIMBALS:  update_gimbals(w, m); break;
                 case HW_STICK:    update_stick(w, m); break;
+                case HW_CLASSIC:  update_classic(w, m); break;
                 case HW_TRIMS:    update_trims(w, m); break;
                 case HW_TIMER:    update_timer(w, m); break;
                 case HW_TIMERS:   update_timers(w, m); break;
@@ -960,10 +1034,10 @@ int home_dbg_image_loaded() { int n = 0; for (auto& e : g_imgs) if (e.buf) n++; 
 bool home_dbg_stick_dot(int p, int i, int which, int* x, int* y) {
     if (p < 0 || p >= h.pages || i < 0 || i >= HOME_MAX_WIDGETS || !home_has_cfg(h.w[p][i].type)) return false;
     lv_obj_t* d = which ? h.w[p][i].dotR : h.w[p][i].dotL; if (!d) return false;
-    const int c0 = PAD / 2 - PAD_DOT / 2 - 1; *x = lv_obj_get_x(d) - c0; *y = c0 - lv_obj_get_y(d); return true;
+    const int c0 = h.w[p][i].type == HW_CLASSIC ? CL_C0 : PAD / 2 - PAD_DOT / 2 - 1; *x = lv_obj_get_x(d) - c0; *y = c0 - lv_obj_get_y(d); return true;
 }
 int home_dbg_stick_bar(int p, int i, int k) {
-    if (p < 0 || p >= h.pages || i < 0 || i >= HOME_MAX_WIDGETS || h.w[p][i].type != HW_STICK || k < 0 || k > 3 || !h.w[p][i].bar[k]) return -999;
+    if (p < 0 || p >= h.pages || i < 0 || i >= HOME_MAX_WIDGETS || (h.w[p][i].type != HW_STICK && h.w[p][i].type != HW_CLASSIC) || k < 0 || k > 3 || !h.w[p][i].bar[k]) return -999;
     return lv_bar_get_value(h.w[p][i].bar[k]);
 }
 const char* home_dbg_stick_cap(int p, int i, int k) {
@@ -1019,7 +1093,7 @@ const char* const VMODE_TITLES[HOME_VIRT_MAX] = { "Virt 1 mode", "Virt 2 mode", 
                                                   "Virt 9 mode", "Virt 10 mode", "Virt 11 mode", "Virt 12 mode", "Virt 13 mode", "Virt 14 mode", "Virt 15 mode", "Virt 16 mode" };
 const char* wOpts[HW_COUNT - 1];
 // A "Add widget" lista sorrendje (az időzítők, a csatornák és a virtuális vezérlők együtt)
-const uint8_t ADD_ORDER[HW_COUNT - 1] = { HW_GIMBALS, HW_STICK, HW_TRIMS, HW_TIMER, HW_TIMER_SLIM, HW_TIMER_HUGE, HW_TIMERS, HW_LINK, HW_LINK_BAR,
+const uint8_t ADD_ORDER[HW_COUNT - 1] = { HW_GIMBALS, HW_STICK, HW_CLASSIC, HW_TRIMS, HW_TIMER, HW_TIMER_SLIM, HW_TIMER_HUGE, HW_TIMERS, HW_LINK, HW_LINK_BAR,
                                           HW_CH1_8, HW_CH5_12, HW_CH9_16, HW_CH_ALL, HW_MODEL, HW_IMAGE, HW_TELEM, HW_GPS, HW_VIRT, HW_VIRT_BIG,
                                           HW_VAX1, HW_VAX1 + 1, HW_VAX1 + 2, HW_VAX1 + 3, HW_VAX1 + 4, HW_VAX1 + 5, HW_VAX1 + 6, HW_VAX8 };
 
@@ -1157,7 +1231,7 @@ void build_page() {
         if (isTel) { uint8_t ts[3]; int tn = home_telem_sensors(*h.L, p, i, ts), k = 0; hint[0] = 0;
                      for (int q = 0; q < tn; q++) k += snprintf(hint + k, sizeof hint - k, "%s%s", q ? ", " : "", TELEM_SENSORS[ts[q]].name);
                      if (!tn) snprintf(hint, sizeof hint, "No sensor chosen"); }
-        if (isStk) { char a[4][8]; for (int k = 0; k < 4; k++) { int kk = h.L->w[p][i] == HW_GIMBALS ? k : (k < 2 ? k : k + 2); bool inv; int ch = home_cfg_ch(*h.L, p, i, kk, &inv);
+        if (isStk) { char a[4][8]; for (int k = 0; k < 4; k++) { int kk = home_two_sticks(h.L->w[p][i]) ? k : (k < 2 ? k : k + 2); bool inv; int ch = home_cfg_ch(*h.L, p, i, kk, &inv);
                        snprintf(a[k], sizeof a[k], "%s%d", inv ? "-" : "", ch + 1); }
                      snprintf(hint, sizeof hint, "CH %s/%s %s/%s", a[0], a[1], a[2], a[3]); }
         if (isV || isImg || isTel || isStk) { char hh[sizeof hint]; snprintf(hh, sizeof hh, "%d u  -  %s", wu, hint); snprintf(hint, sizeof hint, "%s", hh); }   // a méret ezeknél is látszik
@@ -1267,8 +1341,8 @@ void cfg_rows(const char* label, const char* hint, const char* chTitle, const ch
 void build_ssetup() {
     for (int c = 0; c < 16; c++) { char nm[16], cn[8]; h.m->outputName((uint8_t)c, nm, sizeof nm); snprintf(cn, sizeof cn, "CH%d", c + 1);
         if (strcmp(nm, cn)) snprintf(g_chN[c], sizeof g_chN[0], "%s %s", cn, nm); else snprintf(g_chN[c], sizeof g_chN[0], "%s", cn); g_chOpts[c] = g_chN[c]; }
-    if (h.L->w[cf.editPage][cf.editW] == HW_GIMBALS) {
-        sec("Gimbals  -  what each stick shows");
+    if (home_two_sticks(h.L->w[cf.editPage][cf.editW])) {
+        sec("What each stick shows");
         cfg_rows("Left stick, sideways", "Default CH4 (rudder)", "Left stick X channel", "x", "Left stick X trim", 0, 4);
         cfg_rows("Left stick, up / down", "Default CH3 (throttle)", "Left stick Y channel", "x", "Left stick Y trim", 1, 5);
         cfg_rows("Right stick, sideways", "Default CH1 (aileron)", "Right stick X channel", "x", "Right stick X trim", 2, 6);
