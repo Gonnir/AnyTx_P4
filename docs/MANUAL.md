@@ -178,7 +178,7 @@ or with build flags such as `-DPIN_ENC_A=…`, and the firmware rebuilt. Do not 
 ## 4 First setup
 
 1. Insert the SD card, connect the controller and the module, and switch on.
-2. *System › Input type*: choose what you steer with (USB controller, SBUS, PPM, ELRS repeater, Pot/Btn UART). Changing it resets the channels and restarts.
+2. *System › Input devices › Input type*: choose what you steer with (USB controller, SBUS, PPM, ELRS repeater, Pot/Btn UART). Changing it restarts AnyTx; your settings and models are kept.
 3. *System › Calibration*: calibrate the sticks (4.1).
 4. *System › Controls*: teach the sticks and buttons (4.2). Recommended, but not required.
 5. *Model › Setup wizard*: create the model (4.3).
@@ -345,7 +345,8 @@ The library has two levels:
 
 <p align="center"><img src="manual/s3_91b_models_thumbnail.png" width="420" alt="S3:  models thumbnail"> <img src="manual/p4_91b_models_thumbnail.png" width="190" alt="P4:  models thumbnail"><br><i>The Models page. The picture of the model is shown next to its name.</i></p>
 
-- **Bind to USB device** links an input device to the controller that is plugged in. When you plug it in again, AnyTx loads that input device with its last model.
+- **New › USB controller** adds an input device for a USB controller without switching to it: the one in use stays loaded, and the controller does not have to be plugged in. The list then shows *waits for its device*, and the next new controller you plug in is bound to it.
+- **Bind to USB device** links an input device to the controller that is plugged in, or to the next new one if there is none. When you plug it in again, AnyTx loads that input device with its last model.
 - **New model** makes an empty model or a copy of the running one. The copy also gets its Home screen.
 - A model can have its own **output** (*Model settings › Output*). If it differs from the running one, loading the model restarts AnyTx.
 - **Model ID** (*Model settings*) is for ELRS Model Match; 0 switches it off.

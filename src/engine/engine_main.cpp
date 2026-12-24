@@ -74,7 +74,7 @@ static bool     g_tx_cut     = false;
 
 // ─── Device-change signal (USB task -> engine task) ─────────────────────────
 static volatile uint16_t g_new_vid = 0, g_new_pid = 0;
-static volatile bool     g_dev_new = false;
+static volatile bool     g_dev_new = false, g_dev_gone = false;
 static OutputMode g_run_out = OutputMode::CRSF;   // the output started at start-up (the profile's, or the device default)
 static bool g_safe_mode = false;
 static bool g_usb_host  = false;   // in this run the USB port belongs to the controller
@@ -178,6 +178,7 @@ void engine_setup(LinkIO* ui_link) {
 
 // A new controller has connected.
 static void handleDeviceChange() {
+    if (g_dev_gone && !g_dev_new) { g_dev_gone = false; g_engine.setUnplugged(); }
     if (!g_dev_new) return;
     FsHold hold;                                       // the new controller may control only after its model is loaded and the throttle check is armed
     uint16_t vid = g_new_vid, pid = g_new_pid;
@@ -186,7 +187,7 @@ static void handleDeviceChange() {
     g_engine.setDevice(vid, pid);
     // The radio bound to the device (if there is one) is loaded with its most recent model; if not, the current one stays
     // (e.g. the radio using the built-in buttons).
-    g_engine.onDeviceConnected(vid, pid);
+    if (g_engine.onDeviceConnected(vid, pid)) g_link.notifyProfileChanged();      // it was bound to a waiting input device: the list changed
     // The throttle check is armed again only on a truly new connection (it stays open after a small disturbance).
     bool blip = g_input.lastPresentMs() && (millis() - g_input.lastPresentMs()) < 3000;   // 0: there has been no controller yet
     if (!blip) g_thr_ok = !g_cfg.cfg.thr_check;
@@ -380,9 +381,9 @@ void usbcb_mount(uint8_t dev, uint16_t vid, uint16_t pid) {
     g_diag.last_vid = vid; g_diag.last_pid = pid;
     g_diag.mounts++;
     g_new_vid = vid; g_new_pid = pid;
-    g_dev_new = true;
+    g_dev_gone = false; g_dev_new = true;
 }
-void usbcb_umount(uint8_t) {}
+void usbcb_umount(uint8_t) { g_dev_gone = true; }
 
 void usbcb_hid_mount(uint8_t dev, uint8_t inst, const uint8_t* desc, uint16_t len) {
     // PlayStation pads get their own decoding (their descriptors describe one big blob).

@@ -977,6 +977,24 @@ int main(int argc, char** argv) {
         CHECK(model.global.usb_port == 1 && sim_usb_host() && model.slow.usb_run == 0 && model.flag(LF_CONNECTED));
         { WireGlobal g = model.global; g.usb_port = 0; cl->setGlobal(g); } step(500); cl->commit(true); step(800);
     }
+    if (full) {
+        printf("[21a] Input type: every kind from the menu, restart, back to the USB controller\n");
+        auto reboot = [&] { sim_engine_reboot(&g_pipe->eng); step(2500); };
+        cl->commit(true); step(800); const WireGlobal g0 = model.global; const int radio0 = model.slow.radio, model0 = model.slow.model;
+        for (int t : { 1, 2, 3, 4, 0 }) {
+            ui::goto_tab(ui::TAB_SYSTEM); step(300); int rb = sim_reboots();
+            tap_obj(ui::dbg_devices_button()); step(500); CHECK(ui::profiles_dbg_mode() == ui::PROF_DEVICES && ui::profiles_dbg_level() == 0);
+            if (t == 1) {      // cancelled: the old one comes back
+                snap("79a_input_type"); choose("Input type", 3); step(300); tap_obj(ui::dbg_dialog_cancel()); step(400);
+                CHECK(model.global.mode == 0 && sim_reboots() == rb && has_text(ui::dbg_find_field("Input type"), "USB controller"));
+            }
+            choose("Input type", t); step(300); CHECK(ui::dialog_is_open()); snap(t == 1 ? "79a_input_type_ask" : "79a_input_type_ask_back");
+            tap_obj(ui::dbg_dialog_ok()); step(1500); CHECK(sim_reboots() > rb); reboot();
+            printf("    type %d: saved %d, running %d, radio %d (was %d), model %d (was %d), reboots %d\n", t, model.global.mode, model.slow.mode, model.slow.radio, radio0, model.slow.model, model0, sim_reboots() - rb);
+            CHECK(model.global.mode == t && model.slow.mode == t && model.slow.radio == radio0 && model.slow.model == model0);
+            { WireGlobal a = model.global; a.mode = g0.mode; CHECK(!memcmp(&a, &g0, sizeof a)); }      // nothing else changes
+        }
+    }
     if (full && FORM_USB_SHARED) {
         printf("[21b] USB port: Input / PC from the menu, restart, BOOT button, safe mode, joystick conflict\n");
         auto hint = [] { return std::string(lv_label_get_text(ui::dbg_usb_port_hint())); };
@@ -1931,6 +1949,38 @@ int main(int argc, char** argv) {
         CHECK(!file_exists("anytx_sim_fs/r/0003/radio.bin") && model.slow.radio == 0);
         lib_cmd(LIB_LOAD_RADIO, 2, 0); step(2000); CHECK(model.slow.radio == 2);
         ui::profiles_close(); ui::goto_tab(ui::TAB_HOME); step(300);
+
+        printf("[37b] USB input device added without switching to it: nothing plugged in, any input type; bound on the first plug-in\n");
+        auto reboot = [&] { sim_engine_reboot(&g_pipe->eng); step(2500); };
+        auto count = [&] { cl->requestLib(LIB_RADIOS, 0, 0); step(600); return (int)model.lib_total[LIB_RADIOS]; };
+        auto item = [&](const char* nm) -> const WireLibItem* { for (int i = 0; i < model.lib_n[LIB_RADIOS]; i++) if (!strncmp(model.lib[LIB_RADIOS][i].name, nm, LINK_PROFILE_NAME)) return &model.lib[LIB_RADIOS][i]; return nullptr; };
+        lib_cmd(LIB_LOAD_RADIO, 1, 0); step(2000); CHECK(model.slow.radio == 1);
+        sim_pad_plug(false); step(800);
+        { WireGlobal g = model.global; g.mode = 4; cl->setGlobal(g); } step(1500); reboot(); CHECK(model.global.mode == 4 && model.slow.radio == 1);
+        const int n0 = count(); const WireProfileMeta pm0 = model.prof;
+        ui::goto_tab(ui::TAB_SYSTEM); step(100); tap_obj(ui::dbg_devices_button()); step(800);
+        tap_obj(ui::profiles_dbg_new_radio()); step(400); snap("E2_new_device"); { lv_obj_t* it = ui::choice_dbg_item(1); CHECK(it); if (it) tap_obj(it); } step(400);
+        CHECK(ui::textkb_is_open()); { lv_obj_t* clr = ui::textkb_dbg_key("CLR"); if (clr) tap_obj(clr); } kb_type("NEWPAD"); { lv_obj_t* ok = ui::textkb_dbg_key("OK"); CHECK(ok); if (ok) tap_obj(ok); } step(2000);
+        CHECK(count() == n0 + 1); const WireLibItem* w = item("NEWPAD"); CHECK(w);
+        uint16_t nid = w ? w->id : 0; printf("    added: id %d vid %04X, in use: radio %d model %d\n", nid, w ? w->vid : 0, model.slow.radio, model.slow.model);
+        CHECK(w && w->vid == 0xFFF1 && !w->active && model.slow.radio == 1 && !memcmp(&pm0, &model.prof, sizeof pm0)); snap("E3_device_waits");
+        ui::profiles_close();
+        // binding without a device: radio 2 waits as well
+        sim_pad_plug(false); reboot(); lib_cmd(LIB_BIND_RADIO, 2, 0); step(600);          // nothing is plugged in: radio 2 waits too (it is the first)
+        count(); { const WireLibItem* a = item("NEWPAD"); CHECK(a && a->vid == 0xFFF1); }
+        // USB type, the pad arrives for the first time: the first waiting one gets it and is loaded, the other goes on waiting
+        { WireGlobal g = model.global; g.mode = 0; cl->setGlobal(g); } step(1500); reboot(); CHECK(model.global.mode == 0 && model.slow.radio == 1);
+        sim_pad_plug(true); step(2500); printf("    plugged in: radio %d\n", model.slow.radio); CHECK(model.slow.radio == 2);
+        count(); { const WireLibItem* a = item("NEWPAD"); CHECK(a && a->vid == 0xFFF1); }
+        // radio 2 no longer owns it: now the new one gets it, with the default model of a USB controller
+        sim_pad_plug(false); step(600); lib_cmd(LIB_LOAD_RADIO, 1, 0); step(1500);
+        lib_cmd(LIB_BIND_RADIO, nid, 0); step(600); lib_cmd(LIB_LOAD_RADIO, nid, 0); step(2000); CHECK(model.slow.radio == nid);
+        { int k = expo_of(0); CHECK(k >= 0 && model.expo[k].src_type == LSO_AXIS && model.expo[k].src_idx == 0); }
+        lib_cmd(LIB_LOAD_RADIO, 2, 0); step(2000); sim_pad_plug(true); step(2000); CHECK(model.slow.radio == 2);
+        lib_cmd(LIB_DEL_RADIO, nid, 0); step(1200); CHECK(count() == n0 && model.slow.radio == 2);
+        { const int16_t th = 0; for (int a = 0; a < 4; a++) sim_pad_axis(a, -32767); step(600); for (int a = 0; a < 4; a++) sim_pad_axis(a, th); step(600); }     // releases the throttle check
+        CHECK(!model.flag(LF_THR_WARN));
+        ui::goto_tab(ui::TAB_HOME); step(300);
     }
 
     if (full) {

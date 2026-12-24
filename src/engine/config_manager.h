@@ -1,4 +1,5 @@
 #pragma once
+#include <new>
 #include "config.h"
 #include "storage.h"
 
@@ -64,7 +65,7 @@ public:
     // Factory defaults. Every mode gets a sane 1:1 axis mapping, because all
     // input sources expose the same generic axis/button model.
     void setDefaults(DeviceMode m) {
-        cfg = AppConfig{};
+        cfg.~AppConfig(); new (&cfg) AppConfig();   // in place: a temporary copy would take 4 KB of the engine task's stack
         cfg.magic   = CONFIG_MAGIC;
         cfg.version = CONFIG_VERSION;
         cfg.mode    = m;
@@ -100,6 +101,9 @@ private:
         if (cfg.ppm.pulse_us < 100 || cfg.ppm.pulse_us > 1000)
             cfg.ppm.pulse_us = 300;
         if (cfg.loss_grace_ms > 5000) cfg.loss_grace_ms = 1000;
+        // setGlobal() checks these too: one bad value in an old file would make it refuse every change of the global settings.
+        if ((uint8_t)cfg.loss_action > (uint8_t)LinkLossAction::CUT_TX) cfg.loss_action = LinkLossAction::CUT_TX;
+        if (cfg.inactivity.minutes < 1 || cfg.inactivity.minutes > 99) cfg.inactivity.minutes = InactivityConfig{}.minutes;
         for (uint8_t i = 0; i < MAX_INPUT_AXES; i++)
             if (cfg.rd.cal[i].deadband > 25) cfg.rd.cal[i].deadband = 0;
 

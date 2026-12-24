@@ -1,7 +1,7 @@
 #pragma once
 // The library on the SD card, as two separate screens:
 //   PROF_DEVICES (System › Input device › Input devices): the input devices (controls, trim buttons, calibration):
-//     choose / load, new (built-in / bound to a USB device / copy), rename, USB binding, delete;
+//     input type (USB, SBUS, ...), choose / load, new (built-in / bound to a USB device / copy), rename, USB binding, delete;
 //   PROF_MODELS (Model › Models): the models of the loaded input device: save, new (empty / copy), load,
 //     rename, delete. Paged (LINK_LIB_PAGE items / page).
 #include <lvgl.h>
@@ -17,6 +17,7 @@ void profiles_close();
 bool profiles_is_open();
 void profiles_refresh();
 void profiles_update();               // in every frame (the screen of the models follows the loaded device)
+const char* input_type_name(int mode);      // DeviceMode
 void profiles_library_changed();      // EV_PROFILE arg 1: requesting the visible page again
 
 lv_obj_t* profiles_dbg_back();

@@ -41,7 +41,8 @@ public:
     void setThrottleWarn(bool w) { _thr_warn = w; }
     void setTxCut(bool c)        { _tx_cut = c; }
     void setSafeMode(bool m)     { _safe_mode = m; }
-    void setDevice(uint16_t vid, uint16_t pid) { _vid = vid; _pid = pid; }
+    void setDevice(uint16_t vid, uint16_t pid) { _vid = vid; _pid = pid; _plugged = true; }
+    void setUnplugged() { _plugged = false; }          // the VID / PID of the last device stay
     bool throttleWarn() const { return _thr_warn; }
     bool txCut()        const { return _tx_cut; }
     bool safeMode()     const { return _safe_mode; }
@@ -88,6 +89,7 @@ public:
     // without an external input), 2 = manual (copy of the current controls). Loads it and saves an initial model under it.
     enum RadioKind : uint8_t { RADIO_USB = 0, RADIO_BUILTIN = 1, RADIO_MANUAL = 2 };
     uint16_t newRadio(const char* name, uint8_t kind);
+    uint16_t addUsbRadio(const char* name);
     uint16_t newModel(const char* name, bool copyCurrent);              // under the active radio; loads it
     bool deleteRadio(uint16_t r);
     bool renameRadio(uint16_t r, const char* name);
@@ -96,7 +98,7 @@ public:
     bool renameModel(uint16_t m, const char* name);
     bool setModelImage(uint16_t r, uint16_t m, const char* name);   // picture of the saved model; the live one too if it is loaded
     void ensureBuiltinRadio();        // in an empty library: a "BUILT-IN" radio (the own buttons / pots) and a model (does not load it)
-    void onDeviceConnected(uint16_t vid, uint16_t pid);                 // loading the radio bound to the device (if there is one; otherwise the current one stays)
+    bool onDeviceConnected(uint16_t vid, uint16_t pid);                 // loading the radio bound to the device (if there is one; otherwise the current one stays)
     // Defaults without a saved radio / model (inputs and mixers according to the input mode)
     void applyNoProfileDefaults();
     void persistActiveOutput();       // writes the model's output (profile_out) into the active model's file
@@ -117,7 +119,7 @@ private:
     InputState      _in;
 
     bool _thr_warn = false, _tx_cut = false, _safe_mode = false;
-    uint16_t _vid = 0, _pid = 0;
+    uint16_t _vid = 0, _pid = 0; bool _plugged = false;
 
     TimerRT  _timer_rt[MAX_TIMERS];
     uint32_t _timer_last_ms = 0;

@@ -541,16 +541,33 @@ SaveResult Engine::saveActive() {
     return _lib->saveModel(_radio, _model, _model_name, _cfg->cfg.md) ? SaveResult::OK : SaveResult::FAILED;
 }
 
+// A USB input device is only added to the library: the loaded one stays, whatever the input type is. The device does not have to be plugged
+// in: if there is none (or it already has its input device), the first unknown one plugged in later is bound to it.
+uint16_t Engine::addUsbRadio(const char* name) {
+    const bool here = _plugged && _vid && !_lib->findRadio(_vid, _pid);
+    char nm[LIB_NAME]; if (!sanitizeName(name, nm, sizeof nm)) snprintf(nm, sizeof nm, "USB PAD");
+    RadioData* rd = new RadioData();
+    uint16_t r = _lib->newRadio(here ? _vid : USB_WAIT_VID, here ? _pid : 0, nm, *rd);
+    delete rd;
+    if (!r) return 0;
+    ModelData* md = new ModelData();
+    const DeviceMode mode = _cfg->cfg.mode;
+    _cfg->cfg.mode = DeviceMode::USB_INPUT; defaultModel(*md, false); _cfg->cfg.mode = mode;      // the default model of a USB controller
+    uint16_t m = _lib->newModel(r, "MODEL 1", *md); delete md;
+    if (m) _lib->setLastModel(r, m);
+    return r;
+}
+
 uint16_t Engine::newRadio(const char* name, uint8_t kind) {
     if (!storeAvailable()) return 0;
-    if (kind == RADIO_USB && !_vid) return 0;                           // no device connected
+    if (kind == RADIO_USB) return addUsbRadio(name);
     FsHold hold;                                          // as in loadRadio
     char nm[LIB_NAME];
-    if (!sanitizeName(name, nm, sizeof nm)) snprintf(nm, sizeof nm, kind == RADIO_BUILTIN ? "BUILT-IN" : kind == RADIO_USB ? "USB %04X:%04X" : "DEVICE", _vid, _pid);
+    if (!sanitizeName(name, nm, sizeof nm)) snprintf(nm, sizeof nm, "%s", kind == RADIO_BUILTIN ? "BUILT-IN" : "DEVICE");
     RadioData* rd = new RadioData();
     if (kind == RADIO_MANUAL) *rd = _cfg->cfg.rd;
     if (kind == RADIO_BUILTIN) rd->panel_io_on = true;                    // the own buttons / pots
-    uint16_t r = _lib->newRadio(kind == RADIO_USB ? _vid : MANUAL_VID, kind == RADIO_USB ? _pid : 0, nm, *rd);
+    uint16_t r = _lib->newRadio(MANUAL_VID, 0, nm, *rd);
     if (r) {
         _cfg->cfg.rd = *rd; setActive(r, nm, 0, nullptr);
         ModelData* md = new ModelData(); defaultModel(*md, kind == RADIO_BUILTIN);
@@ -587,7 +604,7 @@ bool Engine::renameRadio(uint16_t r, const char* name) {
     if (r == _radio) snprintf(_radio_name, sizeof _radio_name, "%s", nm);
     return true;
 }
-bool Engine::bindRadio(uint16_t r) { return _lib && _vid && _lib->bindRadio(r, _vid, _pid); }
+bool Engine::bindRadio(uint16_t r) { return _lib && (_plugged && _vid ? _lib->bindRadio(r, _vid, _pid) : _lib->bindRadio(r, USB_WAIT_VID, 0)); }   // without a device: the next unknown one
 bool Engine::deleteModel(uint16_t m) {
     if (!_lib || !_radio || !_lib->deleteModel(_radio, m)) return false;
     HomeFiles::remove(_radio, m);
@@ -618,9 +635,17 @@ void Engine::ensureBuiltinRadio() {
     delete rd;
 }
 
-void Engine::onDeviceConnected(uint16_t vid, uint16_t pid) {
+bool Engine::onDeviceConnected(uint16_t vid, uint16_t pid) {
+    bool bound = false;
     uint16_t r = _lib ? _lib->findRadio(vid, pid) : 0;
+    if (!r && _lib && vid) {                                            // an unknown one: it belongs to the input device waiting for it
+        r = _lib->findRadio(USB_WAIT_VID, 0);
+        if (r && !_lib->bindRadio(r, vid, pid)) r = 0;
+        bound = r != 0;
+    }
+    if (_cfg->cfg.mode != DeviceMode::USB_INPUT) return bound;                // the controller is not read in the other input types: the current one stays
     if (r && r != _radio) loadRadio(r, true, false);                    // no radio bound to it: the current one stays (e.g. the built-in)
+    return bound;
 }
 
 bool Engine::sanitizeName(const char* in, char* out, size_t out_sz) {

@@ -45,7 +45,6 @@ namespace ui {
 // ═══════════════════════════════════════════════════════════════════════════════
 constexpr int SW = SCR_W, SH = SCR_H;
 
-static const char* const MODE_OPTS[]  = { "USB controller", "SBUS input", "PPM input", "ELRS repeater", "Pot/Btn UART" };
 static const char* const PORT_OPTS[]  = { "Port 1", "Port 2" };
 static const char* const RAW_OPTS[]   = { "Auto", "Always raw" };
 static const char* const LOSS_OPTS[]  = { "Hold channels", "Cut TX" };
@@ -62,7 +61,7 @@ struct Sett {
     lv_obj_t *themeSel, *fx, *wifiRow, *wifiBtn, *wifiHint, *dispOpen, *dispHint, *batOpen, *batHint, *batNow, *batCells, *batWarn, *batCrit, *batCal, *bright, *dimMin, *dimLvl, *dimLvlRow, *logOpen, *logHint, *logMode, *logLs, *logLsRow, *logPer, *logNow, *findBtn, *findHint;
     lv_obj_t *modelOpen, *modelSetHint, *sndHint, *inBtn, *cvBtn, *gvBtn, *ctlBtn, *trimRow, *trimHint, *trimStep, *trimVal[TRIM_MAX], *trimLbl[TRIM_MAX], *trimSnd;
     lv_obj_t *safetyRow, *usbRow, *usbPort, *usbPortHint, *safetyHint, *safetyOpen, *usbOpen, *deviceOpen, *thrChRow, *inactMinRow, *volRow, *storeHint, *memHint = nullptr, *modelHint, *devHint;
-    lv_obj_t *page, *pageModel, *pageSys, *homeBtn, *pioBtn, *pioUse, *profOut, *mode, *outBtn, *modelId, *padPort, *rawHid, *diagBtn, *stall, *restartBtn, *safeBtn, *resetBtn, *loss, *grace, *thr, *thrCh, *inact, *inactMin, *calBtn, *wizBtn, *capBtn, *tmBtn, *sfBtn, *lsBtn, *mxBtn, *telBtn, *sndBtn, *profBtn, *devBtn, *elrsBtn;
+    lv_obj_t *page, *pageModel, *pageSys, *homeBtn, *pioBtn, *pioUse, *profOut, *outBtn, *modelId, *padPort, *rawHid, *diagBtn, *stall, *restartBtn, *safeBtn, *resetBtn, *loss, *grace, *thr, *thrCh, *inact, *inactMin, *calBtn, *wizBtn, *capBtn, *tmBtn, *sfBtn, *lsBtn, *mxBtn, *telBtn, *sndBtn, *profBtn, *devBtn, *elrsBtn;
 };
 struct Shell {
     Model* m = nullptr; LinkClient* link = nullptr;
@@ -307,16 +306,6 @@ static void open_find();
 static void open_sf();
 static void sf_back();
 static void open_pio();
-static int g_pendingMode = 0;
-static void mode_confirmed(bool ok, void*) {
-    if (ok) mut_global([&](WireGlobal& v) { v.mode = (uint8_t)g_pendingMode; });
-    else refresh_settings();                                     // the picker returns to the actual value
-}
-static void mode_changed(int i, void*) {
-    if (i == g.m->global.mode) return;
-    g_pendingMode = i;
-    dialog_confirm("Switch input device?", "Channels are reset and AnyTx restarts to re-plumb the receiver.", "Switch", WARN, false, mode_confirmed, nullptr);
-}
 // ── USB port: controller (Input) or PC. The engine saves the change and restarts. ──
 static const char* const USB_PORT_OPTS[] = { "Input", "PC" };
 static int g_pendingUsb = 0;
@@ -449,7 +438,7 @@ static void build_settings(lv_obj_t* parent) {
         lv_obj_add_event_cb(s.wifiBtn, [](lv_event_t*) { open_wireless(); }, LV_EVENT_CLICKED, nullptr);
     }
     sec("Input device");
-    r = open_row("Input devices", "Choose, add, bind or delete", &s.devBtn, open_devices);
+    r = open_row("Input devices", "Input type, choose, add, bind", &s.devBtn, open_devices);
     s.devHint = lv_obj_get_child(r, 1); lv_obj_set_width(s.devHint, 290); lv_label_set_long_mode(s.devHint, LV_LABEL_LONG_DOT);
     open_row("Controls", "Teach sticks, pots, buttons and trims", &s.ctlBtn, open_controls);
     open_row("Calibration", "Range, centre, deadband", &s.calBtn, open_cal);
@@ -457,8 +446,6 @@ static void build_settings(lv_obj_t* parent) {
     s.pioUse = switch_create(r, false, [](bool on, void*) { WireProfileMeta pm = g.m->prof; pm.panel_io = on ? 1 : 0; g.link->setProfileMeta(pm); }, nullptr);
     lv_obj_align(s.pioUse, LV_ALIGN_RIGHT_MID, -14, 0);
     open_row("Panel I/O", "Wired buttons, pots, RP2040 expander", &s.pioBtn, open_pio);
-    r = add("Input type", "USB, SBUS, PPM, CRSF or UART");
-    s.mode = choice_field_create(r, "Input type", MODE_OPTS, 5, 0, mode_changed, nullptr); right(s.mode);
     r = row_card(list, "USB port", "", &s.usbPortHint); lv_obj_set_width(s.usbPortHint, 208); lv_label_set_long_mode(s.usbPortHint, LV_LABEL_LONG_DOT);
     s.usbPort = choice_field_create(r, "USB port", USB_PORT_OPTS, 2, 0, usb_port_changed, nullptr); right(s.usbPort);
     if (!FORM_USB_SHARED) lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
@@ -588,7 +575,6 @@ static void build_settings(lv_obj_t* parent) {
 }
 static void refresh_settings() {
     Sett& s = g.sett; const WireGlobal& gl = g.m->global; const WireSound& so = g.m->sound;
-    if (!choice_field_busy(s.mode)) choice_field_set(s.mode, gl.mode < 5 ? gl.mode : 0);
     vis(s.usbRow, gl.mode == 0);                                                    // pad port / raw HID / stall only with a USB controller
     if (!num_field_busy(s.modelId)) num_field_set(s.modelId, g.m->prof.model_id);
     switch_set(s.pioUse, g.m->prof.panel_io != 0);
@@ -670,7 +656,7 @@ static void refresh_settings() {
         else snprintf(t, sizeof t, "Not saved yet");
         set_text_if_changed(s.modelHint, t);
         if (s.devHint) {
-            if (m.have_slow && m.slow.radio) snprintf(t, sizeof t, "In use: %s", m.slow.radio_name); else snprintf(t, sizeof t, "None loaded  -  choose or add one");
+            if (m.have_slow && m.slow.radio) snprintf(t, sizeof t, "%s  -  %s", input_type_name(gl.mode), m.slow.radio_name); else snprintf(t, sizeof t, "%s  -  none loaded", input_type_name(gl.mode));
             set_text_if_changed(s.devHint, t);
         }
     }

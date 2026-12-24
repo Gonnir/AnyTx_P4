@@ -294,7 +294,7 @@ struct WireLibItem {
     uint16_t radio;                           // LIB_MODELS: the radio; LIB_RADIOS: also the id of the item
     uint16_t total, index;                    // index = offset + n; total = 0: no items (id is 0 too)
     uint16_t id;                              // id of the radio / model
-    uint16_t vid, pid;                        // radio: the bound USB device (MANUAL_VID: not bound)
+    uint16_t vid, pid;                        // radio: the bound USB device (0xFFF0: not bound, 0xFFF1: waits for its USB device)
     char     name[LINK_PROFILE_NAME];
     uint8_t  active;
     uint8_t  out_sel;                         // model: its output (0 = device default, 1 CRSF, 2 PPM, 3 USB joystick)
@@ -302,10 +302,10 @@ struct WireLibItem {
 };
 enum ProfOp : uint8_t {
     LIB_LOAD_RADIO = 1, LIB_LOAD_MODEL, LIB_SAVE,
-    LIB_NEW_RADIO,      // arg: 0 = bound to the connected USB device, 1 = built-in (own buttons / pots), 2 = manual (copy of the current one)
+    LIB_NEW_RADIO,      // arg: 0 = USB (only added, not loaded; bound to the connected unknown device, or to the next one plugged in), 1 = built-in (own buttons / pots), 2 = manual (copy of the current one)
     LIB_NEW_MODEL,      // arg: 0 = empty (default), 1 = copy of the current one
     LIB_DEL_RADIO, LIB_DEL_MODEL, LIB_REN_RADIO, LIB_REN_MODEL,
-    LIB_BIND_RADIO,     // binds it to the connected USB device (this one is loaded when it is plugged in)
+    LIB_BIND_RADIO,     // binds it to the connected USB device, without one to the next unknown one (this one is loaded when it is plugged in)
     LIB_SET_IMAGE,      // the model's picture: name = the file name ("" = no picture)
 };
 struct WireProfCmd { uint8_t op; uint16_t radio, model; uint8_t arg; char name[LINK_IMG_NAME]; };   // name: a name (at most 15) or a picture file

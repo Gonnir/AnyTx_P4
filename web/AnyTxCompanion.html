@@ -222,7 +222,7 @@ const isRadioKey = k => /^(pio|tbtn|ctl\.\d+|cal\.\d+)$/.test(k);
 const isModelKey = k => /^(mid|tso|pout|img|trim|in\.\d+\.name|ex\.\d+|mx\.\d+|out\.\d+(\.name)?|cv\.\d+(\.name)?|gv\.\d+(\.name)?|sf\.\d+|ta\.\d+|ls\.\d+|tm\.\d+)$/.test(k);
 const isProfileKey = k => isRadioKey(k) || isModelKey(k);
 const RESTART_KEYS = new Set(['mode', 'out', 'inv', 'hd', 'single', 'autopol', 'hidport', 'usb']);
-const NAME_LEN = 15, MANUAL_VID = 0xFFF0;
+const NAME_LEN = 15, MANUAL_VID = 0xFFF0, USB_WAIT_VID = 0xFFF1;
 const NCH = 16, NAX = 16, NSF = 12, NTM = 4, NTG = 6;
 const NIN = 16, NEXPO = 64, NMIXL = 64, NCV = 16, NPTS = 17, NTRIM = 8, NGV = 9, NCTL = 24, GV_REF = 1000;
 const EX_ZERO = '0,0,0,0,0,0,0,0,0,0,0', MX_ZERO = '0,0,0,0,0,0,0,0,0,0,0,0,0,0,0';
@@ -753,7 +753,7 @@ function restoreDialog(j, fname) {
     const cb = h('input', { type: 'checkbox', checked: true });
     return { rad, cb, row: h('tr', null, h('td', null, cb), h('td', null, h('b', null, rad.name),
         h('div', { class: 'note' }, (rad.models || []).map(m => m.name).join(', ') || 'no models')),
-      h('td', { class: 'mono' }, rad.vid === MANUAL_VID ? 'not bound' : hex4(rad.vid) + ':' + hex4(rad.pid)),
+      h('td', { class: 'mono' }, rad.vid === MANUAL_VID ? 'not bound' : rad.vid === USB_WAIT_VID ? 'waits for USB' : hex4(rad.vid) + ':' + hex4(rad.pid)),
       h('td', { class: 'act' }, (rad.models || []).length ? h('button', { class: 'btn sm', onclick: () => openInEditor(rad, rad.models[0]) }, 'Open in editor') : null)) };
   });
   const gcb = h('input', { type: 'checkbox', checked: !!j.global, disabled: !j.global });
@@ -1060,7 +1060,7 @@ function paneLibrary() {
     if (!rd.models.length) tbl.append(h('tr', null, h('td', { class: 'note' }, 'No models yet.')));
     root.append(h('div', { class: 'card' },
       h('h3', null, rd.name, isActiveRadio(rd) ? h('span', { class: 'badge' }, 'ACTIVE') : null,
-        h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, rd.vid === MANUAL_VID ? 'not bound to a USB controller' : `USB ${hex4(rd.vid)}:${hex4(rd.pid)}`)),
+        h('span', { class: 'note', style: 'margin-left:10px;font-weight:400' }, rd.vid === MANUAL_VID ? 'not bound to a USB controller' : rd.vid === USB_WAIT_VID ? 'waits for its USB controller' : `USB ${hex4(rd.vid)}:${hex4(rd.pid)}`)),
       h('div', { class: 'tools' },
         h('button', { class: 'btn sm', onclick: () => loadRadioOnDevice(rd) }, 'Load input device'),
         h('button', { class: 'btn sm', onclick: () => newModelDialog(rd) }, 'New model'),

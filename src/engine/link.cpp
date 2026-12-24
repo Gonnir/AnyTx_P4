@@ -532,11 +532,11 @@ uint8_t LinkServer::setGlobal(const WireGlobal& w) {
 
     AppConfig& c = _cfg->cfg;
 
-    // Another input device: the channels go to their defaults and the device restarts (as in the original).
+    // Another input type: only at start-up, so it is saved and the board restarts. The settings, the input device and its models stay
+    // as they are; without a saved input device the inputs and mixes follow the new type.
     if (w.mode != (uint8_t)c.mode) {
-        const uint8_t usb = c.usb_port;          // the role of the port belongs to the board, not to the input device
-        _cfg->setDefaults((DeviceMode)w.mode);   // the new defaults are in effect; the old device's profile is not loaded back
-        c.usb_port = usb;
+        c.mode = (DeviceMode)w.mode;
+        if (!c.last_radio) modelDefaults(c.md, c, false);
         _cfg->save();
         scheduleReboot(false);
         return ERR_NONE;
@@ -719,9 +719,8 @@ uint8_t LinkServer::profCmd(const LinkFrame& f) {
             }
         case LIB_NEW_RADIO:
             if (c.arg > Engine::RADIO_MANUAL) return ERR_RANGE;
-            if (c.arg == Engine::RADIO_USB && !_eng->deviceVid()) return ERR_STATE;
             if (!_eng->newRadio(c.name, c.arg)) { _post_toast = TOAST_FLASH_ERROR; return ERR_FLASH; }
-            _post_toast = TOAST_PROFILE_SAVED; return loaded();
+            _post_toast = TOAST_PROFILE_SAVED; return c.arg == Engine::RADIO_USB ? listed() : loaded();     // the USB one is only added, the current one stays loaded
         case LIB_NEW_MODEL:
             if (c.arg > 1) return ERR_RANGE;
             if (!_eng->newModel(c.name, c.arg == 1)) { _post_toast = TOAST_FLASH_ERROR; return ERR_FLASH; }
@@ -739,7 +738,6 @@ uint8_t LinkServer::profCmd(const LinkFrame& f) {
                 if (!l || !Engine::sanitizeName(c.name, nm, sizeof nm) || !l->renameModel(c.radio, c.model, nm)) return ERR_NOT_FOUND; return listed(); }
             return _eng->renameModel(c.model, c.name) ? listed() : (uint8_t)ERR_NOT_FOUND;
         case LIB_BIND_RADIO:
-            if (!_eng->deviceVid()) return ERR_STATE;
             return _eng->bindRadio(c.radio) ? listed() : (uint8_t)ERR_NOT_FOUND;
         case LIB_SET_IMAGE:
             return _eng->setModelImage(c.radio, c.model, c.name) ? listed() : (uint8_t)ERR_NOT_FOUND;

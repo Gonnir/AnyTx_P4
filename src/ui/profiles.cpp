@@ -15,13 +15,15 @@ namespace ui {
 //   models (PROF_MODELS): level 1 the models of the loaded device (save, new model), level 2 one model
 //   (load, rename, delete)
 namespace {
-const char* const NEW_RADIO[] = { "Built-in controls (no USB device)", "Bound to the connected USB device", "Copy of the current input device" };
+const char* const NEW_RADIO[] = { "Built-in controls", "USB controller", "Copy of the current" };
+const char* const TYPE_OPTS[] = { "USB controller", "SBUS input", "PPM input", "ELRS repeater", "Pot/Btn UART" };   // DeviceMode
 const char* const NEW_MODEL[] = { "Empty model (defaults)", "Copy of the current model" };
 
 struct Ctx {
     Model* m = nullptr; LinkClient* link = nullptr; void (*onBack)() = nullptr;
     lv_obj_t *page = nullptr, *back = nullptr, *title = nullptr;
     // level 0
+    lv_obj_t* type = nullptr; int pendingType = 0; bool rUsb = false;
     lv_obj_t *l0 = nullptr, *newRadio = nullptr, *rRow[LINK_LIB_PAGE] = {}, *rT[LINK_LIB_PAGE] = {}, *rH[LINK_LIB_PAGE] = {}, *rTag[LINK_LIB_PAGE] = {};
     lv_obj_t *rPage = nullptr, *rPageLbl = nullptr, *rPrev = nullptr, *rNext = nullptr, *rEmpty = nullptr;
     // level 1
@@ -73,23 +75,25 @@ void back_click(lv_event_t*) {
 void save_click(lv_event_t*) { cmd(LIB_SAVE, 0, 0); }
 void new_radio_kind(int i, void*) {
     static uint8_t kind; kind = (uint8_t)(i == 0 ? 1 : i == 1 ? 0 : 2);     // order of the list: built-in, USB, copy
-    if (kind == 0 && !(c.m->have_slow && c.m->flag(LF_CONNECTED))) { toast(LV_SYMBOL_WARNING "  No USB device is connected", WARN); return; }
     textkb_open("New input device name", kind == 1 ? "BUILT-IN" : kind == 0 ? "USB PAD" : "DEVICE", LINK_PROFILE_NAME - 1, [](bool ok, const char* t, void* u) {
         if (!ok) return; char n[LINK_PROFILE_NAME]; clean(n, t); if (!n[0]) { toast("Name can't be empty", WARN); return; }
-        home_profile_saved_new(); cmd(LIB_NEW_RADIO, 0, 0, *(uint8_t*)u, n);
+        if (*(uint8_t*)u) home_profile_saved_new();                       // the USB one is only added: the current one stays loaded
+        cmd(LIB_NEW_RADIO, 0, 0, *(uint8_t*)u, n);
     }, &kind);
 }
 void radio_click(lv_event_t* e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e); if (i >= c.m->lib_n[LIB_RADIOS]) return;
     const WireLibItem& it = c.m->lib[LIB_RADIOS][i];
-    c.radio = it.id; memcpy(c.rName, it.name, LINK_PROFILE_NAME); c.rName[LINK_PROFILE_NAME] = 0;
+    c.rUsb = it.vid != 0xFFF0; c.radio = it.id; memcpy(c.rName, it.name, LINK_PROFILE_NAME); c.rName[LINK_PROFILE_NAME] = 0;
     set_level(1, 1);
 }
 
 // ── one input device ──
 void load_radio(lv_event_t*) {
     char t[48]; snprintf(t, sizeof t, "Load \"%s\"?", c.rName);
-    dialog_confirm(t, "Its controls, trim buttons and calibration are loaded, with its last model (Model › Models has its models). Unsaved changes are lost.", "Load", ACC, false,
+    char b[180]; snprintf(b, sizeof b, c.rUsb && c.m->global.mode ? "Input type is %s: set it to USB controller to use this one. Its last model is loaded too, unsaved changes are lost."
+                                       : "Its controls, trim buttons and calibration are loaded, with its last model (Model › Models has its models). Unsaved changes are lost.", input_type_name(c.m->global.mode));
+    dialog_confirm(t, b, "Load", ACC, false,
                    [](bool ok, void*) { if (ok) cmd(LIB_LOAD_RADIO, c.radio, 0); }, nullptr);
 }
 void ren_radio(lv_event_t*) {
@@ -98,9 +102,8 @@ void ren_radio(lv_event_t*) {
         cmd(LIB_REN_RADIO, c.radio, 0, 0, n); strncpy(c.rName, n, LINK_PROFILE_NAME); set_text_if_changed(c.title, n); }, nullptr);
 }
 void bind_radio(lv_event_t*) {
-    if (!(c.m->have_slow && c.m->flag(LF_CONNECTED))) { toast(LV_SYMBOL_WARNING "  Connect the USB device first", WARN); return; }
-    dialog_confirm("Bind to this device?", "When this USB device is plugged in, this input device and its last model load by themselves.", "Bind", ACC, false,
-                   [](bool ok, void*) { if (ok) { cmd(LIB_BIND_RADIO, c.radio, 0); toast(LV_SYMBOL_OK "  Bound to the USB device", OK); } }, nullptr);
+    dialog_confirm("Bind to a USB device?", "The USB device plugged in now, or else the next new one, will belong to this input device: it loads by itself when plugged in.", "Bind", ACC, false,
+                   [](bool ok, void*) { if (ok) { cmd(LIB_BIND_RADIO, c.radio, 0); toast(LV_SYMBOL_OK "  Binding saved", OK); } }, nullptr);
 }
 void del_radio(lv_event_t*) {
     char t[48]; snprintf(t, sizeof t, "Delete \"%s\"?", c.rName);
@@ -217,8 +220,21 @@ void row_thumb(int i, uint16_t r, uint16_t id, const char* img) {
     lv_obj_align(c.mT[i], LV_ALIGN_LEFT_MID, x, -SY(10)); lv_obj_align(c.mH[i], LV_ALIGN_LEFT_MID, x, SY(12));
     lv_obj_set_width(c.mH[i], on ? 270 - THUMB - 12 : 270);
 }
+// ── Input type: what the sticks come from. The engine can switch only at start-up: it saves and restarts, everything else is kept. ──
+void type_confirmed(bool ok, void*) {
+    if (!ok) { profiles_refresh(); return; }                     // the picker returns to the actual value
+    WireGlobal g = c.m->global; g.mode = (uint8_t)c.pendingType; c.link->setGlobal(g);
+    toast(LV_SYMBOL_REFRESH "  Restarting AnyTx", WARN);
+}
+void type_changed(int i, void*) {
+    if (i == c.m->global.mode) return;
+    c.pendingType = i; char b[96]; snprintf(b, sizeof b, "AnyTx restarts and reads %s. Your settings and models are kept.", i == 0 ? "the USB controller" : TYPE_OPTS[i]);
+    dialog_confirm("Change input type?", b, "Restart", WARN, false, type_confirmed, nullptr);
+}
 void upname(char* d, const char* s) { int k = 0; for (; s[k] && k < LINK_PROFILE_NAME; k++) d[k] = s[k] >= 'a' && s[k] <= 'z' ? (char)(s[k] - 32) : s[k]; d[k] = 0; }
 } // namespace
+
+const char* input_type_name(int mode) { return mode >= 0 && mode < (int)(sizeof TYPE_OPTS / sizeof *TYPE_OPTS) ? TYPE_OPTS[mode] : "?"; }
 
 void profiles_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)()) {
     c.m = m; c.link = link; c.onBack = onBack;
@@ -230,7 +246,9 @@ void profiles_build(lv_obj_t* parent, Model* m, LinkClient* link, void (*onBack)
 
     // the input devices
     c.l0 = make_list(c.page, HEAD_H, CONTENT_H - HEAD_H);
-    lv_obj_t* r = row_card(c.l0, "New input device", "A set of controls, with its own models");
+    lv_obj_t* r = row_card(c.l0, "Input type", "What you steer with");
+    c.type = choice_field_create(r, "Input type", TYPE_OPTS, (int)(sizeof TYPE_OPTS / sizeof *TYPE_OPTS), 0, type_changed, nullptr); row_right(c.type);
+    r = row_card(c.l0, "New input device", "It need not be plugged in");
     c.newRadio = pill_button(r, LV_SYMBOL_PLUS "  New", 120, ACC); row_right(c.newRadio);
     lv_obj_add_event_cb(c.newRadio, [](lv_event_t*) { choice_sheet_open("New input device", NEW_RADIO, 3, 0, new_radio_kind, nullptr); }, LV_EVENT_CLICKED, nullptr);
     item_rows(c.l0, c.rRow, c.rT, c.rH, c.rTag, radio_click);
@@ -303,12 +321,13 @@ void profiles_refresh() {
     const Model& m = *c.m; char b[80], nm[LINK_PROFILE_NAME + 1];
     if (c.mode == PROF_MODELS) follow_active();
     if (c.level == 0) {
+        if (!choice_field_busy(c.type)) choice_field_set(c.type, m.global.mode < sizeof TYPE_OPTS / sizeof *TYPE_OPTS ? m.global.mode : 0);
         int n = m.lib_n[LIB_RADIOS];
         for (int i = 0; i < LINK_LIB_PAGE; i++) {
             bool on = i < n; vis(c.rRow[i], on); if (!on) continue;
             const WireLibItem& it = m.lib[LIB_RADIOS][i];
             upname(nm, it.name); set_text_if_changed(c.rT[i], nm);
-            if (it.vid == 0xFFF0) snprintf(b, sizeof b, "Built-in / manual controls"); else snprintf(b, sizeof b, "USB device %04X:%04X", it.vid, it.pid);
+            if (it.vid == 0xFFF0) snprintf(b, sizeof b, "Built-in / manual controls"); else if (it.vid == 0xFFF1) snprintf(b, sizeof b, "USB  -  waits for its device"); else snprintf(b, sizeof b, "USB device %04X:%04X", it.vid, it.pid);
             set_text_if_changed(c.rH[i], b);
             set_text_if_changed(c.rTag[i], it.active ? LV_SYMBOL_OK "  ACTIVE" : "");
         }

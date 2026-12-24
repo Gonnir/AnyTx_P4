@@ -708,6 +708,7 @@ static inline void modelDefaults(ModelData& md, const AppConfig& cfg, bool built
 #define RADIO_MAGIC 0x52414431u         // "RAD1"
 #define MODEL_MAGIC 0x4D4F4432u         // "MOD2" (with the picture)
 #define MANUAL_VID  0xFFF0              // the radio is not bound to a USB device
+#define USB_WAIT_VID 0xFFF1             // added without its USB device: the first unknown one plugged in is bound to it
 struct RadioFile {
     uint32_t  magic;
     uint16_t  vid, pid;                 // the bound USB device (MANUAL_VID: manual)

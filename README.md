@@ -126,7 +126,7 @@ A **Waveshare RP2040-Zero** with its own firmware (`rp2040_io/`), the same on bo
   (Hold or Fixed), so a throttle wired to it does not jump to the middle. After a dropout longer than 3 s the start-up throttle check applies again.
 - Protocol: 115200 8N1, 18 bytes every 5 ms, CRC16 (`shared/iox.h`). Debouncing: 15 ms, in the engine.
 
-**The old second RP2040** (Pot/Btn UART packet) can still be used as a separate input mode: its TX to **IO31**, common GND, and set System › Input device › Input type to *Pot/Btn UART*.
+**The old second RP2040** (Pot/Btn UART packet) can still be used as a separate input mode: its TX to **IO31**, common GND, and set System › Input device › Input devices › Input type to *Pot/Btn UART*.
 The packet format is unchanged (115200 8N1, `AA 55 n_pot n_btn …`). The CRSF of an ELRS receiver
 (*ELRS repeater*) or SBUS (*SBUS input*) can be connected to the same place.
 
@@ -144,7 +144,7 @@ The packet format is unchanged (115200 8N1, `AA 55 n_pot n_btn …`). The CRSF o
 - PPM: 4-16 channels, rising edge to rising edge, 1000-2000 µs. Corrupted frames are dropped, the channels do not slip.
 - Measured on S3 hardware by reading back the pin's own signal: SBUS 647 / 647 frames without errors; PPM 8 channels accurate to the µs (before that it
   jumped by +-40 µs and the last channel was missing). Not tried yet with a real receiver / another radio.
-- Trying it with a receiver: 1. wire it as above; 2. System › Input device › Input type = *SBUS input* (or PPM); 3. in the log
+- Trying it with a receiver: 1. wire it as above; 2. System › Input device › Input devices › Input type = *SBUS input* (or PPM); 3. in the log
   `input: SBUS In, ... frames, 0 bad`; 4. the channels move between -100…+100 %; 5. the receiver's failsafe puts the channels into failsafe.
 
 ### USB
@@ -284,7 +284,7 @@ Four tabs at the bottom:
 - **System** – what belongs to the device or to the input device:
   - *Radio link*: ELRS Setup (live parameter tree from the module), Output setup, Wireless;
   - *Input device*: **Input devices** (select / load, new, rename, USB binding, delete), **Controls** (teaching wizard), Calibration, the on/off switch of the panel buttons / pots,
-    Panel I/O, Input type, USB options;
+    Panel I/O, USB options (the Input type is on the Input devices page);
   - *Sound and alerts*: **Sound setup** (sound, volume, Events, Triggers, Beeps), Safety;
   - *Display and power*: Display, Battery;
   - *System*: Flight log, Input info, Device (storage, restart, safe mode, factory reset).
@@ -372,7 +372,8 @@ screen always shows T1–T4, and T5–T8 only if they have a button, with the na
 The library is on the SD card (`/r/RRRR/radio.bin` and `/r/RRRR/MMMM.bin`), with a practically unlimited number of entries.
 - **Input device**: the taught controls (name, kind, trim), the calibration, the trim buttons and the on/off switch of the
   panel buttons. It can be **bound to a USB device** (VID:PID), **built-in** (the panel's own buttons and pots,
-  without an external input), or **manual** (a copy of the running input device).
+  without an external input), or **manual** (a copy of the running input device). A new USB one is only added, the running one
+  stays loaded, and its controller need not be plugged in: the first unknown one plugged in later is bound to it (VID 0xFFF1 until then).
 - **Model**: everything else (inputs, mixes, outputs, curves, GVs, trims, logic switches, functions, timers,
   telemetry alarms, Model ID, output), and its own home screen.
 - The two screens are separate: **System › Input device › Input devices** manages the input devices (which one should be
