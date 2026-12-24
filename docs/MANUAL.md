@@ -252,6 +252,12 @@ put the low-rate line with a switch at the top, and the full-rate line without a
 Each line has a source, weight and offset (−100…+100 %, or a global variable), curve, switch (can be inverted) and trim (T1–T8).
 All inputs together can have 64 lines.
 
+The source and the switch can be picked from the list or **learned**: tap **Learn**, then move the stick or press the button. On the page of the
+input, *Add a line › Learn* makes a new line from what you moved; in the line, *Learn source* and *Learn switch* replace the current one. Panel pots
+and buttons and those of the RP2040 expander are recognised too, once set up in *Panel I/O*. If a latching switch is already on, flip it off and on again.
+
+<p align="center"><img src="manual/s3_94c_input_learn_new.png" width="420" alt="S3: Learn on an empty input"> <img src="manual/p4_94e_input_learned.png" width="190" alt="P4: a learned line"><br><i>Learn on an empty input, and the line it made.</i></p>
+
 ### 5.2 Mixes
 
 <p align="center"><img src="manual/s3_C1_mix_lines.png" width="420" alt="S3: mix lines"> <img src="manual/p4_C1_mix_lines.png" width="190" alt="P4: mix lines"><br><i>The mix lines of a channel, with its live value at the top.</i></p>

@@ -26,6 +26,7 @@ public:
     }
     bool update(const WireFast& in, uint32_t now) {
         if (_done) return true;
+        _base_btns &= in.buttons; _pbase &= in.pio_btn;        // a switch that was on at the start counts once it is flipped off and on again
         if (_kind != TEACH_BUTTON_ONLY) {
             for (uint8_t i = 0; i < in.num_axes && i < LINK_MAX_AXES; i++) {
                 int16_t v = in.axes[i];

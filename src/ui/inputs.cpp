@@ -1,5 +1,6 @@
 #include "inputs.h"
 #include "srcpick.h"
+#include "learn.h"
 #include "textkb.h"
 #include "fx.h"
 #include "theme.h"
@@ -21,6 +22,7 @@ struct Ctx {
     lv_obj_t *inp = nullptr, *name = nullptr, *add = nullptr, *lineRow[EXPO_MAX] = {}, *lineHint[EXPO_MAX] = {};
     int lineIdx[EXPO_MAX] = {}, nLines = 0;
     lv_obj_t *edit = nullptr, *src = nullptr, *w = nullptr, *o = nullptr, *cv = nullptr, *sw = nullptr, *swInv = nullptr, *trim = nullptr, *state = nullptr;
+    lv_obj_t *learnNew = nullptr, *learnSrc = nullptr, *learnSw = nullptr;
     int sel = -1;          // the input (level 1)
     int line = -1;         // array index of the line (level 2)
     bool open = false; uint32_t sig = 0;
@@ -58,7 +60,7 @@ void set_level(int lvl, int dir) {
     set_title(c.title, t);
     if (lvl == 1) { build_input(); lv_obj_scroll_to_y(c.inp, 0, LV_ANIM_OFF); }
     if (lvl == 2) { build_edit(); lv_obj_scroll_to_y(c.edit, 0, LV_ANIM_OFF); }
-    else { lv_obj_clean(c.edit); c.src = c.w = c.o = c.cv = c.sw = c.swInv = c.trim = c.state = nullptr; }
+    else { lv_obj_clean(c.edit); c.src = c.w = c.o = c.cv = c.sw = c.swInv = c.trim = c.state = c.learnSrc = c.learnSw = nullptr; }
     fx_reveal(lvl == 0 ? c.list : lvl == 1 ? c.inp : c.edit, dir > 0 ? FX_FWD : FX_BACK);
     inputs_refresh();
 }
@@ -79,8 +81,45 @@ void move_line(int dir) {
     c.line = j; build_edit();
 }
 
+// ── Learn: the moved stick or the pressed button becomes the source / switch (the codes of TeachResult are LsOp codes) ──
+WireExpo new_line() {
+    WireExpo e{}; e.chn = (uint8_t)c.sel; e.src_type = LSO_AXIS; e.src_idx = (uint8_t)(c.sel < 16 ? c.sel : 0); e.weight = 100; e.curve = { CURVE_EXPO, 0 };
+    if (c.sel < 4) e.trim = (uint8_t)(c.sel + 1);
+    return e;
+}
+void insert_line(const WireExpo& e) {
+    int k = expo_insert(*c.m, *c.link, c.sel, e);
+    if (k < 0) { toast("All 64 input lines are in use", WARN); return; }
+    c.line = k; set_level(2, 1);
+}
+void learned_new(bool ok, const TeachResult& r, void*) {
+    if (!ok || !c.open || level() != 1) return;
+    WireExpo e = new_line(); e.src_type = r.type; e.src_idx = r.index;
+    if (r.type != LSO_AXIS && r.type != LSO_PAXIS) e.trim = 0;                                       // a switch is not trimmed
+    else for (const auto& k : c.m->ctl) if (k.type == r.type && k.idx == r.index && k.trim) e.trim = k.trim;   // the control's own trim, if it was taught
+    insert_line(e);
+}
+void learned_src(bool ok, const TeachResult& r, void*) {
+    if (!ok || !c.open || level() != 2) return;
+    mut([&](WireExpo& x) { x.src_type = r.type; x.src_idx = r.index; }); inputs_refresh();
+}
+void learned_sw(bool ok, const TeachResult& r, void*) {
+    if (!ok || !c.open || level() != 2) return;
+    mut([&](WireExpo& x) { x.sw_type = r.type; x.sw_idx = r.index; }); inputs_refresh();
+}
+void learn_open(const char* what, TeachKind kind, LearnCb cb) {
+    char t[48], nm[16]; snprintf(t, sizeof t, "Learn  -  %s %s", c.m->inputName((uint8_t)c.sel, nm, sizeof nm), what);
+    learn_start(t, kind, cb, nullptr, true);
+}
+lv_obj_t* learn_row(const char* title, const char* hint, lv_event_cb_t click) {
+    lv_obj_t* r = row_card(c.edit, title, hint); lv_obj_set_style_bg_color(r, col(SUBROW), 0);
+    lv_obj_t* b = pill_button(r, LV_SYMBOL_PLAY "  Learn", 132, ACC); row_right(b);
+    lv_obj_add_event_cb(b, click, LV_EVENT_CLICKED, nullptr);
+    return b;
+}
+
 void build_input() {
-    lv_obj_clean(c.inp); c.nLines = 0; c.add = c.name = nullptr;
+    lv_obj_clean(c.inp); c.nLines = 0; c.add = c.name = c.learnNew = nullptr;
     c.sig = input_sig(c.sel);
     char nm[16];
     lv_obj_t* r = row_card(c.inp, "Name", "Shown in mixes and widgets");
@@ -104,14 +143,10 @@ void build_input() {
     }
     c.nLines = n;
     r = row_card(c.inp, "Add a line", n ? "Used when the lines above are off" : "Pick what drives this input");
-    c.add = pill_button(r, LV_SYMBOL_PLUS "  Add", 132, ACC); row_right(c.add);
-    lv_obj_add_event_cb(c.add, [](lv_event_t*) {
-        WireExpo e{}; e.chn = (uint8_t)c.sel; e.src_type = LSO_AXIS; e.src_idx = (uint8_t)(c.sel < 16 ? c.sel : 0); e.weight = 100; e.curve = { CURVE_EXPO, 0 };
-        if (c.sel < 4) e.trim = (uint8_t)(c.sel + 1);
-        int k = expo_insert(*c.m, *c.link, c.sel, e);
-        if (k < 0) { toast("All 64 input lines are in use", WARN); return; }
-        c.line = k; set_level(2, 1);
-    }, LV_EVENT_CLICKED, nullptr);
+    c.add = pill_button(r, LV_SYMBOL_PLUS "  Add", 100, ACC); row_right(c.add);
+    c.learnNew = pill_button(r, LV_SYMBOL_PLAY "  Learn", 112, ACC); row_right(c.learnNew, -122);
+    lv_obj_add_event_cb(c.learnNew, [](lv_event_t*) { learn_open("source", TEACH_ANY, learned_new); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(c.add, [](lv_event_t*) { insert_line(new_line()); }, LV_EVENT_CLICKED, nullptr);
     note(c.inp, "The first line whose switch is on gives the input its value (for example a high and a low rate on "
                 "two lines, the first one with a switch). A line without a switch is always on.");
 }
@@ -120,11 +155,12 @@ void build_edit() {
     const WireExpo& e = c.m->expo[c.line];
     c.sig = line_sig(e);
     lv_obj_clean(c.edit);
-    c.src = c.w = c.o = c.cv = c.sw = c.swInv = c.trim = c.state = nullptr;
+    c.src = c.w = c.o = c.cv = c.sw = c.swInv = c.trim = c.state = c.learnSrc = c.learnSw = nullptr;
     lv_obj_t* r = row_card(c.edit, "Source", "Stick, pot, switch, trim, GV", &c.state);
     c.src = src_field_create(r, "Input source", SRCK_EXPO, nullptr, e.src_type, e.src_idx,
         [](uint8_t t, uint8_t i, void*) { mut([&](WireExpo& x) { x.src_type = t; x.src_idx = i; }); }, nullptr);
     row_right(c.src);
+    c.learnSrc = learn_row("Learn source", "Move it or press it", [](lv_event_t*) { learn_open("source", TEACH_ANY, learned_src); });
     WvalRows wr = wval_rows(c.edit, "Weight", "Negative = reversed", S_W, e.weight, [](int32_t v, void*) { mut([&](WireExpo& x) { x.weight = (int16_t)v; }); }, nullptr);
     c.w = wr.num;
     wr = wval_rows(c.edit, "Offset", "Added after the weight", S_O, e.offset, [](int32_t v, void*) { mut([&](WireExpo& x) { x.offset = (int16_t)v; }); }, nullptr);
@@ -135,6 +171,7 @@ void build_edit() {
     c.sw = src_field_create(r, "Input switch", SRCK_SWITCHES, "Always", e.sw_type, e.sw_idx,
         [](uint8_t t, uint8_t i, void*) { mut([&](WireExpo& x) { x.sw_type = t; x.sw_idx = i; }); }, nullptr);
     row_right(c.sw);
+    c.learnSw = learn_row("Learn switch", "Press or flip it", [](lv_event_t*) { learn_open("switch", TEACH_BUTTON_ONLY, learned_sw); });
     if (e.sw_type != LSO_NONE) {
         r = row_card(c.edit, "Invert switch", "On = while it is NOT active"); lv_obj_set_style_bg_color(r, col(SUBROW), 0);
         c.swInv = switch_create(r, (e.flags & EXPO_SW_INV) != 0, [](bool on, void*) {
@@ -233,6 +270,7 @@ void inputs_refresh() {
     const WireExpo& e = c.m->expo[c.line];
     if (e.src_type == LSO_NONE || e.chn != c.sel) { c.line = -1; set_level(1, -1); return; }
     if (line_sig(e) != c.sig) { build_edit(); return; }
+    src_field_set(c.src, e.src_type, e.src_idx); src_field_set(c.sw, e.sw_type, e.sw_idx);
     if (c.w && !num_field_busy(c.w) && !gv_ref(e.weight)) num_field_set(c.w, e.weight);
     if (c.o && !num_field_busy(c.o) && !gv_ref(e.offset)) num_field_set(c.o, e.offset);
     if (c.cv && (e.curve.type == CURVE_EXPO || e.curve.type == CURVE_DIFF) && !num_field_busy(c.cv)) num_field_set(c.cv, e.curve.value);
@@ -272,6 +310,7 @@ lv_obj_t* inputs_dbg_back() { return c.back; }
 lv_obj_t* inputs_dbg_input(int i) { return i >= 0 && i < NUM_INPUTS ? c.row[i] : nullptr; }
 lv_obj_t* inputs_dbg_line(int k) { return k >= 0 && k < c.nLines ? c.lineRow[k] : nullptr; }
 lv_obj_t* inputs_dbg_add() { return c.add; }
+lv_obj_t* inputs_dbg_learn(int what) { return what == 0 ? c.learnNew : what == 1 ? c.learnSrc : c.learnSw; }
 lv_obj_t* inputs_dbg_name() { return c.name; }
 int       inputs_dbg_level() { return level(); }
 int       inputs_dbg_sel_line() { return c.line; }

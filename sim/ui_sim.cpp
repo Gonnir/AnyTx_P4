@@ -29,6 +29,7 @@
 #include "../src/ui/curvemini.h"
 #include "../src/ui/srcpick.h"
 #include "../src/ui/inputs.h"
+#include "../src/ui/learn.h"
 #include "../src/ui/gvars.h"
 #include "../src/ui/controls.h"
 #include "test_images.h"
@@ -135,6 +136,12 @@ static WireMixLine mixline(uint8_t dest, uint8_t st, uint8_t si, int w = 100, ui
 }
 // Saving and restoring the mixing layers of the model (only the changed items go over the link)
 struct MixSnap { WireExpo e[EXPO_MAX]; WireMixLine x[MIXL_MAX]; WireOutput o[NUM_OUTPUTS]; WireName n[NUM_INPUTS]; WireCurve c[CURVE_MAX]; WireTrims t; WireTrimBtns b; WireGVar g[GVAR_MAX]; WireSF sf[LINK_MAX_SF]; WireGlobal gl; };
+// Is this exact text on a label under o?
+static bool has_text(lv_obj_t* o, const char* t) {
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), t)) return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) if (has_text(lv_obj_get_child(o, (int32_t)i), t)) return true;
+    return false;
+}
 static void mix_snap(MixSnap& s) {
     memcpy(s.e, model.expo, sizeof s.e); memcpy(s.x, model.mixl, sizeof s.x); memcpy(s.o, model.out, sizeof s.o); memcpy(s.n, model.in_name, sizeof s.n);
     memcpy(s.c, model.curve, sizeof s.c); s.t = model.trims; s.b = model.tbtn; memcpy(s.g, model.gv, sizeof s.g); memcpy(s.sf, model.sf, sizeof s.sf); s.gl = model.global;
@@ -1396,6 +1403,40 @@ int main(int argc, char** argv) {
         sim_pad_axis(0, 16000); sim_pad_axis(3, -32767); step(300);
         // restoring
         mix_restore(saved); step(800);
+    }
+
+    if (full) {
+        printf("[29a] Inputs: Learn buttons (new line, source, switch), with the controller and with the expander\n");
+        static MixSnap sv; mix_snap(sv);
+        for (int i = 0; i < EXPO_MAX; i++) if (model.expo[i].chn == 14) cl->setExpo((uint8_t)i, WireExpo{});
+        for (int a = 0; a < 4; a++) sim_pad_axis(a, 0);
+        sim_pad_buttons(0); step(400);
+        ui::goto_tab(ui::TAB_MODEL); step(100); tap_obj(ui::dbg_inputs_button()); step(400);
+        tap_obj(ui::inputs_dbg_input(14)); step(400); CHECK(ui::inputs_dbg_level() == 1 && !ui::inputs_dbg_line(0));
+        snap("94c_input_learn_new");
+        auto learn = [&](int what) { lv_obj_t* b = ui::inputs_dbg_learn(what); CHECK(b); if (!b) return; lv_obj_scroll_to_view_recursive(b, LV_ANIM_OFF); step(60); tap_obj(b); step(300); CHECK(ui::learn_active()); };
+        // cancelled: nothing is added
+        learn(0); snap("94d_input_learn"); tap_obj(ui::dbg_learn_cancel()); step(300); CHECK(!ui::learn_active() && ui::inputs_dbg_level() == 1 && ui::expo_count(model, 14) == 0);
+        // new line from a moved stick
+        learn(0); sim_pad_axis(2, 30000); step(400); sim_pad_axis(2, 0); step(400);
+        int k = ui::inputs_dbg_sel_line(); CHECK(!ui::learn_active() && ui::inputs_dbg_level() == 2 && k >= 0 && ui::expo_count(model, 14) == 1);
+        if (k >= 0) {
+            auto field_ok = [&] { WireExpo& e = model.expo[k]; char nm[28]; ui::src_name(e.src_type, e.src_idx, nm, sizeof nm); return ui::inputs_dbg_level() == 2 && has_text(lv_screen_active(), nm); };
+            printf("    new line: source %d/%d\n", model.expo[k].src_type, model.expo[k].src_idx); CHECK(model.expo[k].src_type == LSO_AXIS && model.expo[k].src_idx == 2 && field_ok());
+            snap("94e_input_learned");
+            // another axis (the same kind: the field has to follow), then a button as the source
+            learn(1); sim_pad_axis(3, -30000); step(400); sim_pad_axis(3, 0); step(400); CHECK(model.expo[k].src_type == LSO_AXIS && model.expo[k].src_idx == 3 && field_ok());
+            learn(1); sim_pad_buttons(4); step(300); sim_pad_buttons(0); step(400); CHECK(model.expo[k].src_type == LSO_BUTTON && model.expo[k].src_idx == 2 && field_ok());
+            // the switch: moving a stick does not count; one that is already on has to be flipped off and on
+            sim_pad_buttons(2); step(200); learn(2); snap("94f_input_learn_switch"); sim_pad_axis(1, 30000); step(300); sim_pad_axis(1, 0); step(200); CHECK(ui::learn_active());
+            sim_pad_buttons(0); step(200); CHECK(ui::learn_active()); sim_pad_buttons(2); step(300); sim_pad_buttons(0); step(400);
+            printf("    switch: %d/%d\n", model.expo[k].sw_type, model.expo[k].sw_idx); CHECK(!ui::learn_active() && model.expo[k].sw_type == LSO_BUTTON && model.expo[k].sw_idx == 1);
+            // a button on the RP2040 expander
+            sim_iox_present(true); step(400); learn(2); sim_iox_button(5, true); step(200); sim_iox_button(5, false); step(400);
+            printf("    expander switch: %d/%d\n", model.expo[k].sw_type, model.expo[k].sw_idx); CHECK(model.expo[k].sw_type == LSO_PBTN && model.expo[k].sw_idx == 10);
+        }
+        tap_obj(ui::inputs_dbg_back()); step(300); tap_obj(ui::inputs_dbg_back()); step(300); tap_obj(ui::inputs_dbg_back()); step(300);
+        mix_restore(sv); step(800);
     }
 
     if (full) {

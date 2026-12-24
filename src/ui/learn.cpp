@@ -1,4 +1,5 @@
 #include "learn.h"
+#include "srcpick.h"
 #include "theme.h"
 #include "widgets.h"
 #include <stdio.h>
@@ -7,7 +8,7 @@ namespace ui {
 
 namespace {
 struct Ln {
-    Model* m = nullptr; bool active = false; TeachKind kind = TEACH_ANY; TeachDetector det;
+    Model* m = nullptr; bool active = false, panel = false; TeachKind kind = TEACH_ANY; TeachDetector det;
     LearnCb cb = nullptr; void* user = nullptr;
     const char* hintTxt = ""; lv_obj_t *backdrop = nullptr, *bar = nullptr, *hint = nullptr, *cancel = nullptr, *ring = nullptr;
 } L;
@@ -29,7 +30,7 @@ lv_obj_t* dbg_learn_cancel() { return L.cancel; }
 
 void learn_start(const char* title, TeachKind kind, LearnCb cb, void* user, bool panel) {
     if (L.active || !L.m) return;
-    L.active = true; L.kind = kind; L.cb = cb; L.user = user; L.det.begin(L.m->fast, kind, panel);
+    L.active = true; L.kind = kind; L.cb = cb; L.user = user; L.panel = panel; L.det.begin(L.m->fast, kind, panel);
     lv_obj_t* bd = lv_obj_create(lv_layer_top()); lv_obj_remove_style_all(bd);
     lv_obj_set_size(bd, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_opa(bd, LV_OPA_80, 0); lv_obj_set_style_bg_color(bd, col(0x02040A), 0);
@@ -63,12 +64,13 @@ void learn_start(const char* title, TeachKind kind, LearnCb cb, void* user, bool
 void learn_update() {
     if (!L.active || !L.m) return;
     if (L.det.update(L.m->fast, lv_tick_get())) {
-        TeachResult r = L.det.result(); char b[40];
-        snprintf(b, sizeof b, LV_SYMBOL_OK "  %s %d", r.type == SRC_BUTTON ? "Button" : "Axis", r.index + 1);
+        TeachResult r = L.det.result(); char b[40], nm[28];                  // SRC_* = LSO_*
+        snprintf(b, sizeof b, LV_SYMBOL_OK "  %s", src_name(r.type, r.index, nm, sizeof nm));
         finish(true, r); toast(b, OK);
         return;
     }
     bool conn = L.m->flag(LF_CONNECTED);                      // the original's "No input detected!" signal
+    if (L.panel) for (const auto& p : L.m->pio) if (p.func) conn = true;   // the panel's own pots and buttons work without a controller
     if (L.hint) {
         set_text_if_changed(L.hint, !conn ? "No input detected! Connect a controller." : L.hintTxt);
         lv_obj_set_style_text_color(L.hint, col(conn ? MUTED : WARN), 0);

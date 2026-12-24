@@ -336,6 +336,8 @@ the display and the web editor's preview alike). There are no flight modes, ther
 - Per line: **source** (taught stick / pot / button, virtual axis and button, panel pot and button, MAX, trim, GV,
   logic switch), **weight** and **offset** (±100 % or ±GVn), **curve** (Expo / Diff / Function / Curve CVn or
   mirrored !CVn), **switch** (can be negated), **trim** (off or T1–T8).
+- The source and the switch can also be learned (**Learn**: move the stick or press the button), for a new line and in an existing one;
+  panel and expander controls count too.
 - Order: source → curve → weight → offset, and the trim at the end.
 
 **2. Mixes (Model › Mixing › Mixes)** – up to 64 lines, run in order per channel.

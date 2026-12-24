@@ -75,6 +75,8 @@ If a decision changes, update it in this file too, so that the next session star
 - **Button widgets (2026-12-23, both boards):** `HW_VIRT_1U` .. `HW_VIRT_4U`, fixed height of 1-4 units with 2-8 buttons (`home_virt_grid()`: 1 u one row, otherwise 2x2, 3x2, 4x2).
   The old `HW_VIRT` / `HW_VIRT_BIG` exist only in files, `home_sanitize()` converts them. The names show the number of buttons (`home_widget_title()`); names in the *Add widget*
   list have to fit about 25 characters.
+- **Learn on the Inputs page (2026-12-24, both boards):** new line, source and switch in `src/ui/inputs.cpp`, with panel and expander controls. A switch that is
+  on when learning starts counts once it is flipped off and on (`teach.h`, for every Learn window).
 - **Phase 3 done: P4 <-> S3 model exchange (2026-12-23, simulator, both directions):** `sim/xchg.h`, run by `run_tests.sh` when both profiles are given.
   Library, layout, picture and channel values are identical, merely loading rewrites no file. `src/engine/file_layout.h`: static_asserts on the sizes and
   offsets of the SD files, checked by all three firmware builds too; after appending a field, update the size there. Not tried with a real card in the two boards.
@@ -99,7 +101,8 @@ If a decision changes, update it in this file too, so that the next session star
 - Package of the RP2040 expander: `rp2040_io/.pio/build/rp2040_zero/firmware.uf2` -> `bin/anytx_io_expander_rp2040_zero.uf2`.
 - Package: copy `firmware.factory.bin` / `firmware.bin` to `bin/anytx_jc4880p443_rev{3,1}_{factory,update}.bin` and `bin/anytx_jc3248w535_{factory,update}.bin`.
 - Manual: `python3 tools/gen_manual.py` after the simulation (pictures and PDF), `--pdf` for the PDF only.
-- Do not delete `.gitignore`.
+- Do not delete `.gitignore`. The PlatformIO extension of VS Code sometimes overwrites it: before `git add -A` run `git diff .gitignore`, and restore it if it
+  changed (on 2026-12-24 the simulator output got pushed this way). `sim/.gitignore` protects the simulator output separately.
 
 # Task: rebuilding AnyTx S3 from the P4 code base, in one common project
 
