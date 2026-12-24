@@ -150,6 +150,7 @@ The packet format is unchanged (115200 8N1, `AA 55 n_pot n_btn …`). The CRSF o
 ### USB
 - **"High speed" USB-C** = USB host for the controller (gamepad, Xbox 360/One, PS3/4/5, EdgeTX radio, T8L HID or CRSF-CDC).
   With a USB-C (male) → USB-A (female) OTG adapter. USB hubs are handled by ESP-IDF, but it has not been tried with a hub.
+  Tried on the P4: RadioMaster T8L in USB joystick mode (2026-12-24).
 - **"Full speed" USB-C** = USB-Serial/JTAG: upload, serial log, power.
 - On the board the VBUS of the two ports is a common 5 V rail: the controller gets power when the board is supplied from the other USB-C or
   from the 5 V of JP1. (With only the lithium battery, 5 V on the host port is not certain.)

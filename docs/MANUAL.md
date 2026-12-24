@@ -58,6 +58,7 @@ only the size of the screen and the pins differ.
 Both boards run the firmware, and the timing of the output has been measured. The following has so far been checked only in the simulator or with the
 board's own signal, so try it carefully on the bench first: a real ELRS module, a real SBUS / PPM receiver, a real USB controller on the S3 (including whether
 its USB-C supplies power to the controller), sound on the S3, and moving an SD card between the two boards.
+On the P4 a RadioMaster T8L in USB joystick mode has been tried and works.
 
 ## 2 Wiring
 

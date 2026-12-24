@@ -81,7 +81,8 @@ If a decision changes, update it in this file too, so that the next session star
   (measured with nothing connected: 1574 false frames in 30 s -> 0). The `rx since start` counter in the log is cumulative.
 - **Input type and USB input devices (2026-12-24, both boards):** the *Input type* picker is the first row of *Input devices* (`src/ui/profiles.cpp`). Changing it
   keeps every setting, the input device and the model (`setGlobal()` in `link.cpp`); it used to reset everything. A new USB input device is only added, without a plugged-in
-  controller it waits (`USB_WAIT_VID`), and `onDeviceConnected()` binds the first unknown one to it. Not tried with a real controller.
+  controller it waits (`USB_WAIT_VID`), and `onDeviceConnected()` binds the first unknown one to it. On the P4 the user tried a RadioMaster T8L
+  (USB joystick mode): it works, the channels were set up with it. Open: a real controller on the S3.
 - **Phase 3 done: P4 <-> S3 model exchange (2026-12-23, simulator, both directions):** `sim/xchg.h`, run by `run_tests.sh` when both profiles are given.
   Library, layout, picture and channel values are identical, merely loading rewrites no file. `src/engine/file_layout.h`: static_asserts on the sizes and
   offsets of the SD files, checked by all three firmware builds too; after appending a field, update the size there. Not tried with a real card in the two boards.
