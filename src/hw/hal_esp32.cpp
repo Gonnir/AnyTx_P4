@@ -95,7 +95,12 @@ public:
 private:
     uart_port_t _u = UART_NUM_1;
     bool _inst = false, _single = false, _txi = false, _rxi = false;
-    void applyInv() { if (_inst) uart_set_line_inverse(_u, (_txi ? UART_SIGNAL_TXD_INV : 0) | (_rxi ? UART_SIGNAL_RXD_INV : 0)); }
+    void applyInv() {
+        if (!_inst) return;
+        uart_set_line_inverse(_u, (_txi ? UART_SIGNAL_TXD_INV : 0) | (_rxi ? UART_SIGNAL_RXD_INV : 0));
+        // The separate RX pin is held at its idle level: left floating with nothing connected, it picks up our own frames from the TX pin next to it.
+        if (!_single) gpio_set_pull_mode((gpio_num_t)PIN_CRSF_RX, _rxi ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);
+    }
 };
 
 class AuxPortEsp : public AuxPort {

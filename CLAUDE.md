@@ -77,6 +77,8 @@ If a decision changes, update it in this file too, so that the next session star
   list have to fit about 25 characters.
 - **Learn on the Inputs page (2026-12-24, both boards):** new line, source and switch in `src/ui/inputs.cpp`, with panel and expander controls. A switch that is
   on when learning starts counts once it is flipped off and on (`teach.h`, for every Learn window).
+- **CRSF RX pin (2026-12-24, both boards):** it has a pull to its idle level (`applyInv()` in `hal_esp32.cpp`). Floating, on the P4 it picked up our own frames from the TX pin
+  (measured with nothing connected: 1574 false frames in 30 s -> 0). The `rx since start` counter in the log is cumulative.
 - **Phase 3 done: P4 <-> S3 model exchange (2026-12-23, simulator, both directions):** `sim/xchg.h`, run by `run_tests.sh` when both profiles are given.
   Library, layout, picture and channel values are identical, merely loading rewrites no file. `src/engine/file_layout.h`: static_asserts on the sizes and
   offsets of the SD files, checked by all three firmware builds too; after appending a field, update the size there. Not tried with a real card in the two boards.
